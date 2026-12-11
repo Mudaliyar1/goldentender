@@ -1,0 +1,106 @@
+<div class="shell page-space">
+  <div class="detail-top">
+    <nav aria-label="Breadcrumb"><ol class="crumbs" itemscope itemtype="https://schema.org/BreadcrumbList">
+      <li itemprop="itemListElement" itemscope itemtype="https://schema.org/ListItem"><a href="/" itemprop="item"><span itemprop="name">Home</span></a><meta itemprop="position" content="1"></li>
+      <li itemprop="itemListElement" itemscope itemtype="https://schema.org/ListItem"><a href="/tenders" itemprop="item"><span itemprop="name">Tenders</span></a><meta itemprop="position" content="2"></li>
+      <li itemprop="itemListElement" itemscope itemtype="https://schema.org/ListItem" aria-current="page"><span itemprop="name">Notice</span><meta itemprop="position" content="3"></li>
+    </ol></nav>
+    <%- include('../partials/quick-search', { searchId: 'detail-search', term: '', buttonText: 'Search' }) %>
+  </div>
+
+  <div class="detail-grid">
+    <article class="detail-sheet">
+      <header class="notice-header">
+        <div class="notice-tags">
+          <span class="tender-status status-<%= tender.status %>"><%= tender.status %></span>
+          <% if (tender.demo) { %><span class="demo-label">Fictional demo</span><% } %>
+        </div>
+        <h1><%= tender.title %></h1>
+        <p class="notice-authority"><%= tender.authority || 'Not provided by source' %></p>
+        <% if (tender.reference) { %><p class="muted mono-inline">Reference <%= tender.reference %></p><% } %>
+      </header>
+
+      <div class="mobile-facts">
+        <strong>Closing date</strong><span><%= formatDate(tender.closingDate) %></span>
+        <% if (tender.source) { %><span class="muted">Source · <%= tender.source %></span><% } %>
+        <div class="publication-actions">
+          <% if (tender.officialUrl && !tender.demo) { %><a href="<%= tender.officialUrl %>" class="button" rel="external noopener noreferrer">View official notice</a><% } %>
+          <%- include('../partials/save-tender') %>
+        </div>
+      </div>
+
+      <section class="detail-section">
+        <h2>Notice overview</h2>
+        <p class="preserve"><%= tender.summary || 'Not provided by source' %></p>
+        <dl class="facts">
+          <% for (const [label, value] of [
+            ['Location', [tender.city, tender.state].filter(Boolean).join(', ')],
+            ['Department', tender.department],
+            ['Category', [tender.category, tender.subcategory].filter(Boolean).join(' / ')],
+            ['Tender type', tender.type],
+            ['Contract duration', tender.duration]
+          ]) { %>
+            <div><dt><%= label %></dt><dd class="<%= value ? '' : 'muted' %>"><%= value || 'Not provided by source' %></dd></div>
+          <% } %>
+        </dl>
+      </section>
+
+      <section class="detail-section">
+        <h2>Key dates</h2>
+        <dl class="facts">
+          <% for (const [label, field] of [
+            ['Published by source', 'noticeDate'],
+            ['Pre-bid meeting', 'preBidDate'],
+            ['Clarification deadline', 'clarificationDate'],
+            ['Closing date', 'closingDate'],
+            ['Bid opening', 'openingDate']
+          ]) { %>
+            <div><dt><%= label %></dt><dd class="<%= tender[field] ? '' : 'muted' %>"><%= formatDate(tender[field]) %></dd></div>
+          <% } %>
+        </dl>
+      </section>
+
+      <section class="detail-section">
+        <h2>Financial details</h2>
+        <dl class="facts">
+          <% for (const [label, field] of [['Estimated value', 'value'], ['Earnest money deposit', 'emd'], ['Document fee', 'fee']]) { %>
+            <div><dt><%= label %></dt><dd class="<%= tender[field] != null ? '' : 'muted' %>"><%= formatMoney(tender[field]) %></dd></div>
+          <% } %>
+        </dl>
+      </section>
+
+      <section class="detail-section">
+        <h2>Eligibility</h2>
+        <p class="preserve <%= tender.eligibility ? '' : 'muted' %>"><%= tender.eligibility || 'Not provided by source' %></p>
+      </section>
+
+      <section class="detail-section">
+        <h2>Official documents</h2>
+        <% if (!tender.demo && (tender.documents?.length || attachments.length)) { %>
+          <ul class="text-list">
+            <% for (const doc of tender.documents || []) { %><li><a href="<%= doc.url %>" rel="external noopener noreferrer"><%= doc.label %></a></li><% } %>
+            <% for (const doc of attachments) { %><li><a href="/tenders/<%= tender.slug %>/documents/<%= doc._id %>"><%= doc.label %> (PDF)</a></li><% } %>
+          </ul>
+        <% } else { %><p class="muted">Not provided by source</p><% } %>
+      </section>
+
+      <section class="detail-section">
+        <h2>Amendments</h2>
+        <% if (tender.amendments?.length) { %>
+          <ul class="text-list"><% for (const amendment of tender.amendments) { %><li><strong><%= formatDate(amendment.at) %></strong> · <%= amendment.note %></li><% } %></ul>
+        <% } else { %><p class="muted">No amendments recorded.</p><% } %>
+      </section>
+    </article>
+
+    <aside class="notice-sidebar" aria-label="Deadline and source">
+      <div class="sidebar-deadline"><span class="small-label">Closing date</span><strong><%= formatDate(tender.closingDate) %></strong></div>
+      <dl class="sidebar-facts">
+        <div><dt>Official source</dt><dd class="<%= tender.source ? '' : 'muted' %>"><%= tender.source || 'Not provided by source' %></dd></div>
+        <div><dt>Source checked</dt><dd class="<%= tender.sourceCheckedAt ? '' : 'muted' %>"><%= formatDate(tender.sourceCheckedAt) %></dd></div>
+        <div><dt>Published on Golden Tender</dt><dd class="<%= tender.publishedAt ? '' : 'muted' %>"><%= formatDate(tender.publishedAt) %></dd></div>
+      </dl>
+      <% if (tender.officialUrl && !tender.demo) { %><a href="<%= tender.officialUrl %>" class="button desktop-official" rel="external noopener noreferrer">View official notice <span aria-hidden="true">↗</span></a><p class="muted sidebar-note">Submit bids through the issuing authority.</p><% } %>
+      <div class="desktop-save"><%- include('../partials/save-tender') %></div>
+    </aside>
+  </div>
+</div>

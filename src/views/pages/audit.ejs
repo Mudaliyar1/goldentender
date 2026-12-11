@@ -1,0 +1,25 @@
+<div class="workspace-page">
+  <header class="workspace-header">
+    <h1><%= title %></h1>
+  </header>
+  <% if (!records.length) { %><p class="empty">No activity recorded yet.</p>
+  <% } else { %>
+    <div class="table-card">
+      <div class="table-wrap" tabindex="0" role="region" aria-label="Audit events">
+        <table>
+          <thead><tr><th scope="col">Action</th><th scope="col">Target</th><th scope="col">Actor</th><th scope="col">Time</th></tr></thead>
+          <tbody>
+            <% for (const event of records) { %>
+              <tr>
+                <th scope="row"><code class="mono-inline"><%= event.action %></code></th>
+                <td><%= event.target %><small><%= event.detail || '' %></small></td>
+                <td><%= event.actor %></td>
+                <td class="tabular"><%= formatDate(event.createdAt) %></td>
+              </tr>
+            <% } %>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  <% } %>
+</div>

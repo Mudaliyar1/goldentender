@@ -1,0 +1,60 @@
+<div class="workspace-page">
+  <header class="workspace-header">
+    <h1><%= title %></h1>
+    <div class="workspace-actions">
+      <% if (!run) { %><a href="/admin/imports/template.csv" class="button secondary">Download CSV template</a>
+      <% } else { %><a href="/admin/imports" class="button secondary">Back to imports</a><% } %>
+    </div>
+  </header>
+
+  <% if (!run) { %>
+    <section class="workspace-panel">
+      <p class="prose-copy">Preview a CSV or XLSX file with up to 100 rows and a total size of 512 KB. New tenders enter the register as drafts.</p>
+      <form method="post" action="/admin/imports" enctype="multipart/form-data" class="stack-form reading">
+        <%- include('../partials/csrf') %>
+        <label><span>Tender import file</span><input type="file" name="file" accept=".csv,.xlsx" required></label>
+        <div><button class="button" type="submit">Preview rows</button></div>
+      </form>
+    </section>
+    <section class="workspace-panel section-space">
+      <h2>Your import history</h2>
+      <% if (!records.length) { %><p class="empty">No imports yet.</p>
+      <% } else { %>
+        <ul class="management-list">
+          <% for (const record of records) { %>
+            <li><a href="/admin/imports/<%= record._id %>"><%= record.name %></a><span class="muted"><%= record.status %> · <%= formatDate(record.createdAt) %></span></li>
+          <% } %>
+        </ul>
+      <% } %>
+    </section>
+  <% } else { %>
+    <section class="workspace-panel">
+      <h2><%= run.status === 'preview' ? 'Preview and review' : 'Import outcome' %></h2>
+      <form method="post" action="/admin/imports/<%= run._id %>/commit" class="stack-form">
+        <%- include('../partials/csrf') %>
+        <div class="table-card">
+          <div class="table-wrap" tabindex="0" role="region" aria-label="Import rows">
+            <table>
+              <thead><tr><th scope="col">Row</th><th scope="col">Tender</th><th scope="col">Outcome</th><th scope="col">Review notes</th></tr></thead>
+              <tbody>
+                <% for (const row of run.rows) { %>
+                  <tr>
+                    <th scope="row" class="tabular"><%= row.number %></th>
+                    <td><%= row.title || 'Untitled' %><small><%= row.reference || '' %></small></td>
+                    <td><span class="badge badge-<%= row.outcome %>"><%= row.outcome %></span></td>
+                    <td>
+                      <% if (row.errors.length) { %><ul class="text-list"><% for (const error of row.errors) { %><li><%= error %></li><% } %></ul><% } %>
+                      <% if (row.match) { %><a href="/admin/tenders/<%= row.match %>">Review existing notice</a><% } %>
+                      <% if (row.outcome === 'correction') { %><label class="checkbox"><input type="checkbox" name="correction" value="<%= row.number %>"> Apply correction</label><% } %>
+                    </td>
+                  </tr>
+                <% } %>
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <% if (run.status === 'preview') { %><div><button class="button" type="submit">Commit new rows and selected corrections</button></div><% } %>
+      </form>
+    </section>
+  <% } %>
+</div>

@@ -1,0 +1,58 @@
+<div class="workspace-page">
+  <header class="workspace-header">
+    <h1><%= title %></h1>
+    <div class="workspace-actions">
+      <a href="/admin/team/new" class="button">Create staff account</a>
+      <a href="/admin/team" class="button secondary">Staff access</a>
+      <a href="/admin/tenders/new" class="button secondary">Add tender</a>
+      <a href="/admin/imports" class="button secondary">Import CSV/XLSX</a>
+    </div>
+  </header>
+
+  <dl class="metric-grid">
+    <% for (const metric of metrics) { %>
+      <div class="metric-card">
+        <dt><a href="<%= metric.href %>"><%= metric.label %></a></dt>
+        <dd class="tabular"><%= metric.value.toLocaleString('en-IN') %></dd>
+      </div>
+    <% } %>
+  </dl>
+
+  <div class="workspace-panels">
+    <section class="workspace-panel" aria-labelledby="admin-notices-heading">
+      <div class="panel-header">
+        <h2 id="admin-notices-heading">Recent tender updates</h2>
+        <a href="/admin/tenders" class="section-link">All tenders <span aria-hidden="true">→</span></a>
+      </div>
+      <% if (!notices.length) { %><p class="empty">No tender notices recorded yet.</p>
+      <% } else { %>
+        <ul class="management-list">
+          <% for (const item of notices) { %>
+            <li>
+              <div class="row-main"><a href="/admin/tenders/<%= item._id %>"><%= item.title %></a><p class="muted">Updated <%= formatDate(item.updatedAt) %></p></div>
+              <span class="badge badge-<%= item.publication %>"><%= item.publication %></span>
+            </li>
+          <% } %>
+        </ul>
+      <% } %>
+    </section>
+
+    <section class="workspace-panel" aria-labelledby="admin-enquiries-heading">
+      <div class="panel-header">
+        <h2 id="admin-enquiries-heading">Open enquiries</h2>
+        <a href="/admin/enquiries" class="section-link">All enquiries <span aria-hidden="true">→</span></a>
+      </div>
+      <% if (!enquiries.length) { %><p class="empty">No open enquiries awaiting review.</p>
+      <% } else { %>
+        <ul class="management-list">
+          <% for (const item of enquiries) { %>
+            <li>
+              <div class="row-main"><a href="/admin/enquiries/<%= item._id %>"><%= item.name %></a><p class="muted"><%= item.kind %> · <%= formatDate(item.createdAt) %></p></div>
+              <span class="badge badge-<%= item.status %>"><%= item.status %></span>
+            </li>
+          <% } %>
+        </ul>
+      <% } %>
+    </section>
+  </div>
+</div>

@@ -1,0 +1,49 @@
+<section class="home-search">
+  <div class="shell">
+    <div class="home-search-inner">
+      <div class="home-intro">
+        <h1>Find tenders in India</h1>
+        <p>Search tender notices by keyword, reference number or issuing authority.</p>
+        <%- include('../partials/quick-search', { searchId: 'home-search', term: '', buttonText: 'Search tenders' }) %>
+        <p class="hero-links"><a href="/tenders?status=open">Open notices</a><span aria-hidden="true"> · </span><a href="/tenders?sort=closing-soon">Closing soon</a><span aria-hidden="true"> · </span><a href="/tenders?sort=highest-value">Highest value</a></p>
+      </div>
+      <nav class="entry-directory" aria-label="Browse tenders">
+        <h2>Browse tenders</h2>
+        <a href="/browse/state"><span>By state or district</span><span aria-hidden="true">→</span></a>
+        <a href="/browse/category"><span>By category</span><span aria-hidden="true">→</span></a>
+        <a href="/browse/authority"><span>By issuing authority</span><span aria-hidden="true">→</span></a>
+      </nav>
+    </div>
+  </div>
+</section>
+
+<% if (typeof stats !== 'undefined') { %>
+<div class="index-strip">
+  <div class="shell">
+    <dl class="index-metrics">
+      <div><dt>Published notices</dt><dd class="tabular"><%= stats.totalCount.toLocaleString('en-IN') %></dd></div>
+      <div><dt>Open for bidding</dt><dd class="tabular"><%= stats.openCount.toLocaleString('en-IN') %></dd></div>
+      <div><dt>Closing from today</dt><dd class="tabular"><%= stats.activeClosingCount.toLocaleString('en-IN') %></dd></div>
+    </dl>
+  </div>
+</div>
+<% } %>
+
+<div class="shell section-space">
+  <section aria-labelledby="recent-heading">
+    <div class="section-heading">
+      <h2 id="recent-heading">Recently published</h2>
+      <a href="/tenders" class="section-link">View all tenders <span aria-hidden="true">→</span></a>
+    </div>
+    <%- include('../partials/tender-list', { items: notices, emptyText: 'There are no published tender notices yet.' }) %>
+  </section>
+  <% if (groups.some((group) => group.values.length)) { %>
+    <section class="section-space" aria-labelledby="directory-heading">
+      <div class="section-heading">
+        <h2 id="directory-heading">Browse the directory</h2>
+        <a href="/browse" class="section-link">All browse options <span aria-hidden="true">→</span></a>
+      </div>
+      <%- include('../partials/browse-groups') %>
+    </section>
+  <% } %>
+</div>

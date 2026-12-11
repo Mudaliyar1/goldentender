@@ -1,0 +1,59 @@
+<div class="shell page-space">
+  <header class="page-heading">
+    <h1>Your account</h1>
+    <p><%= user.email %></p>
+  </header>
+  <div class="account-grid">
+    <nav class="side-nav" aria-label="Account">
+      <a href="#saved-tenders">Saved tenders</a>
+      <a href="#saved-searches">Saved searches</a>
+      <a href="#settings">Settings</a>
+      <form action="/logout" method="post"><%- include('../partials/csrf') %><button class="text-button" type="submit">Sign out</button></form>
+    </nav>
+    <div>
+      <section id="saved-tenders" class="account-section">
+        <h2>Saved tenders</h2>
+        <% if (!saves.length) { %><p class="empty">You haven’t saved any tenders. <a href="/tenders">Find tenders</a></p><% } %>
+        <ul class="management-list">
+          <% for (const save of saves) { %>
+            <li>
+              <div>
+                <% if (save.record) { %><a href="/tenders/<%= save.record.slug %>"><%= save.record.title %></a><p class="muted"><%= formatDate(save.record.closingDate) %></p>
+                <% } else { %>Tender no longer available<% } %>
+              </div>
+              <form action="/account/tenders/<%= save.id %>/remove" method="post"><%- include('../partials/csrf') %><button class="text-button" type="submit">Remove</button></form>
+            </li>
+          <% } %>
+        </ul>
+      </section>
+      <section id="saved-searches" class="account-section">
+        <h2>Saved searches</h2>
+        <% if (!searches.length) { %><p class="empty">Apply filters to a tender search to save it.</p><% } %>
+        <ul class="management-list">
+          <% for (const saved of searches) { %>
+            <li>
+              <a href="<%= searchUrl(saved.filters) %>"><%= saved.label %></a>
+              <form action="/account/searches/<%= saved._id %>/remove" method="post"><%- include('../partials/csrf') %><button class="text-button" type="submit">Remove</button></form>
+            </li>
+          <% } %>
+        </ul>
+      </section>
+      <section id="settings" class="account-section">
+        <h2>Settings</h2>
+        <form action="/account/settings" method="post" class="stack-form">
+          <%- include('../partials/csrf') %>
+          <label><span>Name</span><input required name="name" maxlength="100" autocomplete="name" value="<%= user.name %>"></label>
+          <label class="checkbox"><input type="checkbox" name="alerts" value="yes" <%= user.alerts ? 'checked' : '' %>> Email me about new tenders matching my saved searches</label>
+          <button type="submit" class="button">Save settings</button>
+        </form>
+        <% if (config.googleEnabled) { %>
+          <% if (user.googleConnected) { %><p class="connected-status">Google account connected</p>
+          <% } else { %><form action="/auth/google/link" method="post" class="google-form account-google">
+            <%- include('../partials/csrf') %><button class="google-button" type="submit"><img src="/assets/google-g.png" width="18" height="18" alt="">Connect Google account</button>
+          </form><% } %>
+        <% } %>
+        <div class="form-links"><% if (passwordAccount) { %><a href="/recover">Change password</a><% } %><a href="/contact">Request account data or deletion</a></div>
+      </section>
+    </div>
+  </div>
+</div>

@@ -1,0 +1,7 @@
+<% if (user) { %>
+  <form action="/account/tenders/save" method="post">
+    <%- include('csrf') %>
+    <input type="hidden" name="slug" value="<%= tender.slug %>">
+    <button class="button secondary" type="submit">Save tender</button>
+  </form>
+<% } else { %><a href="/login" class="button secondary">Sign in to save</a><% } %>

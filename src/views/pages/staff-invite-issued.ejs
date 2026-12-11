@@ -1,0 +1,14 @@
+<div class="workspace-page">
+  <header class="workspace-header"><div><h1><%= title %></h1>
+    <p class="muted"><%= account.email %> · <%= staffProfile(account).role %></p></div>
+    <a class="button secondary" href="/admin/team">Back to staff access</a>
+  </header>
+  <section class="workspace-panel reading">
+    <p>Share this activation link privately with the intended staff member. It expires in <%= duration %> hours and works once.</p>
+    <div class="stack-form">
+      <label><span>Activation link</span><input type="text" value="<%= activationUrl %>" readonly data-activation-link></label>
+      <button type="button" class="button secondary" hidden data-copy-activation>Copy activation link</button>
+      <p class="muted" role="status" data-copy-status></p>
+    </div>
+  </section>
+</div>

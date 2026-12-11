@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en-IN">
+<%- include('partials/head', { description: 'Golden Tender staff workspace' }) %>
+<body class="workspace-body view-<%= view %>">
+  <a class="skip" href="#main">Skip to content</a>
+  <div class="workspace-frame">
+    <aside class="workspace-sidebar" aria-label="Workspace sidebar">
+      <div class="workspace-sidebar-top">
+        <a class="wordmark wordmark-inverse" href="<%= profile.home %>">Golden <span>Tender</span></a>
+        <span class="workspace-role"><%= profile.role %></span>
+      </div>
+      <%- include('partials/staff-nav') %>
+      <div class="workspace-identity"><%- include('partials/workspace-identity') %></div>
+    </aside>
+    <div class="workspace-main">
+      <header class="workspace-topbar">
+        <a class="workspace-top-title" href="<%= profile.home %>"><%= profile.title %></a>
+        <a class="workspace-site-link" href="/">View website <span aria-hidden="true">↗</span></a>
+      </header>
+      <details class="workspace-menu">
+        <summary><span class="menu-icon" aria-hidden="true"></span><span>Workspace menu</span></summary>
+        <div class="workspace-menu-body">
+          <%- include('partials/staff-nav') %>
+          <div class="workspace-identity"><%- include('partials/workspace-identity') %></div>
+        </div>
+      </details>
+      <main id="main" tabindex="-1"><%- include('pages/' + view) %></main>
+    </div>
+  </div>
+</body>
+</html>

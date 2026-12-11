@@ -1,0 +1,27 @@
+<div class="workspace-page">
+  <header class="workspace-header">
+    <div><h1><%= title %></h1><p class="muted">Choose a role and create an activation link for the new staff member.</p></div>
+    <a class="button secondary" href="/admin/team">Back to staff access</a>
+  </header>
+  <section class="workspace-panel reading">
+    <% if (error) { %><p class="form-error" role="alert"><%= error %></p><% } %>
+    <form class="stack-form" method="post" action="/admin/team/new">
+      <%- include('../partials/csrf') %>
+      <label><span>Full name</span><input name="name" autocomplete="name" required maxlength="100" value="<%= clean(values.name, 100) %>"></label>
+      <label><span>Work email</span><input name="email" type="email" autocomplete="email" required maxlength="254" value="<%= clean(values.email, 254) %>"></label>
+      <label><span>Role</span><select name="role" required>
+        <option value="">Select a role</option>
+        <% for (const role of roles) { %>
+          <option value="<%= role %>" <%= values.role === role ? 'selected' : '' %>><%= staffProfile({ role }).role %></option>
+        <% } %>
+      </select></label>
+      <button type="submit" class="button">Create activation link</button>
+    </form>
+    <dl class="facts">
+      <div><dt>Support staff</dt><dd>Handle contact and callback enquiries.</dd></div>
+      <div><dt>Tender operator</dt><dd>Manage tender records, imports and directory entries.</dd></div>
+      <% if (roles.includes('admin')) { %><div><dt>Administrator</dt><dd>Manage operations, customer accounts and employee access.</dd></div><% } %>
+      <% if (roles.includes('superadmin')) { %><div><dt>Super administrator</dt><dd>Manage administrators, super administrators and employee access.</dd></div><% } %>
+    </dl>
+  </section>
+</div>

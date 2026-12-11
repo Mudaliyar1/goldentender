@@ -1,0 +1,56 @@
+<div class="workspace-page">
+  <header class="workspace-header">
+    <h1><%= title %></h1>
+    <div class="workspace-actions">
+      <a href="/admin/tenders/new" class="button">Add tender</a>
+      <a href="/admin/imports" class="button secondary">Import CSV/XLSX</a>
+    </div>
+  </header>
+
+  <dl class="metric-grid metric-grid-3">
+    <% for (const metric of metrics) { %>
+      <div class="metric-card">
+        <dt><a href="<%= metric.href %>"><%= metric.label %></a></dt>
+        <dd class="tabular"><%= metric.value.toLocaleString('en-IN') %></dd>
+      </div>
+    <% } %>
+  </dl>
+
+  <div class="workspace-panels">
+    <section class="workspace-panel" aria-labelledby="draft-notices-heading">
+      <div class="panel-header">
+        <h2 id="draft-notices-heading">Draft notices</h2>
+        <a href="/admin/tenders" class="section-link">Tender register <span aria-hidden="true">→</span></a>
+      </div>
+      <% if (!notices.length) { %><p class="empty">No draft notices awaiting publication.</p>
+      <% } else { %>
+        <ul class="management-list">
+          <% for (const item of notices) { %>
+            <li>
+              <div class="row-main"><a href="/admin/tenders/<%= item._id %>"><%= item.title %></a><p class="muted">Updated <%= formatDate(item.updatedAt) %></p></div>
+              <span class="badge badge-<%= item.publication %>"><%= item.publication %></span>
+            </li>
+          <% } %>
+        </ul>
+      <% } %>
+    </section>
+
+    <section class="workspace-panel" aria-labelledby="recent-imports-heading">
+      <div class="panel-header">
+        <h2 id="recent-imports-heading">Your recent imports</h2>
+        <a href="/admin/imports" class="section-link">All imports <span aria-hidden="true">→</span></a>
+      </div>
+      <% if (!imports.length) { %><p class="empty">You have not started any imports yet.</p>
+      <% } else { %>
+        <ul class="management-list">
+          <% for (const run of imports) { %>
+            <li>
+              <div class="row-main"><a href="/admin/imports/<%= run._id %>"><%= run.name %></a><p class="muted"><%= formatDate(run.updatedAt) %></p></div>
+              <span class="badge badge-<%= run.status %>"><%= run.status %></span>
+            </li>
+          <% } %>
+        </ul>
+      <% } %>
+    </section>
+  </div>
+</div>

@@ -1,0 +1,25 @@
+<div class="workspace-page">
+  <header class="workspace-header">
+    <h1><%= title %></h1>
+    <div class="workspace-actions"><a href="/admin/enquiries" class="button secondary">Back to enquiries</a></div>
+  </header>
+  <div class="workspace-panel reading">
+    <dl class="facts">
+      <% for (const [label, value] of [['Name',record.name],['Email',record.email],['Phone',record.phone],['Type',record.kind],['Received',formatDate(record.createdAt)]]) { %>
+        <div><dt><%= label %></dt><dd><%= value || 'Not provided' %></dd></div>
+      <% } %>
+    </dl>
+    <div class="enquiry-message-box">
+      <h2>Message</h2>
+      <p class="preserve"><%= record.message %></p>
+    </div>
+    <form method="post" class="stack-form">
+      <%- include('../partials/csrf') %>
+      <label><span>Status</span><select name="status"><% for (const status of states) { %><option <%= status === record.status ? 'selected' : '' %>><%= status %></option><% } %></select></label>
+      <label><span>Assigned to</span><select name="assignee"><option value="">Unassigned</option>
+        <% for (const member of staff) { %><option value="<%= member._id %>" <%= String(member._id) === String(record.assignedTo) ? 'selected' : '' %>><%= member.name %></option><% } %>
+      </select></label>
+      <div><button type="submit" class="button">Save enquiry</button></div>
+    </form>
+  </div>
+</div>

@@ -1,0 +1,26 @@
+<div class="workspace-page">
+  <header class="workspace-header">
+    <div><h1><%= title %></h1><p class="muted">Invite staff, update roles, and suspend or restore access.</p></div>
+    <a href="/admin/team/new" class="button">Create staff account</a>
+  </header>
+  <form class="workspace-filter-bar inline-form management-search" action="/admin/team" method="get">
+    <label class="search-field-grow"><span>Find staff by email</span><input type="email" name="email" value="<%= email %>" maxlength="254"></label>
+    <button class="button secondary" type="submit">Find staff</button>
+    <% if (email) { %><a href="/admin/team">Clear search</a><% } %>
+  </form>
+  <% if (!records.length) { %><p class="empty">No matching staff accounts.</p><% } else { %>
+    <div class="table-card"><div class="table-wrap" tabindex="0" role="region" aria-label="Staff accounts">
+      <table>
+        <thead><tr><th scope="col">Staff account</th><th scope="col">Role</th><th scope="col">Status</th><th scope="col">Access controls</th></tr></thead>
+        <tbody>
+          <% for (const row of records) { %><tr>
+            <th scope="row"><%= row.name %><small><%= row.email %></small></th>
+            <td><%= staffProfile(row).role %></td>
+            <td><%= row.suspendedAt ? 'Suspended' : row.verifiedAt ? 'Active' : row.staffInvite?.expiresAt ? 'Awaiting activation' : 'Unverified' %></td>
+            <td><%- include('../partials/access-actions', { row, team: true }) %></td>
+          </tr><% } %>
+        </tbody>
+      </table>
+    </div></div>
+  <% } %>
+</div>

@@ -1,0 +1,16 @@
+<header class="masthead">
+  <div class="shell masthead-inner">
+    <a class="wordmark" href="/" aria-label="Golden Tender home">Golden <span>Tender</span></a>
+    <nav class="desktop-nav" aria-label="Main">
+      <%- include('navigation') %>
+    </nav>
+    <div class="desktop-actions"><%- include('account-links') %></div>
+    <details class="mobile-nav">
+      <summary><span class="menu-icon" aria-hidden="true"></span><span>Menu</span></summary>
+      <nav aria-label="Mobile main navigation">
+        <%- include('navigation') %>
+        <div class="mobile-account"><%- include('account-links') %></div>
+      </nav>
+    </details>
+  </div>
+</header>

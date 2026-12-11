@@ -1,0 +1,23 @@
+<% if (items.length) { %>
+  <div class="tender-list">
+    <div class="tender-columns" aria-hidden="true"><span>Tender notice</span><span>Closing date</span><span>Status</span></div>
+    <% for (const item of items) { %>
+      <article class="tender-row">
+        <div>
+          <h3><a href="/tenders/<%= item.slug %>"><%= item.title %></a></h3>
+          <p class="tender-authority"><%= item.authority || 'Authority not provided by source' %></p>
+          <div class="tender-meta">
+            <% if (item.city || item.state) { %><span><%= [item.city, item.state].filter(Boolean).join(', ') %></span><% } %>
+            <% if (item.category) { %><span><%= item.category %></span><% } %>
+            <% if (item.reference) { %><span class="mono-inline">Ref. <%= item.reference %></span><% } %>
+            <% if (item.demo) { %><span class="demo-label">Fictional demo</span><% } %>
+          </div>
+        </div>
+        <div class="tender-deadline"><span class="mobile-label">Closing date</span><%= formatDate(item.closingDate) %></div>
+        <div><span class="tender-status status-<%= item.status %>"><%= item.status === 'unknown' ? 'Unknown' : item.status.charAt(0).toUpperCase() + item.status.slice(1) %></span></div>
+      </article>
+    <% } %>
+  </div>
+<% } else { %>
+  <div class="empty"><p><%= emptyText %></p></div>
+<% } %>

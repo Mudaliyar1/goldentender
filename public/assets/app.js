@@ -1,0 +1,59 @@
+const wide = window.matchMedia('(min-width: 46.01rem)');
+const adaptFilters = () => {
+  for (const panel of document.querySelectorAll('[data-desktop-open]')) panel.open = wide.matches;
+};
+adaptFilters();
+wide.addEventListener('change', adaptFilters);
+
+for (const menu of document.querySelectorAll('.mobile-nav, .workspace-menu')) {
+  menu.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && menu.open) {
+      menu.open = false;
+      menu.querySelector('summary')?.focus();
+    }
+  });
+  document.addEventListener('pointerdown', (event) => {
+    if (menu.open && !menu.contains(event.target)) menu.open = false;
+  });
+}
+
+document.addEventListener('keydown', (event) => {
+  if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey) return;
+  const tag = document.activeElement?.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || document.activeElement?.isContentEditable) return;
+  const search = document.querySelector('input[type="search"]');
+  if (search) {
+    event.preventDefault();
+    search.focus();
+  }
+});
+
+const setupRow = document.querySelector('.setup-code-row');
+const copyActivation = document.querySelector('[data-copy-activation]');
+if (copyActivation && window.navigator.clipboard) {
+  copyActivation.hidden = false;
+  copyActivation.addEventListener('click', async () => {
+    const input = document.querySelector('[data-activation-link]');
+    const status = document.querySelector('[data-copy-status]');
+    try {
+      await window.navigator.clipboard.writeText(input.value);
+      status.textContent = 'Activation link copied.';
+    } catch {
+      input.select();
+      status.textContent = 'Copy the selected activation link.';
+    }
+  });
+}
+const setupCode = setupRow?.querySelector('.setup-code');
+if (setupRow && setupCode && window.navigator?.clipboard) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'button secondary button-sm';
+  button.textContent = 'Copy key';
+  button.addEventListener('click', async () => {
+    await window.navigator.clipboard.writeText(setupCode.textContent || '').catch(() => {});
+    button.textContent = 'Copied';
+    window.setTimeout(() => { button.textContent = 'Copy key'; }, 1800);
+  });
+  setupRow.appendChild(button);
+}

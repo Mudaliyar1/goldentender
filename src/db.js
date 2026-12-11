@@ -1,0 +1,114 @@
+import dns from 'node:dns';
+import mongoose from 'mongoose';
+
+const { Schema } = mongoose;
+const model = (name, definition) => mongoose.model(name, new Schema(definition, { timestamps: true }));
+const ref = (name, required = true) => ({ type: Schema.Types.ObjectId, ref: name, required });
+const money = new Schema({ minor: Number, currency: String }, { _id: false });
+
+export const User = model('User', {
+  email: { type: String, unique: true, required: true }, name: { type: String, required: true },
+  passwordHash: { type: String, select: false },
+  googleSubject: { type: String, select: false },
+  role: { type: String, enum: ['user', 'subscriber', 'support', 'operator', 'admin', 'superadmin'], default: 'user' },
+  verifiedAt: Date, suspendedAt: Date, sessionVersion: { type: Number, default: 0 },
+  alerts: { type: Boolean, default: false }, alertsConsentAt: Date,
+  verification: { hash: String, expiresAt: Date, issuedAt: Date },
+  verificationCode: { challenge: String, hash: String, attempts: Number, expiresAt: Date, issuedAt: Date },
+  recovery: { hash: String, expiresAt: Date, issuedAt: Date },
+  staffInvite: { hash: { type: String, select: false }, expiresAt: Date },
+  mfaSecret: { type: String, select: false }, mfaStep: { type: Number, default: -1 },
+});
+User.schema.index({ 'verification.hash': 1 }, { sparse: true });
+User.schema.index({ 'recovery.hash': 1 }, { sparse: true });
+User.schema.index({ 'staffInvite.hash': 1 }, { sparse: true });
+User.schema.index({ googleSubject: 1 }, { unique: true, partialFilterExpression: { googleSubject: { $type: 'string' } } });
+
+export const Directory = model('Directory', {
+  kind: { type: String, enum: ['state', 'city', 'category', 'subcategory', 'authority', 'source'], required: true },
+  name: { type: String, required: true }, slug: { type: String, required: true }, parent: String, url: String,
+});
+Directory.schema.index({ kind: 1, slug: 1 }, { unique: true });
+
+export const Tender = model('Tender', {
+  title: { type: String, required: true }, slug: { type: String, required: true, unique: true },
+  reference: String, referenceKey: String, authority: String, department: String, source: String,
+  officialUrl: String, type: String, category: String, subcategory: String, state: String, city: String,
+  summary: String, eligibility: String, duration: String, provenance: String,
+  demo: { type: Boolean, default: false },
+  visibility: { type: String, enum: ['public', 'restricted'], default: 'public' },
+  publication: { type: String, enum: ['draft', 'published', 'archived'], default: 'draft' },
+  status: { type: String, enum: ['open', 'closed', 'cancelled', 'awarded', 'unknown'], default: 'unknown' },
+  publishedAt: Date, sourceCheckedAt: Date,
+  noticeDate: String, preBidDate: String, clarificationDate: String, closingDate: String, openingDate: String,
+  noticeDay: String, closingDay: String,
+  value: money, emd: money, fee: money,
+  documents: [{ label: String, url: String, _id: false }],
+  amendments: [{ note: String, at: Date, _id: false }],
+});
+Tender.schema.index({ source: 1, referenceKey: 1 }, {
+  unique: true, partialFilterExpression: { referenceKey: { $type: 'string' } },
+});
+Tender.schema.index({ title: 'text', reference: 'text', referenceKey: 'text', authority: 'text', summary: 'text' }, {
+  weights: { referenceKey: 12, reference: 10, title: 8, authority: 3 }, default_language: 'none',
+});
+Tender.schema.index({ reference: 1 });
+Tender.schema.index({ referenceKey: 1 });
+for (const field of ['publishedAt', 'state', 'city', 'category', 'subcategory', 'authority', 'source', 'type', 'status',
+  'noticeDay', 'closingDay', 'value.minor', 'emd.minor']) {
+  Tender.schema.index({ publication: 1, visibility: 1, [field]: 1, _id: 1 });
+}
+
+export const Attachment = model('Attachment', {
+  tender: ref('Tender'), uploader: ref('User'), label: String, checksum: String, bytes: { type: Buffer, select: false }, size: Number,
+  scan: { type: String, enum: ['quarantined', 'clean', 'blocked'], default: 'quarantined' },
+  released: { type: Boolean, default: false }, scannedAt: Date,
+});
+Attachment.schema.index({ tender: 1, checksum: 1 }, { unique: true });
+Attachment.schema.index({ tender: 1, scan: 1, released: 1 });
+
+export const SavedTender = model('SavedTender', { owner: ref('User'), tender: ref('Tender') });
+SavedTender.schema.index({ owner: 1, tender: 1 }, { unique: true });
+export const SavedSearch = model('SavedSearch', { owner: ref('User'), label: String, filters: Schema.Types.Mixed });
+SavedSearch.schema.index({ owner: 1, createdAt: -1 });
+
+export const Enquiry = model('Enquiry', {
+  kind: { type: String, enum: ['contact', 'callback'] }, name: String, email: String, phone: String,
+  message: String, assignedTo: ref('User', false),
+  status: { type: String, enum: ['new', 'in-progress', 'resolved'], default: 'new' },
+});
+export const Content = model('Content', {
+  slug: { type: String, unique: true }, title: String, body: String,
+  draftTitle: String, draftBody: String, publishedAt: Date,
+});
+export const Audit = model('Audit', { actor: ref('User'), action: String, target: String, detail: String });
+Audit.schema.index({ createdAt: -1 });
+export const AccessLock = model('AccessLock', { _id: String, revision: Number });
+export const ImportRun = model('ImportRun', {
+  actor: ref('User'), checksum: String, name: String, rows: [Schema.Types.Mixed],
+  status: { type: String, enum: ['preview', 'complete'], default: 'preview' },
+});
+ImportRun.schema.index({ actor: 1, checksum: 1 }, { unique: true });
+
+export const Job = model('Job', {
+  key: { type: String, unique: true }, kind: String, user: ref('User'), tender: ref('Tender', false),
+  payload: String, status: { type: String, default: 'queued' }, nextAt: Date,
+  leaseUntil: Date, leaseId: String, attempts: { type: Number, default: 0 }, outcome: String,
+  providerId: String, firstAttemptAt: Date, expiresAt: Date, priority: { type: Number, default: 0 }, channel: String,
+});
+Job.schema.index({ status: 1, nextAt: 1 });
+Job.schema.index({ channel: 1, status: 1, priority: -1, nextAt: 1 });
+Job.schema.index({ status: 1, leaseUntil: 1 });
+Job.schema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+
+export async function connectDatabase(config) {
+  if (config.mongoUri.startsWith('mongodb+srv://')
+    && dns.getServers().every((server) => server === '127.0.0.1' || server === '::1')) {
+    dns.setServers(['1.1.1.1', '8.8.8.8']);
+  }
+  await mongoose.connect(config.mongoUri, {
+    dbName: config.database, autoIndex: !config.production, serverSelectionTimeoutMS: 8000,
+  });
+}
+
+export const models = [User, Directory, Tender, Attachment, SavedTender, SavedSearch, Enquiry, Content, Audit, AccessLock, ImportRun, Job];

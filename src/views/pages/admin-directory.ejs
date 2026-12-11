@@ -1,0 +1,27 @@
+<div class="workspace-page">
+  <header class="workspace-header">
+    <div>
+      <h1><%= title %></h1>
+      <p class="muted">Set browse names and optional parent labels for locations, categories, authorities and sources. Use the same names in tender records.</p>
+    </div>
+  </header>
+
+  <% const directoryForm = (record) => { %>
+    <form method="post" action="/admin/directory" class="stack-form edit-grid">
+      <%- include('../partials/csrf') %>
+      <% if (record._id) { %><input type="hidden" name="id" value="<%= record._id %>"><% } %>
+      <label><span>Type</span><select name="kind"><% for (const kind of kinds) { %><option <%= record.kind === kind ? 'selected' : '' %>><%= kind %></option><% } %></select></label>
+      <label><span>Name</span><input required name="name" maxlength="120" value="<%= record.name || '' %>"></label>
+      <label><span>Parent name</span><input name="parent" maxlength="120" value="<%= record.parent || '' %>"></label>
+      <label><span>Website</span><input name="url" type="url" maxlength="1000" value="<%= record.url || '' %>"></label>
+      <div class="full-row"><button class="button" type="submit">Save directory entry</button></div>
+    </form>
+  <% }; %>
+
+  <div class="accordion-stack">
+    <details class="management-detail"><summary>Add an entry</summary><div class="detail-body"><% directoryForm({}); %></div></details>
+    <% for (const record of records) { %>
+      <details class="management-detail"><summary><%= record.name %> · <%= record.kind %></summary><div class="detail-body"><% directoryForm(record); %></div></details>
+    <% } %>
+  </div>
+</div>

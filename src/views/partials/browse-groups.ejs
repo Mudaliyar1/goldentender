@@ -1,0 +1,16 @@
+<div class="browse-grid">
+  <% for (const group of groups) { %>
+    <section class="browse-group">
+      <h3><a href="/browse/<%= group.kind %>"><%= group.label %></a></h3>
+      <% if (!group.values.length) { %><p class="muted">No published notices in this group.</p><% } %>
+      <ul>
+        <% for (const item of group.values) { %>
+          <li><a href="<%= item.slug ? '/browse/' + group.kind + '/' + item.slug : searchUrl({ [group.kind]: item.name }) %>">
+            <span><%= item.name %><% if (item.parent) { %><small> · <%= item.parent %></small><% } %></span>
+            <span class="muted tabular"><%= item.count %></span>
+          </a></li>
+        <% } %>
+      </ul>
+    </section>
+  <% } %>
+</div>

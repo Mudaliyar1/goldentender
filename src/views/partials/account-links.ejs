@@ -1,0 +1,7 @@
+<% if (user) { %>
+  <% if (can('staff')) { %><a href="<%= staffProfile(user).home %>" class="staff-link">Staff dashboard</a><% } %>
+  <a href="/account" class="account-link">My account</a>
+<% } else { %>
+  <a href="/login" class="signin-link">Sign in</a>
+  <a href="/register" class="account-link">Create account</a>
+<% } %>

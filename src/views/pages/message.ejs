@@ -1,0 +1,8 @@
+<div class="shell page-space">
+  <div class="reading message-card">
+    <h1><%= title %></h1>
+    <p class="prose-copy"><%= message %></p>
+    <% if (code) { %><p class="muted message-ref">Reference <code><%= code %></code></p><% } %>
+    <% if (link) { %><a class="button secondary" href="<%= link.href %>"><%= link.text %></a><% } %>
+  </div>
+</div>

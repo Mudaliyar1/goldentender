@@ -1,0 +1,55 @@
+<div class="workspace-page">
+  <header class="workspace-header">
+    <h1><%= title %></h1>
+    <div class="workspace-actions">
+      <a href="/admin/enquiries" class="button">All enquiries</a>
+    </div>
+  </header>
+
+  <dl class="metric-grid metric-grid-3">
+    <% for (const metric of metrics) { %>
+      <div class="metric-card">
+        <dt><a href="<%= metric.href %>"><%= metric.label %></a></dt>
+        <dd class="tabular"><%= metric.value.toLocaleString('en-IN') %></dd>
+      </div>
+    <% } %>
+  </dl>
+
+  <div class="workspace-panels">
+    <section class="workspace-panel" aria-labelledby="assigned-enquiries-heading">
+      <div class="panel-header">
+        <h2 id="assigned-enquiries-heading">Assigned to you</h2>
+        <a href="/admin/enquiries" class="section-link">View queue <span aria-hidden="true">→</span></a>
+      </div>
+      <% if (!assignedEnquiries.length) { %><p class="empty">No open enquiries assigned to you.</p>
+      <% } else { %>
+        <ul class="management-list">
+          <% for (const item of assignedEnquiries) { %>
+            <li>
+              <div class="row-main"><a href="/admin/enquiries/<%= item._id %>"><%= item.name %></a><p class="muted"><%= item.kind %> · <%= formatDate(item.createdAt) %></p></div>
+              <span class="badge badge-<%= item.status %>"><%= item.status %></span>
+            </li>
+          <% } %>
+        </ul>
+      <% } %>
+    </section>
+
+    <section class="workspace-panel" aria-labelledby="unassigned-enquiries-heading">
+      <div class="panel-header">
+        <h2 id="unassigned-enquiries-heading">Unassigned new enquiries</h2>
+        <a href="/admin/enquiries" class="section-link">All enquiries <span aria-hidden="true">→</span></a>
+      </div>
+      <% if (!newEnquiries.length) { %><p class="empty">No unassigned new enquiries.</p>
+      <% } else { %>
+        <ul class="management-list">
+          <% for (const item of newEnquiries) { %>
+            <li>
+              <div class="row-main"><a href="/admin/enquiries/<%= item._id %>"><%= item.name %></a><p class="muted"><%= item.kind %> · <%= formatDate(item.createdAt) %></p></div>
+              <span class="badge badge-<%= item.status %>"><%= item.status %></span>
+            </li>
+          <% } %>
+        </ul>
+      <% } %>
+    </section>
+  </div>
+</div>

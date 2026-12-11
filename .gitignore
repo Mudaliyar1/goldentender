@@ -1,0 +1,7 @@
+.env
+.env.*
+!.env.example
+node_modules/
+public/assets/app.css
+var/
+coverage/

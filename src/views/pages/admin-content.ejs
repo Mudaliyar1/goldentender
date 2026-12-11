@@ -1,0 +1,27 @@
+<div class="workspace-page">
+  <header class="workspace-header">
+    <div>
+      <h1><%= title %></h1>
+      <p class="muted">Save draft text for review and publish approved copy when it is ready.</p>
+    </div>
+  </header>
+  <div class="accordion-stack">
+    <% for (const [slug, label] of Object.entries(pages)) { const record = records.find((page) => page.slug === slug); %>
+      <details class="management-detail">
+        <summary><%= label %> · <%= record?.publishedAt ? 'Published' : record ? 'Draft' : 'Awaiting copy' %></summary>
+        <div class="detail-body">
+          <form method="post" action="/admin/content/<%= slug %>" class="stack-form reading">
+            <%- include('../partials/csrf') %>
+            <label><span>Title</span><input required name="title" maxlength="120" value="<%= record?.draftTitle || label %>"></label>
+            <label><span>Plain text</span><textarea required name="body" rows="8" maxlength="25000"><%= record?.draftBody || '' %></textarea></label>
+            <div class="publication-actions">
+              <button class="button secondary" name="action" value="save">Save draft</button>
+              <button class="button" name="action" value="publish">Publish</button>
+              <% if (record?.publishedAt) { %><button class="button secondary" name="action" value="unpublish">Unpublish</button><% } %>
+            </div>
+          </form>
+        </div>
+      </details>
+    <% } %>
+  </div>
+</div>

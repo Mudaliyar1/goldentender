@@ -1,0 +1,47 @@
+{
+  "dependencies": {
+    "compression": "^1.8.2",
+    "connect-mongo": "^6.0.0",
+    "csv-parse": "^7.0.3",
+    "ejs": "^7.0.2",
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.6",
+    "express-session": "^1.19.0",
+    "google-auth-library": "^11.4.0",
+    "helmet": "^9.0.0",
+    "mongoose": "^9.13.4",
+    "multer": "^2.5.0",
+    "otpauth": "^9.6.0",
+    "read-excel-file": "^9.3.25",
+    "yauzl": "^3.4.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@tailwindcss/cli": "^4.3.5",
+    "eslint": "^10.16.0",
+    "mongodb-memory-server": "^12.0.0",
+    "playwright-core": "^1.65.2",
+    "supertest": "^7.3.2",
+    "tailwindcss": "^4.3.5"
+  },
+  "name": "golden-tender",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "^24.0.0"
+  },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env src/server.js",
+    "dev": "node --watch --env-file-if-exists=.env src/server.js",
+    "worker": "node --env-file-if-exists=.env src/worker.js",
+    "build": "tailwindcss -i src/styles/app.css -o public/assets/app.css --minify",
+    "lint": "eslint .",
+    "test": "node --test tests/unit.test.js tests/integration.test.js",
+    "test:browser": "node --test tests/browser.test.js",
+    "db:indexes": "node --env-file-if-exists=.env scripts/setup-indexes.js",
+    "db:seed": "node --env-file-if-exists=.env scripts/seed-demo.js",
+    "staff:bootstrap": "node --env-file-if-exists=.env scripts/bootstrap-admin.js"
+  }
+}

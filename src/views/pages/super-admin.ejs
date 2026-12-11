@@ -1,0 +1,57 @@
+<div class="workspace-page">
+  <header class="workspace-header">
+    <h1><%= title %></h1>
+    <div class="workspace-actions">
+      <a href="/admin/team/new" class="button">Create staff or admin</a>
+      <a href="/admin/team" class="button secondary">Manage staff access</a>
+      <a href="/admin/audit" class="button secondary">Audit log</a>
+    </div>
+  </header>
+
+  <dl class="metric-grid">
+    <% for (const metric of metrics) { %>
+      <div class="metric-card">
+        <dt><a href="<%= metric.href %>"><%= metric.label %></a></dt>
+        <dd class="tabular"><%= metric.value.toLocaleString('en-IN') %></dd>
+      </div>
+    <% } %>
+  </dl>
+
+  <div class="workspace-panels">
+    <section class="workspace-panel" aria-labelledby="team-heading">
+      <div class="panel-header">
+        <h2 id="team-heading">Staff directory</h2>
+        <a href="/admin/team" class="section-link">All staff <span aria-hidden="true">→</span></a>
+      </div>
+      <% if (!recentTeam.length) { %><p class="empty">No staff accounts found.</p>
+      <% } else { %>
+        <ul class="management-list">
+          <% for (const member of recentTeam) { %>
+            <li>
+              <div class="row-main"><strong><%= member.name %></strong><p class="muted"><%= member.role %></p></div>
+              <span class="badge <%= member.suspendedAt ? 'badge-cancelled' : 'badge-open' %>"><%= member.suspendedAt ? 'Suspended' : 'Active' %></span>
+            </li>
+          <% } %>
+        </ul>
+      <% } %>
+    </section>
+
+    <section class="workspace-panel" aria-labelledby="audit-heading">
+      <div class="panel-header">
+        <h2 id="audit-heading">Recent audit trail</h2>
+        <a href="/admin/audit" class="section-link">Full audit <span aria-hidden="true">→</span></a>
+      </div>
+      <% if (!audit.length) { %><p class="empty">No audit activity recorded yet.</p>
+      <% } else { %>
+        <ul class="management-list">
+          <% for (const event of audit) { %>
+            <li>
+              <div class="row-main"><code class="mono-inline"><%= event.action %></code><p class="muted">Target <%= event.target %></p></div>
+              <span class="muted tabular"><%= formatDate(event.createdAt) %></span>
+            </li>
+          <% } %>
+        </ul>
+      <% } %>
+    </section>
+  </div>
+</div>

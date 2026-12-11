@@ -1,0 +1,71 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import test from 'node:test';
+import { loadConfig } from '../src/config.js';
+import { readImport } from '../src/imports.js';
+import { equalText, hashPassword, seal, unseal, verifyPassword } from '../src/security.js';
+import { clean, formatDate, parseTender, readFilters, searchUrl, tenderQuery } from '../src/tenders.js';
+
+const data = { title: 'Test works', source: 'Example authority', authority: 'Test department', officialUrl: 'https://example.org' };
+test('normalizes money, preserves date-only values and validates explicit timezones', () => {
+  const { data: actual, errors } = parseTender({ ...data, reference: 'AB-के/44', value: '12.05',
+    noticeDate: '2026-12-10', closingDate: '2026-12-10T22:30:00Z' });
+  assert.deepEqual(errors, {});
+  assert.equal(actual.noticeDate, '2026-12-10');
+  assert.equal(actual.closingDay, '2026-12-11');
+  assert.equal(actual.value.minor, 1205);
+  assert.equal(formatDate(actual.noticeDate), '10 Dec 2026');
+  assert.match(formatDate(actual.closingDate), /IST$/);
+  assert.equal(formatDate(null), 'Not provided by source');
+  const bad = parseTender({ ...data, officialUrl: 'javascript:alert(1)', noticeDate: '2026-02-30', value: '1.004' });
+  assert.deepEqual(Object.keys(bad.errors).sort(), ['noticeDate', 'officialUrl', 'value']);
+});
+
+test('search accepts bounded fields and quotes literal pattern characters', () => {
+  const filters = readFilters({ q: 'C++ (works)', page: 99999, status: { $ne: '' }, emdMin: '0.01', authority: ['test'] });
+  assert.deepEqual(filters, { q: 'C++ (works)', emdMin: '0.01' });
+  const query = tenderQuery(filters);
+  assert.equal(query.publication, 'published');
+  assert.equal(query['emd.minor'].$gte, 1);
+  assert.ok(query.$or[0].title.test('Repair of C++ (works)'));
+  assert.ok(!query.$or[0].title.test('Repair of C works'));
+  assert.equal(searchUrl(filters, { page: 2 }), '/tenders?q=C%2B%2B+%28works%29&emdMin=0.01&page=2');
+  assert.equal(clean('  test  ', 2), 'te');
+});
+
+test('validates bounded import files and provides row errors', async () => {
+  const csv = Buffer.from('title,source,authority,officialUrl,closingDate\nRepair,Test source,Test works,https://example.org,2026-12-10\nInvalid,Test source,Test works,file:///test,2026-02-30\n');
+  const rows = await readImport('test.csv', csv);
+  assert.equal(rows[0].data.closingDate, '2026-12-10');
+  assert.equal(rows[1].number, 3);
+  assert.equal(Object.keys(rows[1].errors).length, 2);
+  await assert.rejects(readImport('test.xls', csv), /CSV or XLSX/);
+  await assert.rejects(readImport('test.xlsx', csv), /could not be opened/);
+  await assert.rejects(readImport('test.csv', Buffer.alloc(600_000)), /512 KB/);
+  const repeat = await readFile(new URL('./fixtures/correction.csv', import.meta.url));
+  assert.equal((await readImport('correction.csv', repeat))[0].data.referenceKey, 'gtimport001');
+  const workbook = await readFile(new URL('./fixtures/tenders.xlsx', import.meta.url));
+  const [xlsx] = await readImport('tenders.xlsx', workbook);
+  assert.equal(xlsx.data.referenceKey, 'xlsx1');
+  assert.deepEqual(xlsx.errors, {});
+});
+
+test('stores hashes and authenticates encrypted payloads', async () => {
+  const hash = await hashPassword('A correct test passphrase');
+  assert.ok(hash.startsWith('argon2id$v1$'));
+  assert.equal(await verifyPassword('A correct test passphrase', hash), true);
+  assert.equal(await verifyPassword('A different passphrase', hash), false);
+  const encrypted = seal('test-token', 'test-secret', 'mail-token');
+  assert.equal(unseal(encrypted, 'test-secret', 'mail-token'), 'test-token');
+  assert.throws(() => unseal(encrypted, 'test-secret', 'mfa'));
+  assert.equal(equalText('abc', 'abc'), true);
+  assert.equal(equalText('abc', 'ab'), false);
+});
+
+test('configuration requires a shared signing key and explicit live sender', () => {
+  assert.throws(() => loadConfig({ MONGODB_URI: 'mongodb://localhost' }), /SESSION_SECRET/);
+  const env = { MONGODB_URI: 'mongodb://localhost', SESSION_SECRET: 'local-test-secret-must-have-adequate-length' };
+  assert.equal(loadConfig(env).mailTransport, 'local');
+  assert.throws(() => loadConfig({ ...env, MAIL_TRANSPORT: 'brevo' }), /verified sender/);
+  assert.throws(() => loadConfig({ ...env, NODE_ENV: 'production' }), /HTTPS/);
+});

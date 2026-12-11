@@ -1,0 +1,72 @@
+<div class="shell page-space">
+  <div class="search-heading">
+    <h1><%= heading %></h1>
+    <%- include('../partials/quick-search', { searchId: 'new-search', term: results.filters.q || '', buttonText: 'Search' }) %>
+  </div>
+  <div class="search-grid">
+    <aside aria-label="Tender filters">
+      <details class="filter-panel" data-desktop-open>
+        <summary>Filters<span aria-hidden="true" class="filter-chevron"></span></summary>
+        <form action="<%= path %>" method="get" class="stack-form">
+          <% if (results.filters.q) { %><input type="hidden" name="q" value="<%= results.filters.q %>"><% } %>
+          <% if (results.sort !== 'latest') { %><input type="hidden" name="sort" value="<%= results.sort %>"><% } %>
+          <% for (const [field, label] of Object.entries(textFilters)) { if (fixed[field]) continue; %>
+            <label><span><%= label %></span><input name="<%= field %>" maxlength="240" value="<%= results.filters[field] || '' %>"></label>
+          <% } %>
+          <label><span>Tender status</span>
+            <select name="status"><option value="">Any status</option>
+              <% for (const status of statuses) { %><option value="<%= status %>" <%= results.filters.status === status ? 'selected' : '' %>><%= status.charAt(0).toUpperCase() + status.slice(1) %></option><% } %>
+            </select>
+          </label>
+          <details class="advanced" <%= Object.keys(rangeFilters).some((key) => results.filters[key]) ? 'open' : '' %>>
+            <summary>Dates and amounts</summary>
+            <% for (const [field, [base, , label]] of Object.entries(rangeFilters)) { %>
+              <label><span><%= label %></span><input name="<%= field %>" type="<%= base.endsWith('.minor') ? 'number' : 'date' %>" <%= base.endsWith('.minor') ? 'step=0.01 min=0' : '' %> value="<%= results.filters[field] || '' %>"></label>
+            <% } %>
+          </details>
+          <button class="button" type="submit">Apply filters</button>
+        </form>
+      </details>
+    </aside>
+    <section class="results" aria-label="Search results">
+      <div class="results-toolbar">
+        <h2><%= results.total.toLocaleString('en-IN') %> <%= results.total === 1 ? 'tender' : 'tenders' %></h2>
+        <form action="<%= path %>" method="get" class="sort-form">
+          <% for (const [name, value] of Object.entries(results.filters)) { if (fixed[name]) continue; %><input type="hidden" name="<%= name %>" value="<%= value %>"><% } %>
+          <label for="sort">Sort by</label><select id="sort" name="sort">
+            <% for (const [key, label] of Object.entries(sortOptions)) { %><option value="<%= key %>" <%= key === results.sort ? 'selected' : '' %>><%= label %></option><% } %>
+          </select><button class="button secondary" type="submit">Apply</button>
+        </form>
+      </div>
+      <% const applied = Object.entries(results.filters).filter(([key]) => !fixed[key]); %>
+      <% if (applied.length) { %>
+        <ul class="active-filters" aria-label="Applied filters">
+          <% for (const [name, value] of applied) { const next = Object.fromEntries(applied.filter(([key]) => key !== name)); %>
+            <li><a href="<%= searchUrl(next, { sort: results.sort === 'latest' ? '' : results.sort }, path) %>" aria-label="Remove <%= textFilters[name] || rangeFilters[name]?.[2] || name %> filter"><%= textFilters[name] || rangeFilters[name]?.[2] || (name === 'q' ? 'Search' : 'Status') %> · <%= value %> <span aria-hidden="true">×</span></a></li>
+          <% } %>
+          <li><a class="clear-filters" href="<%= path %>">Clear all</a></li>
+        </ul>
+      <% } %>
+      <%- include('../partials/tender-list', { items: results.items, emptyText: results.total ? 'No notices on this page. Try an earlier page.' : 'No tenders found. Try a different keyword or remove a filter.' }) %>
+      <% if (results.pages > 1 || results.page > 1) { const persisted = Object.fromEntries(applied); const params = { sort: results.sort === 'latest' ? '' : results.sort }; %>
+        <nav class="pagination" aria-label="Search pages">
+          <% if (results.page > 1) { %><a class="button secondary" href="<%= searchUrl(persisted, { ...params, page: results.page - 1 === 1 ? '' : results.page - 1 }, path) %>">Previous</a><% } %>
+          <span class="muted tabular">Page <%= results.page %> of <%= results.pages || 1 %></span>
+          <% if (results.page < results.pages) { %><a class="button secondary" href="<%= searchUrl(persisted, { ...params, page: results.page + 1 }, path) %>">Next</a><% } %>
+        </nav>
+      <% } %>
+      <% if (Object.keys(results.filters).length) { %>
+        <div class="save-search">
+          <% if (user) { %>
+            <form action="/account/searches/save" method="post" class="inline-form">
+              <%- include('../partials/csrf') %>
+              <% for (const [name, value] of Object.entries(results.filters)) { %><input type="hidden" name="<%= name %>" value="<%= value %>"><% } %>
+              <label>Search name<input name="label" maxlength="80" required placeholder="Name this search"></label>
+              <button class="button secondary" type="submit">Save search</button>
+            </form>
+          <% } else { %><a href="/login">Sign in to save this search</a><% } %>
+        </div>
+      <% } %>
+    </section>
+  </div>
+</div>

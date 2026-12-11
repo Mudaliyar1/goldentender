@@ -1,0 +1,90 @@
+<div class="workspace-page">
+  <header class="workspace-header">
+    <div>
+      <h1><%= title %></h1>
+      <% if (record._id) { %><p class="muted"><%= record.publication %> · <%= record.demo ? 'Fictional demo' : record.visibility %></p><% } %>
+    </div>
+    <div class="workspace-actions">
+      <a href="/admin/tenders" class="button secondary">Back to register</a>
+      <% if (record._id) { %>
+        <form class="publication-actions" method="post" action="/admin/tenders/<%= record._id %>/publication">
+          <%- include('../partials/csrf') %>
+          <% if (record.publication !== 'published') { %><button class="button" name="action" value="publish">Publish</button><% } else { %><button class="button secondary" name="action" value="unpublish">Unpublish</button><% } %>
+          <% if (record.publication !== 'archived') { %><button class="button secondary" name="action" value="archive">Archive</button><% } %>
+        </form>
+      <% } %>
+    </div>
+  </header>
+
+  <% if (duplicates.length) { %>
+    <section class="admin-notice" aria-label="Possible duplicates">
+      <h2>Possible duplicate notices</h2>
+      <ul class="text-list">
+        <% for (const item of duplicates) { %><li><a href="/admin/tenders/<%= item._id %>"><%= item.title %></a> · <%= item.source %> · <%= item.reference || 'No reference' %></li><% } %>
+      </ul>
+    </section>
+  <% } %>
+
+  <% if (Object.keys(errors).length) { %><p class="form-error" role="alert">Review the fields marked below.</p><% } %>
+
+  <section class="workspace-panel">
+    <form method="post" class="stack-form edit-grid" action="<%= record._id ? '/admin/tenders/' + record._id : '/admin/tenders/new' %>">
+      <%- include('../partials/csrf') %>
+      <% if (record.updatedAt) { %><input type="hidden" name="version" value="<%= record.updatedAt.toISOString() %>"><% } %>
+      <% for (const [field, label] of Object.entries(fields)) {
+        const value = record[field];
+        const wide = ['title','summary','eligibility','provenance','documents'].includes(field);
+        const errorAttrs = errors[field] ? field + '-error' : '';
+        const input = typeof value === 'string' ? value : value instanceof Date ? value.toISOString() : value?.minor != null ? value.minor / 100 : '';
+      %>
+        <label class="<%= wide ? 'full-row' : '' %>"><span><%= label %></span>
+          <% if (field === 'status' || field === 'visibility') { const options = field === 'status' ? statuses : ['public','restricted']; %>
+            <select name="<%= field %>"><% for (const option of options) { %><option value="<%= option %>" <%= (value || (field === 'status' ? 'unknown' : 'public')) === option ? 'selected' : '' %>><%= option %></option><% } %></select>
+          <% } else if (wide && field !== 'title') { %>
+            <textarea name="<%= field %>" rows="3" maxlength="5000" <% if (errorAttrs) { %>aria-invalid="true" aria-describedby="<%= errorAttrs %>"<% } %>><%= field === 'documents' && Array.isArray(value) ? value.map((doc) => doc.label + ' | ' + doc.url).join('\n') : input %></textarea>
+          <% } else { %>
+            <input name="<%= field %>" value="<%= input %>" maxlength="<%= field === 'officialUrl' ? 1000 : 240 %>" <%= ['title','source','authority','officialUrl'].includes(field) ? 'required' : '' %>
+            <% if (errorAttrs) { %>aria-invalid="true" aria-describedby="<%= errorAttrs %>"<% } %>
+            <% if (field.endsWith('Date')) { %>placeholder="YYYY-MM-DD or timestamp"<% } %>>
+          <% } %>
+          <% if (errors[field]) { %><span id="<%= errorAttrs %>" class="field-error"><%= errors[field] %></span><% } %>
+        </label>
+      <% } %>
+      <% if (record._id) { %><label class="full-row"><span>Public amendment note</span><textarea name="amendment" maxlength="500" rows="3" <%= record.publication === 'published' ? 'required' : '' %>></textarea><% if (errors.amendment) { %><span class="field-error"><%= errors.amendment %></span><% } %></label><% } %>
+      <% if (!record._id && duplicates.length) { %><label class="checkbox full-row"><input type="checkbox" name="confirmDistinct" value="yes"> I reviewed the possible matches and this is a distinct notice.</label><% } %>
+      <div class="full-row"><button class="button" type="submit">Save tender</button></div>
+    </form>
+  </section>
+
+  <% if (record._id) { %>
+    <section class="workspace-panel section-space" id="documents">
+      <h2>Uploaded documents</h2>
+      <p class="prose-copy">PDFs remain private until they pass a malware scan and you explicitly release them.</p>
+      <form method="post" action="/admin/tenders/<%= record._id %>/documents" enctype="multipart/form-data" class="stack-form reading">
+        <%- include('../partials/csrf') %>
+        <label><span>Document label</span><input name="label" maxlength="140" required></label>
+        <label><span>PDF, up to 2 MB</span><input type="file" name="file" accept="application/pdf" required></label>
+        <div><button class="button secondary" type="submit">Upload to quarantine</button></div>
+      </form>
+      <% if (attachments.length) { %>
+        <ul class="management-list">
+          <% for (const doc of attachments) { const href = '/admin/tenders/' + record._id + '/documents/' + doc._id; %>
+            <li>
+              <div class="row-main">
+                <% if (doc.scan === 'clean') { %><a href="<%= href %>"><%= doc.label %></a><% } else { %><strong><%= doc.label %></strong><% } %>
+                <p class="muted"><%= doc.scan %> · <%= doc.released ? 'Released' : 'Private' %></p>
+              </div>
+              <% if (doc.scan !== 'blocked') { %>
+                <form method="post" action="<%= href %>"><%- include('../partials/csrf') %>
+                  <% if (doc.scan === 'quarantined') { %><button class="text-button" name="action" value="scan">Scan document</button>
+                  <% } else if (doc.released) { %><button class="text-button" name="action" value="withdraw">Withdraw document</button>
+                  <% } else { %><button class="text-button" name="action" value="release">Release document</button><% } %>
+                </form>
+              <% } %>
+            </li>
+          <% } %>
+        </ul>
+      <% } %>
+    </section>
+  <% } %>
+</div>

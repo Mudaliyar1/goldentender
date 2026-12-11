@@ -1,0 +1,5 @@
+<form action="/tenders" method="get" role="search" class="quick-search">
+  <label class="sr-only" for="<%= searchId %>">Search tender notices</label>
+  <input id="<%= searchId %>" name="q" type="search" maxlength="120" value="<%= term %>" placeholder="Keyword or reference">
+  <button class="button" type="submit"><%= buttonText %></button>
+</form>

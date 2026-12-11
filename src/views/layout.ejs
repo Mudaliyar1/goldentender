@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en-IN">
+<%- include('partials/head') %>
+<body class="view-<%= view %>">
+  <a class="skip" href="#main">Skip to content</a>
+  <%- include('partials/header') %>
+  <main id="main" tabindex="-1"><%- include('pages/' + view) %></main>
+  <footer class="site-footer">
+    <div class="shell footer-grid">
+      <div class="footer-brand">
+        <a class="wordmark" href="/">Golden <span>Tender</span></a>
+        <p>Tender discovery for India. Official bids are submitted through the issuing authority.</p>
+      </div>
+      <nav aria-label="Support">
+        <a href="/about">About</a>
+        <a href="/help">Help</a>
+        <a href="/contact">Contact</a>
+        <a href="/callback">Request a callback</a>
+      </nav>
+      <nav aria-label="Policies">
+        <a href="/privacy">Privacy</a>
+        <a href="/terms">Terms</a>
+        <a href="/disclaimer">Disclaimer</a>
+        <a href="/refund-policy">Refund policy</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

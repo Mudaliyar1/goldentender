@@ -1,0 +1,41 @@
+<div class="shell page-space">
+  <div class="reading form-page">
+    <h1><%= title %></h1>
+    <% if (intro) { %><p class="prose-copy"><%= intro %></p><% } %>
+    <% if (setup) { %>
+      <div class="mfa-setup-box">
+        <p>Add Golden Tender to your authenticator with this setup key, then enter the current code.</p>
+        <div class="setup-code-row"><code class="setup-code"><%= setup %></code></div>
+      </div>
+    <% } %>
+    <% if (error) { %><p class="form-error" role="alert"><%= error %></p><% } %>
+    <% if (config.googleEnabled && (formKey === 'login' || formKey === 'register')) { %>
+      <form action="/auth/google" method="post" class="google-form">
+        <%- include('../partials/csrf') %>
+        <button class="google-button" type="submit"><img src="/assets/google-g.png" width="18" height="18" alt="">Continue with Google</button>
+      </form>
+      <div class="form-divider"><span>or use email</span></div>
+    <% } %>
+    <form class="stack-form" action="<%= action %>" method="post" aria-label="<%= title %>">
+      <% if (!noCsrf) { %><%- include('../partials/csrf') %><% } %>
+      <% for (const field of fields) { %>
+        <label><span><%= field.label %></span>
+          <% if (field.type === 'textarea') { %><textarea required name="<%= field.name %>" maxlength="<%= field.max %>" rows="5"><%= clean(values[field.name],field.max) %></textarea>
+          <% } else { %><input required name="<%= field.name %>" type="<%= field.type || 'text' %>" maxlength="<%= field.max %>"
+            value="<%= field.type === 'password' ? '' : clean(values[field.name],field.max) %>" <% if (field.min) { %>minlength="<%= field.min %>"<% } %>
+            <% if (field.inputmode) { %>inputmode="<%= field.inputmode %>"<% } %> <% if (field.autocomplete) { %>autocomplete="<%= field.autocomplete %>"<% } %>><% } %>
+        </label>
+      <% } %>
+      <button class="button" type="submit"><%= submit %></button>
+    </form>
+    <% if (formKey === 'login') { %>
+      <div class="form-links"><a href="/recover">Forgot password?</a><a href="/resend">Resend verification code</a><a href="/register">Create account</a></div>
+    <% } else if (formKey === 'register') { %>
+      <div class="form-links"><a href="/login">Already have an account? Sign in</a></div>
+    <% } else if (formKey === 'recover' || formKey === 'resend') { %>
+      <div class="form-links"><a href="/login">Back to sign in</a></div>
+    <% } else if (formKey === 'verifyCode') { %>
+      <div class="form-links"><a href="/resend">Resend verification code</a><a href="/login">Back to sign in</a></div>
+    <% } %>
+  </div>
+</div>
