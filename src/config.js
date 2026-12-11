@@ -1,12 +1,16 @@
 export function loadConfig(env = process.env) {
   const production = env.NODE_ENV === 'production';
-  const origin = new URL(env.APP_ORIGIN || 'http://localhost:3000');
-  if (!['http:', 'https:'].includes(origin.protocol) || origin.href !== origin.origin + '/') {
-    throw new Error('APP_ORIGIN must be an HTTP(S) origin.');
+  const configuredOrigin = env.APP_ORIGIN?.trim();
+  if (production && !configuredOrigin) {
+    throw new Error('Production requires an HTTPS APP_ORIGIN. Set it to the public website origin, such as https://tenders.example.org.');
   }
+  const origin = URL.parse(configuredOrigin || 'http://localhost:3000');
+  if (!origin || !['http:', 'https:'].includes(origin.protocol) || origin.href !== origin.origin + '/') {
+    throw new Error('APP_ORIGIN must be an HTTP(S) origin without credentials, a path, query, or fragment.');
+  }
+  if (production && origin.protocol !== 'https:') throw new Error('Production requires an HTTPS APP_ORIGIN.');
   if (!env.MONGODB_URI) throw new Error('MONGODB_URI is required.');
   if ((env.SESSION_SECRET || '').length < 32) throw new Error('Set a shared SESSION_SECRET of at least 32 characters.');
-  if (production && origin.protocol !== 'https:') throw new Error('Production requires HTTPS APP_ORIGIN.');
   const mailTransport = env.MAIL_TRANSPORT || (production ? 'brevo' : 'local');
   if (!['brevo', 'local'].includes(mailTransport) || (production && mailTransport !== 'brevo')) {
     throw new Error('Set a supported MAIL_TRANSPORT.');
@@ -16,7 +20,7 @@ export function loadConfig(env = process.env) {
   }
   const mailWorker = env.MAIL_WORKER || 'inline';
   if (!['inline', 'external'].includes(mailWorker)) throw new Error('Set MAIL_WORKER to inline or external.');
-  const trustProxy = Number(env.TRUST_PROXY_HOPS || 0);
+  const trustProxy = Number(env.TRUST_PROXY_HOPS?.trim() || 0);
   const port = Number(env.PORT || 3000);
   const searchMode = env.SEARCH_MODE || (production ? 'text' : 'regex');
   if (!Number.isInteger(trustProxy) || trustProxy < 0 || !Number.isInteger(port) || port < 1 || port > 65535) {

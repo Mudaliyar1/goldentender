@@ -6,6 +6,7 @@ import sharp from 'sharp';
 import { MemoryStore } from 'express-session';
 import { Secret, TOTP } from 'otpauth';
 import { createApp } from '../src/app.js';
+import { loadConfig } from '../src/config.js';
 import { Attachment, Audit, Directory, Enquiry, ImportRun, Job, SavedTender, SiteSettings, Tender, User } from '../src/db.js';
 import { findAlertMatches, processMail } from '../src/mail.js';
 import { csrfToken, password, testDatabase, testUser } from './harness.js';
@@ -175,8 +176,11 @@ test('account tokens expire and are single-use, saves are owned, and alert retri
 
 test('production staff sessions require authenticator enrollment before privileged access', async () => {
   const employee = await testUser('mfa-staff@example.org', 'admin');
-  const production = request(createApp({ ...runtime.config, origin: 'https://example.org', production: true, trustProxy: 1 },
-    { store: new MemoryStore() }));
+  const config = loadConfig({ NODE_ENV: 'production', APP_ORIGIN: 'https://tenders.example.org', TRUST_PROXY_HOPS: '1',
+    SESSION_SECRET: runtime.config.sessionSecret, MONGODB_URI: runtime.config.mongoUri, MONGODB_DB_NAME: runtime.config.database,
+    BREVO_API_KEY: 'test-key', BREVO_SENDER_EMAIL: 'sender@example.org' });
+  const production = request(createApp(config, { store: new MemoryStore() }));
+  await production.get('/healthz').expect(200).expect({ status: 'ok' });
   let sessionCookie;
   const call = async (method, path, body) => {
     const pending = production[method](path).set('X-Forwarded-Proto', 'https');
@@ -532,6 +536,7 @@ test('website settings update shared contact and branding, protect maintenance c
   const updated = { ...fields, address: '89 Updated Street, Pune', maintenance: 'on', revision: stored.revision };
   await post(manager, path, path, updated);
   await request(app).get('/').expect(503).expect('Retry-After', '1800').expect(/Back after the maintenance window/);
+  await request(app).get('/healthz').expect(200).expect({ status: 'ok' });
   await request(app).get('/tenders').expect(503);
   await request(app).get('/register').expect(503);
   await request(app).get('/contact').expect(503).expect(/89 Updated Street/);

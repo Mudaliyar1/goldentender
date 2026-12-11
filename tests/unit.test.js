@@ -69,3 +69,21 @@ test('configuration requires a shared signing key and explicit live sender', () 
   assert.throws(() => loadConfig({ ...env, MAIL_TRANSPORT: 'brevo' }), /verified sender/);
   assert.throws(() => loadConfig({ ...env, NODE_ENV: 'production' }), /HTTPS/);
 });
+
+test('production uses an explicit HTTPS origin and trusts only configured proxy hops', () => {
+  const env = {
+    NODE_ENV: 'production', APP_ORIGIN: ' https://tenders.example.org/ ',
+    PORT: '10000', MONGODB_URI: 'mongodb://localhost', SESSION_SECRET: 'local-test-secret-must-have-adequate-length',
+    BREVO_API_KEY: 'test-key', BREVO_SENDER_EMAIL: 'sender@example.org',
+  };
+  const config = loadConfig(env);
+  assert.equal(config.origin, 'https://tenders.example.org');
+  assert.equal(config.trustProxy, 0);
+  assert.equal(config.port, 10000);
+  assert.equal(config.mailTransport, 'brevo');
+  assert.equal(loadConfig({ ...env, TRUST_PROXY_HOPS: ' 2 ' }).trustProxy, 2);
+  assert.throws(() => loadConfig({ ...env, TRUST_PROXY_HOPS: '-1' }), /TRUST_PROXY_HOPS/);
+  assert.throws(() => loadConfig({ ...env, APP_ORIGIN: 'http://localhost:3000' }), /HTTPS APP_ORIGIN/);
+  assert.throws(() => loadConfig({ ...env, APP_ORIGIN: undefined }), /HTTPS APP_ORIGIN/);
+  assert.throws(() => loadConfig({ ...env, APP_ORIGIN: 'https://tenders.example.org/login' }), /APP_ORIGIN must be/);
+});

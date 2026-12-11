@@ -50,6 +50,16 @@ export function createApp(config, options = {}) {
     strictTransportSecurity: config.production ? undefined : false,
   }));
   app.use(compression());
+  app.get('/healthz', async (_req, res) => {
+    res.set({ 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' });
+    try {
+      if (mongoose.connection.readyState !== 1) return res.status(503).json({ status: 'unavailable' });
+      await mongoose.connection.db.command({ ping: 1 }, { timeoutMS: 2000 });
+      return res.json({ status: 'ok' });
+    } catch {
+      return res.status(503).json({ status: 'unavailable' });
+    }
+  });
   app.use('/assets', express.static(fileURLToPath(assetDirectory), { maxAge: config.production ? '1h' : 0, index: false, redirect: false }));
   app.use((req, res, next) => {
     res.set('Cache-Control', 'private, no-store');

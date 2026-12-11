@@ -14,6 +14,7 @@ Golden Tender is an English-language tender research application for India. Visi
 | 11 Dec 2026 | Added staff creation, expiring activation links, role management, and suspension controls. Switched customer registration to email codes, enabled the verified Brevo sender, and added inline mail processing to web startup. Brevo accepted the sandbox send. |
 | 11 Dec 2026 | Added a Categories workspace and connected it to tender entry and import validation. Added visible Edit, Delete, and Restore actions for tenders, directory entries, categories and enquiries. Verified 31 public and workspace routes, category selection in Chrome, and Trash recovery. |
 | 11 Dec 2026 | Added Website Settings for branding, contact details, GSTIN, social profiles and maintenance mode. Connected company details to the public pages and workspace. Added collapsible filters to dashboard activity and workspace records. Verified updates across pages, logo handling, staff access during maintenance, filter pagination and mobile operation without JavaScript. |
+| 11 Dec 2026 | Documented the same production configuration for all hosting platforms and added a database readiness check at `/healthz`. |
 
 This file is the project guide and change log. Keep the table current when you change application behavior, infrastructure, or verification status.
 
@@ -36,7 +37,7 @@ Put the generated value in `SESSION_SECRET` and configure the database before ru
 | --- | --- |
 | `MONGODB_URI`, `MONGODB_DB_NAME` | MongoDB URI and selected database. Keep Atlas credentials out of source and logs. Limit the runtime principal to the application database. |
 | `SESSION_SECRET` | Stable random value of at least 32 characters shared by the web process and worker. It signs sessions and unsubscribe links and protects stored mail tokens and staff authenticator secrets. A coordinated replacement invalidates sessions and links and requires staff MFA re-enrollment. |
-| `APP_ORIGIN`, `PORT`, `TRUST_PROXY_HOPS` | Canonical origin, listen port, and the exact count of trusted reverse-proxy hops. Use an HTTPS origin in production. |
+| `APP_ORIGIN`, `PORT`, `TRUST_PROXY_HOPS` | Public website origin, listen port, and trusted reverse-proxy hops. Production requires an explicit HTTPS origin. The port defaults to `3000` and proxy trust defaults to `0`. |
 | `NODE_ENV`, `ALLOW_INDEXING` | Production behavior and public search-engine indexing. Indexing requires both production mode and explicit enablement. |
 | `SEARCH_MODE` | Use `text` with the MongoDB weighted text index for production. Use `regex` for an escaped, case-insensitive development fallback on small datasets. |
 | `MAIL_TRANSPORT` | `local` writes private message files under `var/mail`. `brevo` uses the transactional API and is required in production. |
@@ -105,8 +106,18 @@ Passwords use Argon2id with 64 MiB, three passes and one lane. Account links use
 
 ## Deployment and recovery
 
+### Production hosting
+
+Build with Node.js 24 using `npm ci --include=dev && npm run build` and start with `npm start`. Set `NODE_ENV=production` and `APP_ORIGIN` to the public HTTPS origin, such as `https://tenders.example.org`. The process listens on `PORT` when the host supplies it, or `3000` by default.
+
+Set `TRUST_PROXY_HOPS` to the actual number of trusted reverse proxies between clients and the app. Use `1` for a single trusted ingress and leave it at `0` when there is no trusted proxy. With proxy trust enabled, restrict direct access to the app and have the ingress sanitize forwarded headers so HTTPS detection and secure session cookies work correctly.
+
+Supply `MONGODB_URI`, `MONGODB_DB_NAME`, `SESSION_SECRET`, `BREVO_API_KEY` and `BREVO_SENDER_EMAIL` in the runtime environment. Set both Google OAuth credentials if Google sign-in is enabled and register the deployed HTTPS callback as described above. The `.env` file is optional when the runtime injects these variables.
+
+Use `GET /healthz` as the HTTP readiness check. It returns `200` when MongoDB responds and `503` when the database is unavailable. Readiness remains available during website maintenance mode.
+
 - Build CSS in CI or before starting the production process. Deploy the web process and worker with the same origin, environment secrets and database. Run `npm run db:indexes` with the migration principal before accepting traffic. Test new indexes on a restored copy first when changing an index definition. Keep the runtime account restricted and audit access limited.
-- Terminate TLS at the configured reverse proxy. Configure HTTP-to-HTTPS redirection and set `TRUST_PROXY_HOPS` for the actual deployment. Use request IDs to match generic error screens with server events. Keep HTTP access logs free of staff activation, verification, reset and unsubscribe path tokens. Track worker failures and queue age. Confirm restart and cancellation behavior before deployment.
+- Terminate TLS at the hosting ingress or your own reverse proxy and configure HTTP-to-HTTPS redirection there. Use request IDs to match generic error screens with server events. Keep HTTP access logs free of staff activation, verification, reset and unsubscribe path tokens. Track worker failures and queue age. Confirm restart and cancellation behavior before deployment.
 - Configure encrypted Atlas backups or a restricted backup job. Restore into an isolated replica set before switching traffic. Check record counts, unique indexes, publication permissions, imports and mail queue state. Keep the worker stopped against a restored copy until outstanding jobs have been reconciled.
 - Configure deletion and retention periods with the client. Accept access, export and deletion requests through support, verify the requester's identity, and use a restricted admin operator to export their user-owned records or delete eligible account data, sessions, saved searches, saved tenders and queued mail. Keep any legally required audit and operational records under the approved retention policy. The application records alert opt-in and the current delivery preference.
 
