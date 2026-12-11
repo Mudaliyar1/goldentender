@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { emailField, nameField, passwordField } from './auth.js';
 import { AccessLock, Audit, User } from './db.js';
 import { digest, hashPassword, objectId, permit, staffRoles, throttle, token } from './security.js';
+import { accountControls, byName, byTime, listPage, workspaceFilter } from './workspace-filters.js';
 
 const employees = ['support', 'operator'];
 const customers = ['user', 'subscriber'];
@@ -66,10 +67,11 @@ export function staffAccessRouter(config) {
   });
 
   router.get('/team', access, async (req, res) => {
-    const parsed = emailField.safeParse(req.query.email);
-    const records = await User.find({ role: { $in: staffGrants(req.user) }, ...(parsed.success ? { email: parsed.data } : {}) }, fields)
-      .sort({ createdAt: -1, _id: -1 }).limit(100).lean();
-    res.page('staff-team', { title: 'Staff access', records, email: parsed.success ? parsed.data : '' });
+    const roles = staffGrants(req.user);
+    const query = { ...req.query, q: req.query.q || req.query.email };
+    const { panel, filter, values } = workspaceFilter(query, '/admin/team', accountControls(roles, true), { role: { $in: roles } });
+    const results = await listPage({ model: User, filter, fields, sort: values.sort === 'name' ? byName('name') : byTime('createdAt', values.sort), query, panel });
+    res.page('staff-team', { title: 'Staff access', ...results, workspaceFilters: panel });
   });
   router.get('/team/new', access, (req, res) => showCreate(req, res));
   router.post('/team/new', access, write, async (req, res) => {

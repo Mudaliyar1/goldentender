@@ -6,12 +6,14 @@
     </div>
     <div class="workspace-actions">
       <a href="/admin/tenders" class="button secondary">Back to register</a>
+      <a href="/admin/categories" class="button secondary">Manage categories</a>
       <% if (record._id) { %>
         <form class="publication-actions" method="post" action="/admin/tenders/<%= record._id %>/publication">
           <%- include('../partials/csrf') %>
           <% if (record.publication !== 'published') { %><button class="button" name="action" value="publish">Publish</button><% } else { %><button class="button secondary" name="action" value="unpublish">Unpublish</button><% } %>
           <% if (record.publication !== 'archived') { %><button class="button secondary" name="action" value="archive">Archive</button><% } %>
         </form>
+        <a href="/admin/tenders/<%= record._id %>/delete" class="button secondary danger-text">Delete tender</a>
       <% } %>
     </div>
   </header>
@@ -37,8 +39,20 @@
         const errorAttrs = errors[field] ? field + '-error' : '';
         const input = typeof value === 'string' ? value : value instanceof Date ? value.toISOString() : value?.minor != null ? value.minor / 100 : '';
       %>
-        <label class="<%= wide ? 'full-row' : '' %>"><span><%= label %></span>
-          <% if (field === 'status' || field === 'visibility') { const options = field === 'status' ? statuses : ['public','restricted']; %>
+        <label class="<%= wide ? 'full-row' : '' %>"><span id="tender-field-<%= field %>"><%= label %></span>
+          <% if (field === 'category' || field === 'subcategory') {
+            const options = categories.filter((entry) => entry.kind === field);
+            const selected = options.some((entry) => entry.name === value && (field === 'category' || entry.parent === record.category));
+          %>
+            <select name="<%= field %>" aria-labelledby="tender-field-<%= field %>" data-tender-taxonomy="<%= field %>" <% if (errorAttrs) { %>aria-invalid="true" aria-describedby="<%= errorAttrs %>"<% } %>>
+              <option value=""><%= field === 'category' ? 'Uncategorised' : 'No subcategory' %></option>
+              <% if (value && !selected && !errors[field]) { %><option value="<%= value %>" selected><%= value %> (existing)</option><% } %>
+              <% for (const option of options) { %>
+                <option value="<%= option.name %>" <% if (field === 'subcategory') { %>data-parent="<%= option.parent %>"<% } %>
+                  <%= selected && option.name === value ? 'selected' : '' %>><%= option.name %><%= field === 'subcategory' ? ' · ' + option.parent : '' %></option>
+              <% } %>
+            </select>
+          <% } else if (field === 'status' || field === 'visibility') { const options = field === 'status' ? statuses : ['public','restricted']; %>
             <select name="<%= field %>"><% for (const option of options) { %><option value="<%= option %>" <%= (value || (field === 'status' ? 'unknown' : 'public')) === option ? 'selected' : '' %>><%= option %></option><% } %></select>
           <% } else if (wide && field !== 'title') { %>
             <textarea name="<%= field %>" rows="3" maxlength="5000" <% if (errorAttrs) { %>aria-invalid="true" aria-describedby="<%= errorAttrs %>"<% } %>><%= field === 'documents' && Array.isArray(value) ? value.map((doc) => doc.label + ' | ' + doc.url).join('\n') : input %></textarea>

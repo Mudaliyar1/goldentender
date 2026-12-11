@@ -1,0 +1,31 @@
+<% if (workspaceFilters) { const { path, fields, values, preserve, count, clear } = workspaceFilters; %>
+  <details class="workspace-filters" <%= count ? 'open' : '' %>>
+    <summary><span><%= typeof filterTitle === 'string' ? filterTitle : 'Detailed filters' %></span>
+      <% if (count) { %><span class="filter-active-count"><%= count %> active</span><% } %>
+      <span aria-hidden="true" class="filter-chevron"></span>
+    </summary>
+    <form method="get" action="<%= path %>" class="workspace-filter-form">
+      <% for (const [name, value] of Object.entries(preserve)) { %><input type="hidden" name="<%= name %>" value="<%= value %>"><% } %>
+      <div class="workspace-filter-grid">
+        <% for (const field of fields) { %>
+          <label><span id="workspace-filter-<%= field.name %>"><%= field.label %></span>
+            <% if (field.options) { %>
+              <select name="<%= field.name %>" aria-labelledby="workspace-filter-<%= field.name %>">
+                <option value=""><%= field.name === 'sort' ? 'Default order' : 'Any' %></option>
+                <% for (const [value, title] of Object.entries(field.options)) { %>
+                  <option value="<%= value %>" <%= value === values[field.name] ? 'selected' : '' %>><%= title %></option>
+                <% } %>
+              </select>
+            <% } else { %>
+              <input name="<%= field.name %>" type="<%= field.type %>" maxlength="240" value="<%= values[field.name] || '' %>">
+            <% } %>
+          </label>
+        <% } %>
+      </div>
+      <div class="workspace-actions">
+        <button type="submit" class="button">Apply filters</button>
+        <% if (count) { %><a class="button secondary" href="<%= clear %>">Clear filters</a><% } %>
+      </div>
+    </form>
+  </details>
+<% } %>

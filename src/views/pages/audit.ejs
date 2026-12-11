@@ -2,7 +2,8 @@
   <header class="workspace-header">
     <h1><%= title %></h1>
   </header>
-  <% if (!records.length) { %><p class="empty">No activity recorded yet.</p>
+  <%- include('../partials/workspace-filters') %>
+  <% if (!records.length) { %><p class="empty"><%= workspaceFilters.count ? 'No events match these filters.' : 'No activity recorded yet.' %></p>
   <% } else { %>
     <div class="table-card">
       <div class="table-wrap" tabindex="0" role="region" aria-label="Audit events">
@@ -22,4 +23,5 @@
       </div>
     </div>
   <% } %>
+  <%- include('../partials/workspace-pagination') %>
 </div>

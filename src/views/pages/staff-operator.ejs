@@ -3,6 +3,7 @@
     <h1><%= title %></h1>
     <div class="workspace-actions">
       <a href="/admin/tenders/new" class="button">Add tender</a>
+      <a href="/admin/categories" class="button secondary">Categories</a>
       <a href="/admin/imports" class="button secondary">Import CSV/XLSX</a>
     </div>
   </header>
@@ -17,6 +18,7 @@
   </dl>
 
   <div class="workspace-panels">
+    <%- include('../partials/workspace-filters', { filterTitle: 'Filter dashboard activity' }) %>
     <section class="workspace-panel" aria-labelledby="draft-notices-heading">
       <div class="panel-header">
         <h2 id="draft-notices-heading">Draft notices</h2>
@@ -28,7 +30,10 @@
           <% for (const item of notices) { %>
             <li>
               <div class="row-main"><a href="/admin/tenders/<%= item._id %>"><%= item.title %></a><p class="muted">Updated <%= formatDate(item.updatedAt) %></p></div>
-              <span class="badge badge-<%= item.publication %>"><%= item.publication %></span>
+              <div class="workspace-row-controls">
+                <span class="badge badge-<%= item.publication %>"><%= item.publication %></span>
+                <%- include('../partials/entry-actions', { entryPath: '/admin/tenders/' + item._id, editPath: '/admin/tenders/' + item._id }) %>
+              </div>
             </li>
           <% } %>
         </ul>

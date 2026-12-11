@@ -5,7 +5,7 @@ import { chromium } from 'playwright-core';
 import { Tender } from '../src/db.js';
 import { createApp } from '../src/app.js';
 import { demoData } from '../scripts/demo-data.js';
-import { password, testDatabase, testUser } from './harness.js';
+import { csrfToken, password, testDatabase, testUser } from './harness.js';
 
 test('desktop and mobile discovery, responsive navigation, saving and dashboard', async () => {
   const { config, shutdown } = await testDatabase();
@@ -145,6 +145,34 @@ test('desktop and mobile discovery, responsive navigation, saving and dashboard'
         assert.equal(await workspace.locator('option[value="superadmin"]').count(), destination === '/super-admin' ? 1 : 0);
         await workspace.goto(origin + destination);
       }
+      if (destination === '/admin') {
+        await workspace.getByRole('navigation', { name: 'Workspace' }).getByRole('link', { name: 'Website settings' }).click();
+        await workspace.getByRole('heading', { name: 'Website settings' }).waitFor();
+        await workspace.getByLabel('Office address', { exact: true }).fill('12 Browser Test Road');
+        await workspace.getByRole('button', { name: 'Save website settings' }).click();
+        await workspace.getByRole('status').filter({ hasText: 'Website settings saved.' }).waitFor();
+        await workspace.screenshot({ path: 'var/screens/website-settings-1280.png' });
+        await workspace.setViewportSize({ width: 320, height: 900 });
+        assert.equal(await workspace.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false);
+        await workspace.screenshot({ path: 'var/screens/website-settings-320.png' });
+        await workspace.goto(origin + '/contact');
+        await workspace.locator('.contact-aside').getByText('12 Browser Test Road').waitFor();
+        await workspace.goto(origin + destination);
+      }
+      if (destination === '/staff') {
+        await workspace.locator('.workspace-sidebar').getByRole('link', { name: 'Categories', exact: true }).click();
+        await workspace.getByRole('heading', { name: 'Categories', exact: true }).waitFor();
+        await workspace.getByRole('link', { name: 'Add category' }).click();
+        await workspace.getByLabel('Name', { exact: true }).fill('Infrastructure');
+        await workspace.getByRole('button', { name: 'Create entry' }).click();
+        await workspace.getByRole('row', { name: /Infrastructure/ }).waitFor();
+        await workspace.screenshot({ path: 'var/screens/workspace-categories-1280.png' });
+        await workspace.goto(origin + '/admin/tenders/new');
+        const category = workspace.getByRole('combobox', { name: 'Category', exact: true });
+        await category.selectOption('Infrastructure');
+        assert.equal(await category.inputValue(), 'Infrastructure');
+        await workspace.goto(origin + destination);
+      }
       await workspace.setViewportSize({ width: 320, height: 900 });
       const summary = workspace.locator('.workspace-menu > summary');
       await summary.focus();
@@ -161,6 +189,24 @@ test('desktop and mobile discovery, responsive navigation, saving and dashboard'
     await verification.getByLabel('Email verification code').waitFor();
     await verification.getByRole('link', { name: 'Resend verification code' }).waitFor();
     assert.equal(await verification.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false);
+
+    const filtersWithoutScripts = await browser.newContext({ javaScriptEnabled: false, viewport: { width: 320, height: 900 } });
+    const filterLogin = await filtersWithoutScripts.request.get(origin + '/login');
+    const signedIn = await filtersWithoutScripts.request.post(origin + '/login', { maxRedirects: 0,
+      form: { email: 'browser-admin@example.org', password, _csrf: csrfToken(await filterLogin.text()) } });
+    assert.equal(signedIn.status(), 303);
+    const register = await filtersWithoutScripts.newPage();
+    await register.goto(origin + '/admin/tenders');
+    const drawer = register.locator('.workspace-filters > summary');
+    await drawer.click();
+    await register.getByRole('combobox', { name: 'Publication', exact: true }).selectOption('published');
+    await register.getByRole('button', { name: 'Apply filters' }).click();
+    await register.getByRole('link', { name: 'Clear filters' }).waitFor();
+    await register.screenshot({ path: 'var/screens/workspace-filters-320.png' });
+    await drawer.click();
+    assert.equal(await drawer.evaluate((summary) => summary.parentElement.open), false);
+    assert.equal(await register.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false);
+    await filtersWithoutScripts.close();
   } finally {
     await browser?.close();
     if (server) await new Promise((resolve) => server.close(resolve));

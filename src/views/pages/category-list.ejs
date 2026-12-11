@@ -1,0 +1,27 @@
+<div class="workspace-page">
+  <header class="workspace-header">
+    <div><h1><%= title %></h1><p class="muted"><%= trash ? 'Restore entries to make them selectable on tenders again.' : 'Manage the categories and subcategories used when entering tenders.' %></p></div>
+    <div class="workspace-actions">
+      <a class="button secondary" href="<%= trash ? '/admin/categories' : '/admin/categories?view=trash' %>"><%= trash ? 'Back to categories' : 'View trash' %></a>
+      <% if (!trash) { %><a class="button" href="/admin/categories/new">Add category</a><% } %>
+    </div>
+  </header>
+  <%- include('../partials/workspace-filters') %>
+  <% if (!records.length) { %><p class="empty"><%= trash ? 'Category Trash is empty.' : 'No categories yet. Add a category to make it available on the tender form.' %></p>
+  <% } else { %>
+    <div class="table-card"><div class="table-wrap" tabindex="0" role="region" aria-label="Category entries">
+      <table>
+        <thead><tr><th scope="col">Name</th><th scope="col">Type</th><th scope="col">Parent category</th><th scope="col">Actions</th></tr></thead>
+        <tbody><% for (const record of records) { const entryPath = '/admin/categories/' + record._id; %>
+          <tr>
+            <th scope="row"><%= record.name %></th>
+            <td><%= record.kind === 'category' ? 'Category' : 'Subcategory' %></td>
+            <td><%= record.parent || '—' %></td>
+            <td><%- include('../partials/entry-actions', { entryPath, editPath: entryPath + '/edit', trash }) %></td>
+          </tr>
+        <% } %></tbody>
+      </table>
+    </div></div>
+  <% } %>
+  <%- include('../partials/workspace-pagination') %>
+</div>

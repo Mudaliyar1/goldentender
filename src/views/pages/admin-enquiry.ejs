@@ -1,7 +1,10 @@
 <div class="workspace-page">
   <header class="workspace-header">
     <h1><%= title %></h1>
-    <div class="workspace-actions"><a href="/admin/enquiries" class="button secondary">Back to enquiries</a></div>
+    <div class="workspace-actions">
+      <a href="/admin/enquiries" class="button secondary">Back to enquiries</a>
+      <a href="/admin/enquiries/<%= record._id %>/delete" class="button secondary danger-text">Delete enquiry</a>
+    </div>
   </header>
   <div class="workspace-panel reading">
     <dl class="facts">
@@ -22,4 +25,8 @@
       <div><button type="submit" class="button">Save enquiry</button></div>
     </form>
   </div>
+  <% if (site.hasContact) { %><aside class="workspace-panel reading section-space"><h2>Company contact details</h2>
+    <%- include('../partials/company-contact') %>
+    <% if (can('settings')) { %><p><a href="/admin/settings">Edit website settings</a></p><% } %>
+  </aside><% } %>
 </div>

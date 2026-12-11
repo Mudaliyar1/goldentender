@@ -1,15 +1,17 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title><%= title %> | Golden Tender</title>
+  <title><%= title %> | <%= site.siteName %></title>
   <meta name="description" content="<%= description %>">
   <meta name="robots" content="<%= index ? 'index,follow' : 'noindex,nofollow' %>">
   <% if (canonical) { %><link rel="canonical" href="<%= config.origin + canonical %>"><meta property="og:url" content="<%= config.origin + canonical %>"><% } %>
-  <meta property="og:title" content="<%= title %> | Golden Tender">
+  <meta property="og:title" content="<%= title %> | <%= site.siteName %>">
+  <meta property="og:site_name" content="<%= site.siteName %>">
   <meta property="og:description" content="<%= description %>">
   <meta property="og:type" content="website">
   <meta name="theme-color" content="#0c1b33">
-  <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+  <% if (site.logoUrl) { %><meta property="og:image" content="<%= config.origin + site.logoUrl %>"><% } %>
+  <link rel="icon" href="<%= site.logoUrl || '/assets/favicon.svg' %>" type="<%= site.logoUrl ? 'image/webp' : 'image/svg+xml' %>">
   <link rel="stylesheet" href="<%= assets.css %>">
   <script src="<%= assets.js %>" defer></script>
 </head>

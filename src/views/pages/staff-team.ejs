@@ -3,11 +3,7 @@
     <div><h1><%= title %></h1><p class="muted">Invite staff, update roles, and suspend or restore access.</p></div>
     <a href="/admin/team/new" class="button">Create staff account</a>
   </header>
-  <form class="workspace-filter-bar inline-form management-search" action="/admin/team" method="get">
-    <label class="search-field-grow"><span>Find staff by email</span><input type="email" name="email" value="<%= email %>" maxlength="254"></label>
-    <button class="button secondary" type="submit">Find staff</button>
-    <% if (email) { %><a href="/admin/team">Clear search</a><% } %>
-  </form>
+  <%- include('../partials/workspace-filters') %>
   <% if (!records.length) { %><p class="empty">No matching staff accounts.</p><% } else { %>
     <div class="table-card"><div class="table-wrap" tabindex="0" role="region" aria-label="Staff accounts">
       <table>
@@ -23,4 +19,5 @@
       </table>
     </div></div>
   <% } %>
+  <%- include('../partials/workspace-pagination') %>
 </div>

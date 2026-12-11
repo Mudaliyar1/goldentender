@@ -1,10 +1,11 @@
-<div class="shell page-space">
+<% const hasContact = showCompanyContact && site.hasContact; %>
+<div class="shell page-space <%= hasContact ? 'contact-layout' : '' %>">
   <div class="reading form-page">
     <h1><%= title %></h1>
     <% if (intro) { %><p class="prose-copy"><%= intro %></p><% } %>
     <% if (setup) { %>
       <div class="mfa-setup-box">
-        <p>Add Golden Tender to your authenticator with this setup key, then enter the current code.</p>
+        <p>Add <%= site.siteName %> to your authenticator with this setup key, then enter the current code.</p>
         <div class="setup-code-row"><code class="setup-code"><%= setup %></code></div>
       </div>
     <% } %>
@@ -38,4 +39,5 @@
       <div class="form-links"><a href="/resend">Resend verification code</a><a href="/login">Back to sign in</a></div>
     <% } %>
   </div>
+  <% if (hasContact) { %><aside class="workspace-panel contact-aside"><h2>Company contact details</h2><%- include('../partials/company-contact') %></aside><% } %>
 </div>

@@ -3,6 +3,7 @@
     <h1><%= title %></h1>
     <div class="workspace-actions">
       <a href="/admin/enquiries" class="button">All enquiries</a>
+      <a href="/admin/categories" class="button secondary">Categories</a>
     </div>
   </header>
 
@@ -16,6 +17,7 @@
   </dl>
 
   <div class="workspace-panels">
+    <%- include('../partials/workspace-filters', { filterTitle: 'Filter dashboard activity' }) %>
     <section class="workspace-panel" aria-labelledby="assigned-enquiries-heading">
       <div class="panel-header">
         <h2 id="assigned-enquiries-heading">Assigned to you</h2>

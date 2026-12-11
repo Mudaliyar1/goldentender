@@ -53,6 +53,10 @@ export function attachmentRouter(config) {
   const access = permit('tenders');
   router.param('attachment', (_req, res, next, id) => objectId(id) ? next() : unavailable(res));
   router.param('id', (_req, res, next, id) => objectId(id) ? next() : unavailable(res));
+  router.use(route, access, async (req, res, next) => {
+    if (!await Tender.exists({ _id: req.params.id, deletedAt: null })) return unavailable(res);
+    next();
+  });
   router.post(route, access, throttle(12), intake.single('file'), csrf, async (req, res) => {
     const tender = req.params.id;
     const label = clean(req.body.label, 140);

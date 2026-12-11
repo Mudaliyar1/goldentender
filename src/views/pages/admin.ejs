@@ -5,6 +5,7 @@
       <a href="/admin/team/new" class="button">Create staff account</a>
       <a href="/admin/team" class="button secondary">Staff access</a>
       <a href="/admin/tenders/new" class="button secondary">Add tender</a>
+      <a href="/admin/categories" class="button secondary">Categories</a>
       <a href="/admin/imports" class="button secondary">Import CSV/XLSX</a>
     </div>
   </header>
@@ -19,6 +20,7 @@
   </dl>
 
   <div class="workspace-panels">
+    <%- include('../partials/workspace-filters', { filterTitle: 'Filter dashboard activity' }) %>
     <section class="workspace-panel" aria-labelledby="admin-notices-heading">
       <div class="panel-header">
         <h2 id="admin-notices-heading">Recent tender updates</h2>
@@ -30,7 +32,10 @@
           <% for (const item of notices) { %>
             <li>
               <div class="row-main"><a href="/admin/tenders/<%= item._id %>"><%= item.title %></a><p class="muted">Updated <%= formatDate(item.updatedAt) %></p></div>
-              <span class="badge badge-<%= item.publication %>"><%= item.publication %></span>
+              <div class="workspace-row-controls">
+                <span class="badge badge-<%= item.publication %>"><%= item.publication %></span>
+                <%- include('../partials/entry-actions', { entryPath: '/admin/tenders/' + item._id, editPath: '/admin/tenders/' + item._id }) %>
+              </div>
             </li>
           <% } %>
         </ul>
@@ -48,7 +53,10 @@
           <% for (const item of enquiries) { %>
             <li>
               <div class="row-main"><a href="/admin/enquiries/<%= item._id %>"><%= item.name %></a><p class="muted"><%= item.kind %> · <%= formatDate(item.createdAt) %></p></div>
-              <span class="badge badge-<%= item.status %>"><%= item.status %></span>
+              <div class="workspace-row-controls">
+                <span class="badge badge-<%= item.status %>"><%= item.status %></span>
+                <%- include('../partials/entry-actions', { entryPath: '/admin/enquiries/' + item._id, editPath: '/admin/enquiries/' + item._id }) %>
+              </div>
             </li>
           <% } %>
         </ul>

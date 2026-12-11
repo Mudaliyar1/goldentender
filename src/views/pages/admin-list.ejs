@@ -1,23 +1,18 @@
 <div class="workspace-page">
   <header class="workspace-header">
     <h1><%= title %></h1>
-    <% if (kind === 'tenders') { %>
+    <% if (kind === 'tenders' || kind === 'enquiries') { %>
       <div class="workspace-actions">
-        <a href="/admin/imports" class="button secondary">Import CSV/XLSX</a>
-        <a href="/admin/tenders/new" class="button">Add tender</a>
+        <a href="/admin/<%= kind %><%= trash ? '' : '?view=trash' %>" class="button secondary"><%= trash ? 'Back to register' : 'View trash' %></a>
+        <% if (!trash && kind === 'tenders') { %>
+          <a href="/admin/imports" class="button secondary">Import CSV/XLSX</a>
+          <a href="/admin/tenders/new" class="button">Add tender</a>
+        <% } %>
       </div>
     <% } %>
   </header>
 
-  <% if (kind !== 'enquiries') { %>
-    <form class="inline-form management-search" method="get">
-      <% if (team) { %><input type="hidden" name="group" value="staff"><% } %>
-      <label><%= kind === 'accounts' ? 'Account email address' : 'Tender title or exact reference' %>
-        <input name="q" type="search" value="<%= q %>" maxlength="<%= kind === 'accounts' ? 254 : 120 %>">
-      </label>
-      <button class="button secondary" type="submit">Search</button>
-    </form>
-  <% } %>
+  <%- include('../partials/workspace-filters') %>
 
   <% if (!records.length) { %>
     <p class="empty">No records found.</p>
@@ -26,27 +21,29 @@
       <div class="table-wrap" tabindex="0" role="region" aria-label="<%= title %> table">
         <table>
           <% if (kind === 'tenders') { %>
-            <thead><tr><th scope="col">Tender</th><th scope="col">Source</th><th scope="col">Publication</th><th scope="col">Visibility</th><th scope="col">Updated</th></tr></thead>
+            <thead><tr><th scope="col">Tender</th><th scope="col">Source</th><th scope="col"><%= trash ? 'Deleted' : 'Publication' %></th><th scope="col">Visibility</th><th scope="col">Updated</th><th scope="col">Actions</th></tr></thead>
             <tbody>
               <% for (const row of records) { %>
                 <tr>
-                  <th scope="row"><a href="/admin/tenders/<%= row._id %>"><%= row.title %></a><% if (row.reference) { %><small><%= row.reference %></small><% } %></th>
+                  <th scope="row"><%= row.title %><% if (row.reference) { %><small><%= row.reference %></small><% } %></th>
                   <td><%= row.source %></td>
-                  <td><span class="badge badge-<%= row.publication %>"><%= row.publication %></span></td>
+                  <td><% if (trash) { %><%= formatDate(row.deletedAt) %><% } else { %><span class="badge badge-<%= row.publication %>"><%= row.publication %></span><% } %></td>
                   <td><%= row.visibility %></td>
                   <td class="tabular"><%= formatDate(row.updatedAt) %></td>
+                  <td><%- include('../partials/entry-actions', { entryPath: '/admin/tenders/' + row._id, editPath: '/admin/tenders/' + row._id, trash }) %></td>
                 </tr>
               <% } %>
             </tbody>
           <% } else if (kind === 'enquiries') { %>
-            <thead><tr><th scope="col">Enquirer</th><th scope="col">Type</th><th scope="col">Status</th><th scope="col">Received</th></tr></thead>
+            <thead><tr><th scope="col">Enquirer</th><th scope="col">Type</th><th scope="col">Status</th><th scope="col">Received</th><th scope="col">Actions</th></tr></thead>
             <tbody>
               <% for (const row of records) { %>
                 <tr>
-                  <th scope="row"><a href="/admin/enquiries/<%= row._id %>"><%= row.name %></a><small><%= row.email %></small></th>
+                  <th scope="row"><%= row.name %><small><%= row.email %></small></th>
                   <td><%= row.kind %></td>
                   <td><span class="badge badge-<%= row.status %>"><%= row.status %></span></td>
                   <td class="tabular"><%= formatDate(row.createdAt) %></td>
+                  <td><%- include('../partials/entry-actions', { entryPath: '/admin/enquiries/' + row._id, editPath: '/admin/enquiries/' + row._id, trash }) %></td>
                 </tr>
               <% } %>
             </tbody>
@@ -69,11 +66,5 @@
     </div>
   <% } %>
 
-  <% if (kind === 'tenders' && (more || page > 1)) { %>
-    <nav class="pagination" aria-label="Register pages">
-      <% if (page > 1) { %><a class="button secondary" href="?<%= new URLSearchParams({ q, page: page - 1 }) %>">Previous</a><% } %>
-      <span class="muted tabular">Page <%= page %></span>
-      <% if (more && page < 100) { %><a class="button secondary" href="?<%= new URLSearchParams({ q, page: page + 1 }) %>">Next</a><% } %>
-    </nav>
-  <% } %>
+  <%- include('../partials/workspace-pagination') %>
 </div>

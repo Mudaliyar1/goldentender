@@ -26,9 +26,10 @@ User.schema.index({ googleSubject: 1 }, { unique: true, partialFilterExpression:
 
 export const Directory = model('Directory', {
   kind: { type: String, enum: ['state', 'city', 'category', 'subcategory', 'authority', 'source'], required: true },
-  name: { type: String, required: true }, slug: { type: String, required: true }, parent: String, url: String,
+  name: { type: String, required: true }, slug: { type: String, required: true }, parent: String, url: String, deletedAt: Date,
 });
 Directory.schema.index({ kind: 1, slug: 1 }, { unique: true });
+Directory.schema.index({ kind: 1, deletedAt: 1, name: 1 });
 
 export const Tender = model('Tender', {
   title: { type: String, required: true }, slug: { type: String, required: true, unique: true },
@@ -39,7 +40,7 @@ export const Tender = model('Tender', {
   visibility: { type: String, enum: ['public', 'restricted'], default: 'public' },
   publication: { type: String, enum: ['draft', 'published', 'archived'], default: 'draft' },
   status: { type: String, enum: ['open', 'closed', 'cancelled', 'awarded', 'unknown'], default: 'unknown' },
-  publishedAt: Date, sourceCheckedAt: Date,
+  publishedAt: Date, sourceCheckedAt: Date, deletedAt: Date,
   noticeDate: String, preBidDate: String, clarificationDate: String, closingDate: String, openingDate: String,
   noticeDay: String, closingDay: String,
   value: money, emd: money, fee: money,
@@ -54,6 +55,7 @@ Tender.schema.index({ title: 'text', reference: 'text', referenceKey: 'text', au
 });
 Tender.schema.index({ reference: 1 });
 Tender.schema.index({ referenceKey: 1 });
+Tender.schema.index({ deletedAt: 1, updatedAt: -1, _id: -1 });
 for (const field of ['publishedAt', 'state', 'city', 'category', 'subcategory', 'authority', 'source', 'type', 'status',
   'noticeDay', 'closingDay', 'value.minor', 'emd.minor']) {
   Tender.schema.index({ publication: 1, visibility: 1, [field]: 1, _id: 1 });
@@ -76,10 +78,19 @@ export const Enquiry = model('Enquiry', {
   kind: { type: String, enum: ['contact', 'callback'] }, name: String, email: String, phone: String,
   message: String, assignedTo: ref('User', false),
   status: { type: String, enum: ['new', 'in-progress', 'resolved'], default: 'new' },
+  deletedAt: Date,
 });
+Enquiry.schema.index({ deletedAt: 1, createdAt: -1, _id: -1 });
 export const Content = model('Content', {
   slug: { type: String, unique: true }, title: String, body: String,
   draftTitle: String, draftBody: String, publishedAt: Date,
+});
+export const SiteSettings = model('SiteSettings', {
+  _id: String, revision: { type: Number, default: 0 }, siteName: String, legalName: String, tagline: String, seoDescription: String,
+  contactEmail: String, phone: String, whatsapp: String, address: String, gstin: String, supportHours: String, mapUrl: String,
+  instagram: String, facebook: String, twitter: String, linkedin: String, youtube: String,
+  maintenance: Boolean, maintenanceMessage: String,
+  logoVersion: String, logoBytes: { type: Buffer, select: false },
 });
 export const Audit = model('Audit', { actor: ref('User'), action: String, target: String, detail: String });
 Audit.schema.index({ createdAt: -1 });
@@ -111,4 +122,4 @@ export async function connectDatabase(config) {
   });
 }
 
-export const models = [User, Directory, Tender, Attachment, SavedTender, SavedSearch, Enquiry, Content, Audit, AccessLock, ImportRun, Job];
+export const models = [User, Directory, Tender, Attachment, SavedTender, SavedSearch, Enquiry, Content, SiteSettings, Audit, AccessLock, ImportRun, Job];

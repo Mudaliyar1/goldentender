@@ -1,0 +1,27 @@
+<div class="workspace-page">
+  <header class="workspace-header"><h1><%= title %></h1><a href="/admin/categories" class="button secondary">Back to categories</a></header>
+  <section class="workspace-panel reading">
+    <% if (error) { %><p class="form-error" role="alert"><%= error %></p><% } %>
+    <form class="stack-form" action="<%= record._id ? '/admin/categories/' + record._id + '/edit' : '/admin/categories/new' %>" method="post">
+      <%- include('../partials/csrf') %>
+      <label><span>Name</span><input name="name" required maxlength="120" value="<%= record.name || '' %>"></label>
+      <% if (record._id) { %>
+        <input name="kind" type="hidden" value="<%= record.kind %>">
+      <% } else { %>
+        <label><span>Type</span><select name="kind">
+          <option value="category" <%= record.kind === 'category' ? 'selected' : '' %>>Category</option>
+          <option value="subcategory" <%= record.kind === 'subcategory' ? 'selected' : '' %>>Subcategory</option>
+        </select></label>
+      <% } %>
+      <% if (!record._id || record.kind === 'subcategory') { %>
+        <label><span>Parent category for a subcategory</span><select name="parent">
+          <option value="">Choose parent category</option>
+          <% for (const entry of entries.filter((item) => item.kind === 'category')) { %>
+            <option value="<%= entry.name %>" <%= entry.name === record.parent ? 'selected' : '' %>><%= entry.name %></option>
+          <% } %>
+        </select></label>
+      <% } %>
+      <button type="submit" class="button"><%= record._id ? 'Save changes' : 'Create entry' %></button>
+    </form>
+  </section>
+</div>

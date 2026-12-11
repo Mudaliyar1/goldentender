@@ -2,10 +2,11 @@ import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import request from 'supertest';
+import sharp from 'sharp';
 import { MemoryStore } from 'express-session';
 import { Secret, TOTP } from 'otpauth';
 import { createApp } from '../src/app.js';
-import { Attachment, Audit, Enquiry, ImportRun, Job, SavedTender, Tender, User } from '../src/db.js';
+import { Attachment, Audit, Directory, Enquiry, ImportRun, Job, SavedTender, SiteSettings, Tender, User } from '../src/db.js';
 import { findAlertMatches, processMail } from '../src/mail.js';
 import { csrfToken, password, testDatabase, testUser } from './harness.js';
 
@@ -387,4 +388,210 @@ test('managers create, activate and manage staff under their own role ceiling', 
     await post(root, '/admin/team', `/admin/accounts/${account._id}/status`, { action: 'suspend', group: 'staff' });
   }
   assert.ok(await Audit.exists({ actor: owner._id, action: 'account.invited.superadmin' }));
+});
+
+test('staff manage categories and tenders with validated selections, audit and recoverable trash', async () => {
+  const app = createApp(runtime.config, { store: new MemoryStore() });
+  const employee = await testUser('categories-support@example.org', 'support');
+  const operator = await testUser('categories-operator@example.org', 'operator');
+  const manager = await testUser('categories-admin@example.org', 'admin');
+  const owner = await testUser('categories-super@example.org', 'superadmin');
+  const support = request.agent(app);
+  const editor = request.agent(app);
+  const admin = request.agent(app);
+  const root = request.agent(app);
+  for (const [agent, user] of [[support, employee], [editor, operator], [admin, manager], [root, owner]]) {
+    assert.equal((await login(agent, user.email)).status, 303);
+    await agent.get('/admin/categories').expect(200).expect(/Add category/);
+  }
+  await request(app).get('/admin/categories').expect(302);
+  await support.get('/admin/tenders/new').expect(403);
+  await support.get('/admin/directory').expect(403);
+  const categories = '/admin/categories';
+  const create = categories + '/new';
+  await post(support, create, create, { name: 'Electric Works', kind: 'category' });
+  await post(support, create, create, { name: 'Electrical Testing', kind: 'subcategory', parent: 'Electric Works' });
+  const existing = await Directory.findOne({ name: 'Electric Works' }).lean();
+  const child = await Directory.findOne({ name: 'Electrical Testing' }).lean();
+  const category = categories + '/' + existing._id;
+  const subcategory = categories + '/' + child._id;
+  const addTender = '/admin/tenders/new';
+  const addPage = await editor.get(addTender).expect(200);
+  assert.match(addPage.text, /<select name="category"/);
+  assert.match(addPage.text, /value="Electric Works"/);
+  assert.match(addPage.text, /data-parent="Electric Works"/);
+  const fields = { title: 'Electric laboratory feature test', reference: 'CATEGORY-FLOW-1', source: 'Test register',
+    authority: 'Testing body', officialUrl: 'https://example.org', category: 'Electric Works', subcategory: 'Electrical Testing' };
+  await post(editor, addTender, addTender, { ...fields, category: 'Forged category' }, 422);
+  await post(editor, addTender, addTender, { ...fields, subcategory: 'Forged subcategory' }, 422);
+  const created = await post(editor, addTender, addTender, fields);
+  const tenderPath = created.headers.location;
+  const record = await Tender.findOne({ reference: fields.reference }).lean();
+  const publicPath = '/tenders/' + record.slug;
+  await post(editor, tenderPath, tenderPath + '/publication', { action: 'publish' });
+  await post(support, category + '/edit', category + '/edit', { kind: 'category', name: 'Electrical Works' });
+  assert.equal((await Tender.findById(record._id).lean()).category, 'Electrical Works');
+  assert.equal((await Directory.findById(child._id).lean()).parent, 'Electrical Works');
+  await request(app).get('/browse/category/' + existing.slug).expect(200).expect(/Electrical Works/);
+  const register = await admin.get('/admin/tenders').expect(200);
+  assert.ok(register.text.includes('href="' + tenderPath + '/delete"'));
+  assert.match(register.text, />Edit<\/a>/);
+  await post(support, category + '/delete', category + '/delete', {}, 409);
+  await post(support, subcategory + '/delete', subcategory + '/delete', {});
+  await post(support, category + '/delete', category + '/delete', {});
+  const withoutCategory = await editor.get(addTender).expect(200);
+  assert.doesNotMatch(withoutCategory.text, /value="Electrical Works"/);
+  await editor.get(tenderPath).expect(200).expect(/Electrical Works \(existing\)/);
+  await post(support, categories + '?view=trash', category + '/restore', {});
+  await post(support, categories + '?view=trash', subcategory + '/restore', {});
+  await editor.get(addTender).expect(200).expect(/value="Electrical Works"/);
+
+  await editor.get(tenderPath + '/delete').expect(200).expect(/Move/);
+  await request(app).get(publicPath).expect(200);
+  await post(editor, tenderPath + '/delete', tenderPath + '/delete', {});
+  await editor.get(tenderPath).expect(404);
+  await request(app).get(publicPath).expect(404);
+  await editor.get('/admin/tenders?view=trash').expect(200).expect(/Electric laboratory feature test/);
+  await post(editor, '/admin/tenders?view=trash', tenderPath + '/restore', {});
+  await editor.get(tenderPath).expect(200);
+  await request(app).get(publicPath).expect(404);
+  assert.equal(await Audit.countDocuments({ target: String(record._id), action: { $in: ['tender.trashed', 'tender.restored'] } }), 2);
+
+  const sourceEntry = await Directory.create({ kind: 'source', name: 'Directory trash test', slug: 'directory-trash-test' });
+  const directoryPath = '/admin/directory/' + sourceEntry._id;
+  await editor.get('/admin/directory').expect(200).expect(/Edit Directory trash test/);
+  await post(editor, directoryPath + '/delete', directoryPath + '/delete', {});
+  const activeDirectory = await editor.get('/admin/directory').expect(200);
+  assert.doesNotMatch(activeDirectory.text, /Directory trash test/);
+  await post(editor, '/admin/directory?view=trash', directoryPath + '/restore', {});
+  await editor.get('/admin/directory').expect(200).expect(/Edit Directory trash test/);
+
+  const enquiry = await Enquiry.create({ name: 'Enquiry trash test', email: 'enquiry-trash@example.org', kind: 'contact',
+    message: 'A test enquiry to restore', assignedTo: employee._id });
+  const enquiryPath = '/admin/enquiries/' + enquiry._id;
+  await post(support, enquiryPath, enquiryPath, { status: 'in-progress', assignee: String(employee._id) });
+  await post(support, enquiryPath + '/delete', enquiryPath + '/delete', {});
+  await support.get(enquiryPath).expect(404);
+  await post(support, '/admin/enquiries?view=trash', enquiryPath + '/restore', {});
+  await support.get(enquiryPath).expect(200).expect(/A test enquiry to restore/);
+
+  const workspaceRoutes = ['/admin', '/admin/tenders', '/admin/imports', '/admin/directory', '/admin/enquiries',
+    '/admin/accounts', '/admin/team', '/admin/content', '/admin/audit', '/admin/categories/new'];
+  for (const path of workspaceRoutes) {
+    const response = await admin.get(path).expect(200);
+    assert.match(response.text, /workspace-body/, path);
+  }
+  for (const path of ['/', '/tenders', '/browse', '/browse/state', '/browse/city', '/browse/category', '/browse/authority', '/about',
+    '/help', '/contact', '/callback', '/login', '/register', '/recover', '/verify-code', '/privacy', '/terms', '/disclaimer',
+    '/refund-policy', '/robots.txt', '/sitemap.xml']) await request(app).get(path).expect(200);
+});
+
+test('website settings update shared contact and branding, protect maintenance controls and validate logos', async () => {
+  const app = createApp(runtime.config, { store: new MemoryStore() });
+  const manager = request.agent(app);
+  const operator = request.agent(app);
+  await testUser('settings-admin@example.org', 'admin');
+  await testUser('settings-operator@example.org', 'operator');
+  assert.equal((await login(manager, 'settings-admin@example.org')).status, 303);
+  assert.equal((await login(operator, 'settings-operator@example.org')).status, 303);
+  const path = '/admin/settings';
+  await operator.get(path).expect(403);
+  await request(app).get(path).expect(302);
+  await manager.get(path).expect(200).expect(/Website settings/);
+  const fields = { siteName: 'Meridian Tenders', legalName: 'Meridian Procurement Private Limited', address: '45 Example Road\nPune, India',
+    contactEmail: 'help@example.org', phone: '+91 90000 00000', gstin: '29ABCDE1234F1Z5', tagline: 'Research procurement notices',
+    instagram: '@meridiantenders', facebook: 'https://www.facebook.com/meridiantenders',
+    twitter: '@meridiantenders', linkedin: 'https://www.linkedin.com/company/meridian', mapUrl: 'https://maps.example.org/office',
+    maintenanceMessage: 'Back after the maintenance window.' };
+  await post(manager, path, path, { ...fields, revision: 0, facebook: 'https://facebook.com.example.org/stolen' }, 422);
+  assert.equal(await SiteSettings.countDocuments(), 0);
+  await post(manager, path, path, { ...fields, revision: 0 });
+  await post(manager, path, path, { ...fields, revision: 0 }, 409);
+  for (const url of ['/', '/contact', '/callback', '/about', '/privacy']) {
+    const result = await request(app).get(url).expect(200);
+    assert.match(result.text, /Meridian Tenders/);
+    assert.match(result.text, /45 Example Road/);
+    assert.match(result.text, /tel:\+919000000000/);
+    assert.match(result.text, /29ABCDE1234F1Z5/);
+    assert.match(result.text, /https:\/\/www\.instagram\.com\/meridiantenders/);
+  }
+  const enquiry = await Enquiry.create({ name: 'Settings verification contact', kind: 'contact', email: 'elsewhere@example.org', message: 'Support request.' });
+  await manager.get('/admin/enquiries/' + enquiry._id).expect(200).expect(/45 Example Road/);
+
+  const form = await manager.get(path).expect(200);
+  const logo = await sharp({ create: { width: 72, height: 40, channels: 4, background: '#137657' } }).png().toBuffer();
+  await manager.post(path + '/logo').attach('logo', logo, 'logo.png').expect(403);
+  await manager.post(path + '/logo').field('_csrf', csrfToken(form.text)).attach('logo', Buffer.from('fake'), 'logo.png').expect(422);
+  await manager.post(path + '/logo').field('_csrf', csrfToken(form.text)).attach('logo', logo, 'logo.png').expect(303);
+  const stored = await SiteSettings.findById('site').lean();
+  const image = '/assets/site-logo/' + stored.logoVersion + '.webp';
+  await request(app).get(image).expect(200).expect('Content-Type', 'image/webp');
+  for (const url of ['/', '/contact', '/callback']) assert.ok((await request(app).get(url).expect(200)).text.includes(image));
+  assert.ok((await manager.get('/admin').expect(200)).text.includes(image));
+
+  const updated = { ...fields, address: '89 Updated Street, Pune', maintenance: 'on', revision: stored.revision };
+  await post(manager, path, path, updated);
+  await request(app).get('/').expect(503).expect('Retry-After', '1800').expect(/Back after the maintenance window/);
+  await request(app).get('/tenders').expect(503);
+  await request(app).get('/register').expect(503);
+  await request(app).get('/contact').expect(503).expect(/89 Updated Street/);
+  await request(app).get('/login').expect(200);
+  await request(app).get(image).expect(200);
+  await manager.get(path).expect(200).expect(/Enable maintenance mode/);
+  await manager.get('/contact').expect(200).expect(/89 Updated Street/);
+  await post(manager, path, path, { ...updated, maintenance: '', revision: stored.revision + 1 });
+  const updatedPublic = await request(app).get('/callback').expect(200).expect(/89 Updated Street/);
+  assert.doesNotMatch(updatedPublic.text, /45 Example Road/);
+  await post(manager, path, path + '/logo/remove', { confirm: 'yes' });
+  await request(app).get(image).expect(404);
+  assert.ok(await Audit.exists({ action: 'site.logo.removed' }));
+  assert.ok(await Audit.exists({ action: 'site.settings.updated' }));
+});
+
+test('workspace filter panels apply scoped filters and preserve options across pages and Trash', async () => {
+  const app = createApp(runtime.config, { store: new MemoryStore() });
+  const manager = request.agent(app);
+  const member = request.agent(app);
+  const worker = await testUser('filter-worker@example.org', 'operator');
+  await testUser('filter-admin@example.org', 'admin');
+  const ordinary = await testUser('filter-customer@example.org');
+  assert.equal((await login(manager, 'filter-admin@example.org')).status, 303);
+  assert.equal((await login(member, worker.email)).status, 303);
+  await Tender.insertMany(Array.from({ length: 31 }, (_, id) => ({
+    title: `Filter exercise match ${String(id).padStart(2, '0')}`, slug: `filter-exercise-${id}`,
+    category: 'Research', publication: 'draft', status: 'open', visibility: 'public',
+  })));
+  await Tender.create({ title: 'Filter exercise excluded status', slug: 'filter-exercise-closed', category: 'Research', publication: 'draft', status: 'closed' });
+  await Tender.create({ title: 'Filter exercise deleted', slug: 'filter-exercise-deleted', category: 'Research', publication: 'draft', status: 'open', deletedAt: new Date() });
+  const scoped = await manager.get('/admin/tenders').query({ q: 'Filter exercise', status: 'open', category: 'Research', publication: 'draft', sort: 'title' }).expect(200);
+  assert.match(scoped.text, /First|Filter exercise match 00/);
+  assert.doesNotMatch(scoped.text, /Filter exercise excluded status|Filter exercise deleted|Filter exercise match 30/);
+  const next = scoped.text.match(/href="([^"]+page=2)"[^>]*>Next/)[1].replaceAll('&amp;', '&');
+  assert.match(next, /status=open/);
+  const second = await manager.get(next).expect(200);
+  assert.match(second.text, /Filter exercise match 30/);
+  assert.doesNotMatch(second.text, /Filter exercise match 00/);
+  const trash = await manager.get('/admin/tenders').query({ view: 'trash', q: 'Filter exercise' }).expect(200);
+  assert.match(trash.text, /Filter exercise deleted/);
+  assert.match(trash.text, /href="\/admin\/tenders\?view=trash"[^>]*>Clear filters/);
+
+  for (const url of ['/admin', '/admin/tenders', '/admin/enquiries', '/admin/accounts', '/admin/team', '/admin/categories',
+    '/admin/directory', '/admin/imports', '/admin/content', '/admin/audit']) {
+    const result = await manager.get(url).expect(200);
+    assert.match(result.text, /class="workspace-filters"/, url);
+  }
+  const team = await manager.get('/admin/team').query({ q: 'filter-', role: 'superadmin', status: 'active' }).expect(200);
+  assert.match(team.text, /filter-worker@example.org/);
+  assert.doesNotMatch(team.text, /filter-admin@example.org|filter-customer@example.org/);
+  const accounts = await manager.get('/admin/accounts').query({ q: ordinary.email, role: 'user', status: 'active' }).expect(200);
+  assert.match(accounts.text, /filter-customer@example.org/);
+  const categories = await member.get('/admin/categories').query({ q: 'Works', kind: 'category' }).expect(200);
+  assert.match(categories.text, /Electrical Works/);
+  assert.doesNotMatch(categories.text, /Electrical Testing/);
+  const audit = await manager.get('/admin/audit').query({ action: 'site.logo.removed' }).expect(200);
+  assert.match(audit.text, /site.logo.removed/);
+  assert.doesNotMatch(audit.text, /tender.trashed/);
+  const activity = await manager.get('/admin').query({ from: '2099-01-01' }).expect(200);
+  assert.match(activity.text, /Filter dashboard activity/);
+  assert.doesNotMatch(activity.text, /Filter exercise match/);
 });

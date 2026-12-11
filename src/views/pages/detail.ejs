@@ -97,7 +97,7 @@
       <dl class="sidebar-facts">
         <div><dt>Official source</dt><dd class="<%= tender.source ? '' : 'muted' %>"><%= tender.source || 'Not provided by source' %></dd></div>
         <div><dt>Source checked</dt><dd class="<%= tender.sourceCheckedAt ? '' : 'muted' %>"><%= formatDate(tender.sourceCheckedAt) %></dd></div>
-        <div><dt>Published on Golden Tender</dt><dd class="<%= tender.publishedAt ? '' : 'muted' %>"><%= formatDate(tender.publishedAt) %></dd></div>
+        <div><dt>Published on <%= site.siteName %></dt><dd class="<%= tender.publishedAt ? '' : 'muted' %>"><%= formatDate(tender.publishedAt) %></dd></div>
       </dl>
       <% if (tender.officialUrl && !tender.demo) { %><a href="<%= tender.officialUrl %>" class="button desktop-official" rel="external noopener noreferrer">View official notice <span aria-hidden="true">↗</span></a><p class="muted sidebar-note">Submit bids through the issuing authority.</p><% } %>
       <div class="desktop-save"><%- include('../partials/save-tender') %></div>

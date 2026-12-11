@@ -1,0 +1,51 @@
+<div class="workspace-page">
+  <header class="workspace-header">
+    <div><h1><%= title %></h1><p class="muted">Manage the branding and public contact information for this site.</p></div>
+  </header>
+  <% if (saved) { %><p class="settings-feedback" role="status"><%= saved %></p><% } %>
+  <% if (Object.keys(errors).length) { %><p class="form-error" role="alert">Review the highlighted settings.</p><% } %>
+  <section class="workspace-panel settings-block" aria-labelledby="logo-title">
+    <h2 id="logo-title">Website logo</h2>
+    <% if (site.logoUrl) { %><img class="settings-logo-preview" src="<%= site.logoUrl %>" alt="Current website logo">
+    <% } else { %><p class="muted">The website name is displayed as a wordmark.</p><% } %>
+    <% if (errors.logo) { %><p class="field-error"><%= errors.logo %></p><% } %>
+    <form action="/admin/settings/logo" method="post" enctype="multipart/form-data" class="workspace-actions">
+      <%- include('../partials/csrf') %>
+      <label><span>Upload a PNG, JPEG or WebP up to 2 MB</span><input type="file" name="logo" accept="image/png,image/jpeg,image/webp" required></label>
+      <button class="button" type="submit">Save logo</button>
+    </form>
+    <% if (site.logoUrl) { %>
+      <form action="/admin/settings/logo/remove" method="post" class="workspace-actions">
+        <%- include('../partials/csrf') %>
+        <label class="checkbox"><input type="checkbox" name="confirm" value="yes" required> Remove the current logo</label>
+        <button class="button secondary danger-text" type="submit">Remove logo</button>
+      </form>
+    <% } %>
+  </section>
+  <form action="/admin/settings" method="post" class="site-settings-form">
+    <%- include('../partials/csrf') %>
+    <input type="hidden" name="revision" value="<%= values.revision %>">
+    <% for (const group of groups) { %>
+      <section class="workspace-panel settings-block">
+        <h2><%= group.title %></h2>
+        <div class="settings-grid">
+          <% for (const [field, label, limit, type = 'text'] of group.fields) { %>
+            <label class="<%= type === 'textarea' ? 'full-row' : '' %>"><span><%= label %></span>
+              <% if (type === 'textarea') { %><textarea name="<%= field %>" maxlength="<%= limit %>" rows="3"><%= values[field] %></textarea>
+              <% } else { %><input name="<%= field %>" type="<%= type %>" maxlength="<%= limit %>" value="<%= values[field] %>" <%= field === 'siteName' ? 'required' : '' %>><% } %>
+              <% if (errors[field]) { %><span class="field-error"><%= errors[field] %></span><% } %>
+            </label>
+          <% } %>
+        </div>
+      </section>
+    <% } %>
+    <section class="workspace-panel settings-block">
+      <h2>Maintenance mode</h2>
+      <label class="checkbox"><input type="checkbox" name="maintenance" <%= values.maintenance ? 'checked' : '' %>> Enable maintenance mode</label>
+      <p class="muted">Visitors see the maintenance message. Staff can still sign in and use the workspace.</p>
+      <label><span>Maintenance message</span><textarea name="maintenanceMessage" rows="3" maxlength="600"><%= values.maintenanceMessage %></textarea></label>
+      <% if (errors.maintenanceMessage) { %><p class="field-error"><%= errors.maintenanceMessage %></p><% } %>
+    </section>
+    <div><button class="button" type="submit">Save website settings</button></div>
+  </form>
+</div>

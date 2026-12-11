@@ -3,7 +3,7 @@ import { Router } from 'express';
 import { OAuth2Client } from 'google-auth-library';
 import { emailField, signIn } from './auth.js';
 import { User } from './db.js';
-import { equalText, requireUser, throttle, token } from './security.js';
+import { equalText, requireUser, staffProfile, throttle, token } from './security.js';
 
 const route = '/auth/google';
 const lifetime = 10 * 60_000;
@@ -43,14 +43,14 @@ export function googleRouter(config, client) {
       title: 'Google sign-in could not finish', message,
       link: { href: attempt?.owner ? '/account#settings' : '/login', text: attempt?.owner ? 'Back to account settings' : 'Back to sign in' },
     });
-    if (!attempt || !equalText(attempt.state, req.query.state)) return failure('Start again from Golden Tender to continue.');
+    if (!attempt || !equalText(attempt.state, req.query.state)) return failure(`Start again from ${res.locals.site.siteName} to continue.`);
     delete req.session.google;
     await saveSession(req.session);
     const code = req.query.code;
     if (attempt.expires < Date.now() || typeof code !== 'string' || !code.length || code.length > 4096 || req.query.error) {
       return failure('Start a new Google sign-in to continue.');
     }
-    if (attempt.owner && attempt.owner !== String(req.user?._id)) return failure('Sign in to your Golden Tender account and try linking again.');
+    if (attempt.owner && attempt.owner !== String(req.user?._id)) return failure('Sign in to your website account and try linking again.');
     let identity;
     try {
       const result = await google.getToken({ code, codeVerifier: attempt.verifier, redirect_uri: callback });
@@ -66,13 +66,13 @@ export function googleRouter(config, client) {
     }
     const subject = identity.sub;
     if (attempt.owner) {
-      if (req.user.email !== email.data) return failure('Choose the Google account with the same email address as your Golden Tender account.', 409);
+      if (req.user.email !== email.data) return failure('Choose the Google account that uses the same email address as your website account.', 409);
       try {
         const updated = await User.updateOne({
           _id: attempt.owner, email: email.data, suspendedAt: null, sessionVersion: req.user.sessionVersion,
           $or: [{ googleSubject: null }, { googleSubject: subject }],
         }, { $set: { googleSubject: subject } });
-        if (!updated.matchedCount) return failure('This Golden Tender account already has a Google account linked.', 409);
+        if (!updated.matchedCount) return failure('This website account already has Google sign-in connected.', 409);
       } catch (error) {
         if (error.code === 11000) return failure('This Google account is already linked to another account.', 409);
         throw error;
@@ -81,20 +81,25 @@ export function googleRouter(config, client) {
     }
 
     let user = await User.findOne({ googleSubject: subject }, userFields).lean();
+    if (res.locals.site.maintenance && !staffProfile(user)) {
+      return res.status(503).set('Retry-After', '1800').page('maintenance', {
+        title: 'Website maintenance', message: res.locals.site.maintenanceMessage || 'Please check back shortly.',
+      });
+    }
     if (!user) {
       if (await User.exists({ email: email.data })) {
         return failure('An account already uses this email. Sign in with your password and connect Google in account settings.', 409);
       }
       const name = typeof identity.name === 'string' ? identity.name.trim().slice(0, 100) : '';
       try {
-        user = await User.create({ googleSubject: subject, email: email.data, name: name || 'Golden Tender member', verifiedAt: new Date() });
+        user = await User.create({ googleSubject: subject, email: email.data, name: name || res.locals.site.siteName + ' member', verifiedAt: new Date() });
       } catch (error) {
         if (error.code !== 11000) throw error;
         user = await User.findOne({ googleSubject: subject }, userFields).lean();
         if (!user) return failure('Sign in with your password and connect Google in account settings.', 409);
       }
     }
-    if (user.suspendedAt || !user.verifiedAt) return failure('This Golden Tender account is unavailable.', 403);
+    if (user.suspendedAt || !user.verifiedAt) return failure('This website account is unavailable.', 403);
     return signIn(req, res, user, config);
   });
   return router;

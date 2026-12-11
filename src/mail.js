@@ -4,6 +4,7 @@ import mongoose from 'mongoose';
 import { Job, SavedSearch, Tender, User } from './db.js';
 import { digest, equalText, hashPassword, seal, token, unseal, unsubscribeSignature } from './security.js';
 import { publicTender, readFilters, tenderQuery } from './tenders.js';
+import { readSite } from './site-settings.js';
 
 const min = 60_000;
 const maxAttempts = 5;
@@ -121,13 +122,15 @@ async function messageFor(job, config) {
     if (user.verifiedAt || !current?.challenge || job.key !== `${codeKind}:${current.challenge}`
       || current.expiresAt <= new Date() || current.attempts >= maxAttempts
       || !equalText(codeHash(config, current.challenge, value), current.hash)) return null;
-    return { to: user.email, subject: 'Your Golden Tender verification code',
-      text: `Your verification code is: ${value}\n\nIt expires ${verificationMinutes} minutes after you request it. Enter it on the Golden Tender verification page. If you did not request it, you can ignore this email.` };
+    const { siteName } = await readSite();
+    return { to: user.email, subject: `Your ${siteName} verification code`,
+      text: `Your verification code is: ${value}\n\nIt expires ${verificationMinutes} minutes after you request it. Enter it on the ${siteName} verification page. If you did not request it, you can ignore this email.` };
   }
   const current = user[job.kind];
   if (current?.hash !== digest(value) || current.expiresAt <= new Date()) return null;
   const verification = job.kind === 'verification';
-  return { to: user.email, subject: verification ? 'Verify your Golden Tender email' : 'Reset your Golden Tender password',
+  const { siteName } = await readSite();
+  return { to: user.email, subject: verification ? `Verify your ${siteName} email` : `Reset your ${siteName} password`,
     text: `Open this link to ${verification ? 'verify your email' : 'reset your password'}:\n`
       + `${config.origin}/${verification ? 'verify' : 'reset'}/${value}\n\nIf you did not request this, you can ignore this email.` };
 }

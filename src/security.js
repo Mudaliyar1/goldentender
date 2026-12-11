@@ -4,9 +4,9 @@ import { rateLimit } from 'express-rate-limit';
 import { User } from './db.js';
 
 const permissions = {
-  support: ['staff', 'enquiries'], operator: ['staff', 'tenders'],
-  admin: ['staff', 'enquiries', 'tenders', 'accounts', 'content', 'audit'],
-  superadmin: ['staff', 'enquiries', 'tenders', 'accounts', 'content', 'audit'],
+  support: ['staff', 'enquiries', 'categories'], operator: ['staff', 'tenders', 'categories'],
+  admin: ['staff', 'enquiries', 'tenders', 'categories', 'accounts', 'content', 'audit', 'settings'],
+  superadmin: ['staff', 'enquiries', 'tenders', 'categories', 'accounts', 'content', 'audit', 'settings'],
 };
 export const staffRoles = ['support', 'operator', 'admin', 'superadmin'];
 const staffProfiles = {

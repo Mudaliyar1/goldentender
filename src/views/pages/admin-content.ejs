@@ -5,6 +5,8 @@
       <p class="muted">Save draft text for review and publish approved copy when it is ready.</p>
     </div>
   </header>
+  <%- include('../partials/workspace-filters') %>
+  <% if (!Object.keys(pages).length) { %><p class="empty">No content pages match these filters.</p><% } %>
   <div class="accordion-stack">
     <% for (const [slug, label] of Object.entries(pages)) { const record = records.find((page) => page.slug === slug); %>
       <details class="management-detail">

@@ -29,6 +29,23 @@ document.addEventListener('keydown', (event) => {
 });
 
 const setupRow = document.querySelector('.setup-code-row');
+const categoryInput = document.querySelector('[data-tender-taxonomy="category"]');
+const subcategoryInput = document.querySelector('[data-tender-taxonomy="subcategory"]');
+if (categoryInput && subcategoryInput) {
+  const filterSubcategories = (event) => {
+    for (const option of subcategoryInput.options) {
+      if (option.dataset.parent === undefined) {
+        if (option.value && event) option.disabled = true;
+        continue;
+      }
+      option.disabled = option.dataset.parent !== categoryInput.value;
+      option.hidden = option.disabled;
+    }
+    if (subcategoryInput.selectedOptions[0]?.disabled) subcategoryInput.value = '';
+  };
+  categoryInput.addEventListener('change', filterSubcategories);
+  filterSubcategories();
+}
 const copyActivation = document.querySelector('[data-copy-activation]');
 if (copyActivation && window.navigator.clipboard) {
   copyActivation.hidden = false;

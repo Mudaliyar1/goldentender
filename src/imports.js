@@ -4,6 +4,8 @@ import mongoose from 'mongoose';
 import { parse } from 'csv-parse/sync';
 import yauzl from 'yauzl';
 import { Audit, ImportRun, Tender } from './db.js';
+import { categoryCatalog, taxonomyErrors } from './categories.js';
+import { taxonomyLock } from './workspace-data.js';
 import { createSlug, parseTender, tenderInputs } from './tenders.js';
 
 export const maxUpload = 512 * 1024;
@@ -110,6 +112,7 @@ export async function previewImport(actor, file) {
   const existing = await ImportRun.findOne({ actor, checksum }).lean();
   if (existing) return existing;
   const rows = await readImport(file.originalname, file.buffer);
+  const categories = await categoryCatalog();
   const seen = new Set();
   for (const row of rows) {
     const { data, errors } = row;
@@ -117,9 +120,20 @@ export async function previewImport(actor, file) {
     const identity = data.referenceKey ? JSON.stringify([data.source, data.referenceKey]) : JSON.stringify([data.title, data.authority]);
     if (seen.has(identity)) { row.outcome = 'rejected'; row.errors.reference = 'Repeated identity within this file.'; continue; }
     seen.add(identity);
-    const exact = data.referenceKey && await Tender.findOne({ source: data.source, referenceKey: data.referenceKey }, '_id updatedAt').lean();
+    const exact = data.referenceKey && await Tender.findOne({ source: data.source, referenceKey: data.referenceKey },
+      '_id updatedAt deletedAt category subcategory').lean();
     const possible = !exact && await Tender.findOne(duplicateQuery(data), '_id').lean();
-    row.outcome = exact ? 'correction' : possible ? 'review' : 'new';
+    if (exact?.deletedAt) {
+      row.outcome = 'review';
+      row.errors.reference = 'This reference belongs to a tender in Trash. Restore it before applying a correction.';
+      continue;
+    }
+    const proposed = exact ? {
+      category: row.correctionFields.includes('category') ? data.category : exact.category,
+      subcategory: row.correctionFields.includes('subcategory') ? data.subcategory : exact.subcategory,
+    } : data;
+    Object.assign(errors, taxonomyErrors(proposed, categories, exact || {}));
+    row.outcome = Object.keys(errors).length ? 'rejected' : exact ? 'correction' : possible ? 'review' : 'new';
     row.match = exact || possible || undefined;
   }
   await ImportRun.updateOne({ actor, checksum }, {
@@ -130,11 +144,15 @@ export async function previewImport(actor, file) {
 
 export async function commitImport(id, actor, decisions) {
   return mongoose.connection.transaction(async (session) => {
+    await taxonomyLock(session);
     const run = await ImportRun.findOne({ _id: id, actor }).session(session).lean();
     if (!run || run.status === 'complete') return run;
+    const categories = await categoryCatalog(session);
     for (const row of run.rows) {
       const { data } = row;
       if (row.outcome === 'new') {
+        Object.assign(row.errors, taxonomyErrors(data, categories));
+        if (Object.keys(row.errors).length) { row.outcome = 'rejected'; continue; }
         if (await Tender.exists(duplicateQuery(data)).session(session)) {
           row.outcome = 'review';
           row.errors.reference = 'A possible match appeared after the preview. Review it in the tender register.';
@@ -145,7 +163,11 @@ export async function commitImport(id, actor, decisions) {
         row.tender = created._id;
       } else if (row.outcome === 'correction' && decisions.has(row.number)) {
         const corrected = Object.fromEntries(row.correctionFields.map((field) => [field, data[field]]));
-        const result = await Tender.updateOne({ _id: row.match._id, updatedAt: row.match.updatedAt }, {
+        const current = await Tender.findOne({ _id: row.match._id, deletedAt: null, updatedAt: row.match.updatedAt },
+          'category subcategory').session(session).lean();
+        if (current) Object.assign(row.errors, taxonomyErrors({ ...current, ...corrected }, categories, current));
+        if (Object.keys(row.errors).length) { row.outcome = 'rejected'; continue; }
+        const result = await Tender.updateOne({ _id: row.match._id, deletedAt: null, updatedAt: row.match.updatedAt }, {
           $set: corrected, $push: { amendments: { note: `Source correction from import row ${row.number}.`, at: new Date() } },
         }, { session });
         row.outcome = result.modifiedCount ? 'updated' : 'review';

@@ -13,7 +13,7 @@ const homeDirectory = ['state', 'category', 'authority'];
 const missing = (res) => res.status(404).page('message', { title: 'Page unavailable', message: 'We could not find this page.',
   link: { href: '/tenders', text: 'Find tenders' } });
 const contentDefaults = {
-  about: 'Golden Tender helps businesses find and research tender notices in India. We link each notice to its official source. The issuing authority manages bid submissions.',
+  about: 'Find and research tender notices in India. Each published notice links to its official source. The issuing authority manages bid submissions.',
   help: 'How do I submit a bid?\nFollow the official notice link and use the issuing authority’s instructions.\n\nWhich dates should I rely on?\nCheck the official notice and its amendments before you act. A date without a time is shown as the source supplied it.\n\nHow do alerts work?\nSave a search and enable tender alerts in your account. You can unsubscribe whenever you like.',
 };
 
@@ -112,25 +112,25 @@ export function publicRouter(config) {
   }
   for (const kind of ['contact', 'callback']) {
     const callback = kind === 'callback';
-    const title = callback ? 'Request a callback' : 'Contact Golden Tender';
-    const form = { title, action: `/${kind}`, submit: 'Send request', fields: [
+    const form = (res) => ({ title: callback ? 'Request a callback' : `Contact ${res.locals.site.siteName}`,
+      showCompanyContact: true, action: `/${kind}`, submit: 'Send request', fields: [
       { name: 'name', label: 'Name', max: 100, autocomplete: 'name' },
       { name: 'email', label: 'Email address', type: 'email', max: 254, autocomplete: 'email' },
       ...(callback ? [{ name: 'phone', label: 'Phone number', type: 'tel', max: 25, autocomplete: 'tel' }] : []),
       { name: 'message', label: callback ? 'What would you like to discuss?' : 'Message', type: 'textarea', max: 2000 },
-    ] };
-    router.get(form.action, (_req, res) => res.page('form', form));
-    router.post(form.action, throttle(8), async (req, res) => {
+    ] });
+    router.get(`/${kind}`, (_req, res) => res.page('form', form(res)));
+    router.post(`/${kind}`, throttle(8), async (req, res) => {
       const result = z.object({ name: nameField, email: emailField,
         message: z.string().trim().min(5).max(2000),
         ...(callback ? { phone: z.string().trim().regex(/^\+?[\d ()-]{7,24}$/).refine((value) => value.replace(/\D/g, '').length >= 7) } : {}),
       }).safeParse(req.body);
-      if (!result.success) return res.status(422).page('form', { ...form, error: 'Check the fields and enter a message of 5 to 2,000 characters.', values: req.body });
+      if (!result.success) return res.status(422).page('form', { ...form(res), error: 'Check the fields and enter a message of 5 to 2,000 characters.', values: req.body });
       await Enquiry.create({ ...result.data, kind });
       res.redirect(303, '/contact/received');
     });
   }
-  router.get('/contact/received', (_req, res) => res.page('message', { title: 'Request received', message: 'Your enquiry has been sent to Golden Tender support.' }));
+  router.get('/contact/received', (_req, res) => res.page('message', { title: 'Request received', message: `Your enquiry has been sent to ${res.locals.site.siteName} support.` }));
 
   router.get('/robots.txt', (_req, res) => {
     const rules = config.indexing ? `Disallow: /admin\nDisallow: /super-admin\nDisallow: /account\nDisallow: /staff\nSitemap: ${config.origin}/sitemap.xml` : 'Disallow: /';

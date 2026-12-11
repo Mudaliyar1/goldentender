@@ -1,0 +1,10 @@
+<div class="workspace-row-actions">
+  <% if (trash) { %>
+    <form method="post" action="<%= entryPath %>/restore">
+      <%- include('csrf') %><button class="button secondary button-sm" type="submit">Restore</button>
+    </form>
+  <% } else { %>
+    <a class="button secondary button-sm" href="<%= editPath %>">Edit</a>
+    <a class="button secondary button-sm danger-text" href="<%= entryPath %>/delete">Delete</a>
+  <% } %>
+</div>

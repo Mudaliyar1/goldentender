@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { Tender } from './db.js';
 
-export const publicTender = Object.freeze({ publication: 'published', visibility: 'public' });
+export const publicTender = Object.freeze({ publication: 'published', visibility: 'public', deletedAt: null });
 export const publicFields = 'title slug reference authority department source officialUrl type category subcategory state city summary eligibility duration demo status publishedAt sourceCheckedAt noticeDate preBidDate clarificationDate closingDate openingDate value emd fee documents amendments';
 export const listFields = 'title slug reference authority state city category source status closingDate publishedAt demo';
 export const statuses = ['open', 'closed', 'cancelled', 'awarded', 'unknown'];

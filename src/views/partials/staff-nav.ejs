@@ -8,6 +8,7 @@
   <div class="workspace-nav-group">
     <p>Operations</p>
     <% if (can('tenders')) { link('Tenders', '/admin/tenders'); link('Imports', '/admin/imports'); link('Directory', '/admin/directory'); } %>
+    <% if (can('categories')) { link('Categories', '/admin/categories'); } %>
     <% if (can('enquiries')) { link('Enquiries', '/admin/enquiries'); } %>
   </div>
   <% if (can('accounts')) { %>
@@ -17,6 +18,7 @@
       <% link('Staff access', '/admin/team'); %>
       <% if (can('content')) { link('Public content', '/admin/content'); } %>
       <% if (can('audit')) { link('Audit history', '/admin/audit'); } %>
+      <% if (can('settings')) { link('Website settings', '/admin/settings'); } %>
     </div>
   <% } %>
   <div class="workspace-nav-group">

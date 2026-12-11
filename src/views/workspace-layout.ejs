@@ -1,12 +1,12 @@
 <!doctype html>
 <html lang="en-IN">
-<%- include('partials/head', { description: 'Golden Tender staff workspace' }) %>
+<%- include('partials/head', { description: site.siteName + ' staff workspace' }) %>
 <body class="workspace-body view-<%= view %>">
   <a class="skip" href="#main">Skip to content</a>
   <div class="workspace-frame">
     <aside class="workspace-sidebar" aria-label="Workspace sidebar">
       <div class="workspace-sidebar-top">
-        <a class="wordmark wordmark-inverse" href="<%= profile.home %>">Golden <span>Tender</span></a>
+        <a class="wordmark wordmark-inverse" href="<%= profile.home %>"><%- include('partials/site-name') %></a>
         <span class="workspace-role"><%= profile.role %></span>
       </div>
       <%- include('partials/staff-nav') %>

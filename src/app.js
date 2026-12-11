@@ -16,6 +16,7 @@ import { csrf, loadUser, staffProfile, token } from './security.js';
 import { clean, formatDate, formatMoney, rangeFilters, searchUrl, sortOptions, statuses, textFilters } from './tenders.js';
 import { workspaceRouter } from './workspaces.js';
 import { assignableRoles, canManageAccount, staffInviteRouter } from './staff-access.js';
+import { readSite, sendSiteLogo, siteDefaults } from './site-settings.js';
 
 const assetDirectory = new URL('../public/assets/', import.meta.url);
 function assetUrl(filename) {
@@ -60,15 +61,17 @@ export function createApp(config, options = {}) {
       const index = !workspace && config.indexing && data.index === true;
       if (!index) res.set('X-Robots-Tag', 'noindex, nofollow');
       return res.render(workspace ? 'workspace-layout' : 'layout', {
-        user: undefined, can: () => false, section: '', description: 'Search and research tender notices in India.',
+        user: undefined, can: () => false, section: '', description: res.locals.site?.seoDescription || siteDefaults.seoDescription,
+        site: { ...siteDefaults, profiles: [], logoUrl: '' }, showCompanyContact: false, workspaceFilters: null, pager: null,
         canonical: undefined, error: undefined, values: {}, formKey: '', setup: '', intro: '', noCsrf: false,
-        link: undefined, code: undefined, q: '', attachments: [], team: false, path, profile, formatDate, formatMoney, searchUrl, textFilters, rangeFilters,
+        link: undefined, code: undefined, q: '', attachments: [], team: false, trash: false, path, profile, formatDate, formatMoney, searchUrl, textFilters, rangeFilters,
         sortOptions, statuses, clean, ...res.locals, ...data, index, view,
         formToken: () => req.session.csrf ||= token(),
       });
     };
     next();
   });
+  app.get('/assets/site-logo/:version.webp', sendSiteLogo);
   app.use(express.urlencoded({ extended: false, limit: '48kb', parameterLimit: 150 }));
   const store = options.store || MongoStore.create({ client: mongoose.connection.getClient(), dbName: config.database,
     collectionName: 'sessions', ttl: 60 * 60 * 12, autoRemove: config.production ? 'disabled' : 'native' });
@@ -78,9 +81,19 @@ export function createApp(config, options = {}) {
     cookie: { httpOnly: true, secure: config.production, sameSite: 'lax', maxAge: 12 * 60 * 60 * 1000 },
   }));
   app.use(loadUser);
+  app.use(async (req, res, next) => {
+    const site = await readSite();
+    res.locals.site = site;
+    const staffPreview = staffProfile(req.user) && (!config.production || req.session.mfa);
+    const escape = /^\/(?:admin|super-admin|staff|staff-auth|staff-invite|login|logout|recover|reset|auth\/google|unsubscribe)(?:\/|$)/i.test(req.path);
+    if (site.maintenance && !staffPreview && !escape && req.path !== '/robots.txt') {
+      return res.status(503).set('Retry-After', '1800').page('maintenance', { title: 'Website maintenance', message: site.maintenanceMessage || siteDefaults.maintenanceMessage });
+    }
+    next();
+  });
   app.use(unsubscribeRouter(config));
   app.use((req, res, next) => {
-    const staffUpload = /^\/admin\/(?:imports|tenders\/[a-f0-9]{24}\/documents)\/?$/i.test(req.path);
+    const staffUpload = /^\/admin\/(?:imports|settings\/logo|tenders\/[a-f0-9]{24}\/documents)\/?$/i.test(req.path);
     if (req.method === 'POST' && staffUpload && req.is('multipart/form-data')) return next();
     csrf(req, res, next);
   });

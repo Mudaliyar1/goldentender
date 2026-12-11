@@ -2,9 +2,14 @@
   <header class="workspace-header">
     <div>
       <h1><%= title %></h1>
-      <p class="muted">Set browse names and optional parent labels for locations, categories, authorities and sources. Use the same names in tender records.</p>
+      <p class="muted">Manage browse names, locations, authorities and sources.</p>
+    </div>
+    <div class="workspace-actions">
+      <a class="button secondary" href="/admin/categories">Manage categories</a>
+      <a class="button secondary" href="<%= trash ? '/admin/directory' : '/admin/directory?view=trash' %>"><%= trash ? 'Back to directory' : 'View trash' %></a>
     </div>
   </header>
+  <%- include('../partials/workspace-filters') %>
 
   <% const directoryForm = (record) => { %>
     <form method="post" action="/admin/directory" class="stack-form edit-grid">
@@ -19,9 +24,19 @@
   <% }; %>
 
   <div class="accordion-stack">
-    <details class="management-detail"><summary>Add an entry</summary><div class="detail-body"><% directoryForm({}); %></div></details>
+    <% if (!trash) { %><details class="management-detail"><summary>Add an entry</summary><div class="detail-body"><% directoryForm({}); %></div></details><% } %>
+    <% if (!records.length) { %><p class="empty"><%= trash ? 'Directory Trash is empty.' : 'There are no directory entries yet.' %></p><% } %>
     <% for (const record of records) { %>
-      <details class="management-detail"><summary><%= record.name %> · <%= record.kind %></summary><div class="detail-body"><% directoryForm(record); %></div></details>
+      <div class="directory-entry">
+        <% if (trash) { %>
+          <p><strong><%= record.name %></strong> · <%= record.kind %></p>
+          <%- include('../partials/entry-actions', { entryPath: '/admin/directory/' + record._id, trash }) %>
+        <% } else { %>
+          <details class="management-detail"><summary>Edit <%= record.name %> · <%= record.kind %></summary><div class="detail-body"><% directoryForm(record); %></div></details>
+          <a class="button secondary danger-text" href="/admin/directory/<%= record._id %>/delete">Delete</a>
+        <% } %>
+      </div>
     <% } %>
   </div>
+  <%- include('../partials/workspace-pagination') %>
 </div>
