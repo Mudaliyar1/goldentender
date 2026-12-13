@@ -1,20 +1,36 @@
 <% if (items.length) { %>
   <div class="tender-list">
-    <div class="tender-columns" aria-hidden="true"><span>Tender notice</span><span>Closing date</span><span>Status</span></div>
-    <% for (const item of items) { %>
-      <article class="tender-row">
-        <div>
-          <h3><a href="/tenders/<%= item.slug %>"><%= item.title %></a></h3>
-          <p class="tender-authority"><%= item.authority || 'Authority not provided by source' %></p>
-          <div class="tender-meta">
-            <% if (item.city || item.state) { %><span><%= [item.city, item.state].filter(Boolean).join(', ') %></span><% } %>
-            <% if (item.category) { %><span><%= item.category %></span><% } %>
-            <% if (item.reference) { %><span class="mono-inline">Ref. <%= item.reference %></span><% } %>
-            <% if (item.demo) { %><span class="demo-label">Fictional demo</span><% } %>
+    <% for (const item of items) { const href = `/tenders/${item.slug}`; %>
+      <article class="tender-card">
+        <div class="tender-card-body">
+          <div class="tender-card-topline">
+            <div class="tender-reference">
+              <% if (item.reference) { %><span class="mono-inline">Ref. <%= item.reference %></span><% } %>
+              <% if (item.demo) { %><span class="demo-label">Fictional demo</span><% } %>
+            </div>
+            <span class="tender-status status-<%= item.status %>"><%= item.status === 'unknown' ? 'Unknown' : item.status.charAt(0).toUpperCase() + item.status.slice(1) %></span>
           </div>
+          <h3><a href="<%= href %>"><%= item.title %></a></h3>
+          <p class="tender-authority"><%= item.authority || 'Authority not provided by source' %></p>
         </div>
-        <div class="tender-deadline"><span class="mobile-label">Closing date</span><%= formatDate(item.closingDate) %></div>
-        <div><span class="tender-status status-<%= item.status %>"><%= item.status === 'unknown' ? 'Unknown' : item.status.charAt(0).toUpperCase() + item.status.slice(1) %></span></div>
+        <footer class="tender-card-footer">
+          <dl class="tender-fact">
+            <dt>Location</dt>
+            <dd><%= [item.city, item.state].filter(Boolean).join(', ') || 'Not specified' %></dd>
+          </dl>
+          <dl class="tender-fact">
+            <dt>Category</dt>
+            <dd><%= item.category || 'Not specified' %></dd>
+          </dl>
+          <dl class="tender-fact tender-deadline">
+            <dt>Closing date</dt>
+            <dd>
+              <% if (item.closingDate) { %><time datetime="<%= item.closingDate %>"><%= formatDate(item.closingDate) %></time>
+              <% } else { %><span class="muted"><%= formatDate(item.closingDate) %></span><% } %>
+            </dd>
+          </dl>
+          <a class="button tender-details" href="<%= href %>" aria-label="View details for <%= item.title %>">View details</a>
+        </footer>
       </article>
     <% } %>
   </div>

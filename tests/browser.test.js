@@ -51,11 +51,26 @@ test('desktop and mobile discovery, responsive navigation, saving and dashboard'
       await page.getByRole('button', { name: 'Search tenders' }).click();
       await page.waitForURL('**/tenders?q=water');
       const filters = page.locator('details.filter-panel');
-      if (!await filters.evaluate((element) => element.open)) await filters.locator(':scope > summary').click();
+      const summary = filters.locator(':scope > summary');
+      assert.equal(await filters.evaluate((element) => element.open), width === 1280, `Filter default at ${width}px`);
+      const filterBox = await filters.boundingBox();
+      const resultsBox = await page.getByRole('region', { name: 'Search results' }).boundingBox();
+      if (width === 1280) {
+        assert.ok(filterBox.x + filterBox.width < resultsBox.x, 'Desktop filters should sit left of the results');
+        await summary.click();
+        assert.equal(await filters.evaluate((element) => element.open), false);
+      } else {
+        assert.ok(filterBox.y + filterBox.height < resultsBox.y, 'Compact filters should sit above the results');
+      }
+      await summary.click();
       await page.getByLabel('State', { exact: true }).fill('Maharashtra');
       await page.getByRole('button', { name: 'Apply filters' }).click();
       await page.getByRole('link', { name: 'Remove State filter' }).waitFor();
       await snapshot('search');
+      const details = page.getByRole('link', { name: /^View details for / }).first();
+      const tenderPath = await details.getAttribute('href');
+      await details.click();
+      await page.waitForURL(origin + tenderPath);
       await page.goto(origin + '/tenders/test-official');
       await page.getByRole('link', { name: 'View official notice' }).waitFor();
       await page.getByText('Not provided by source').first().waitFor();

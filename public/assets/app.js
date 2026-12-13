@@ -1,4 +1,4 @@
-const wide = window.matchMedia('(min-width: 46.01rem)');
+const wide = window.matchMedia('(width > 58rem)');
 const adaptFilters = () => {
   for (const panel of document.querySelectorAll('[data-desktop-open]')) panel.open = wide.matches;
 };

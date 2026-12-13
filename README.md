@@ -15,6 +15,11 @@ Golden Tender is an English-language tender research application for India. Visi
 | 11 Dec 2026 | Added a Categories workspace and connected it to tender entry and import validation. Added visible Edit, Delete, and Restore actions for tenders, directory entries, categories and enquiries. Verified 31 public and workspace routes, category selection in Chrome, and Trash recovery. |
 | 11 Dec 2026 | Added Website Settings for branding, contact details, GSTIN, social profiles and maintenance mode. Connected company details to the public pages and workspace. Added collapsible filters to dashboard activity and workspace records. Verified updates across pages, logo handling, staff access during maintenance, filter pagination and mobile operation without JavaScript. |
 | 11 Dec 2026 | Documented the same production configuration for all hosting platforms and added a database readiness check at `/healthz`. |
+| 13 Dec 2026 | Added a fictional Pune rooftop solar tender and the Solar Energy (Demo) category to the local `golden_tender_demo` database. Verified the tender list, detail page and category page on localhost port `3000`. |
+| 13 Dec 2026 | Provisioned a super administrator in the local demo database and verified sign-in and access to the super admin workspace on localhost port `3000`. |
+| 13 Dec 2026 | Moved Find Tenders filters into a left sidebar that opens on desktop and collapses above the results on smaller screens. Added a View details link to each public tender row and verified the layout and navigation down to 320 px. |
+| 13 Dec 2026 | Redesigned public tender cards to group the notice and issuing authority with the location and category. Grouped the closing date, status and details link in a separate section that stacks on phones. |
+| 13 Dec 2026 | Aligned tender facts and the View details button on a shared grid with four columns on wide cards and two on narrow cards. Moved status beside the reference so it shares the header row. |
 
 This file is the project guide and change log. Keep the table current when you change application behavior, infrastructure, or verification status.
 
