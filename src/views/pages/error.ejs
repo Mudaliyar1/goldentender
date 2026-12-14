@@ -1,0 +1,18 @@
+<div class="shell page-space">
+  <section class="reading error-page" aria-labelledby="error-title">
+    <p class="error-status">HTTP <%= statusCode %></p>
+    <h1 id="error-title"><%= title %></h1>
+    <p class="prose-copy"><%= message %></p>
+    <% if (code) { %><p class="muted message-ref">Reference <code><%= code %></code></p><% } %>
+    <% const home = workspace ? { href: profile.home, text: 'Back to dashboard' } : { href: '/', text: 'Go to homepage' }; %>
+    <div class="error-actions">
+      <% if (link && link.href !== home.href) { %>
+        <a class="button" href="<%= link.href %>"><%= link.text %></a>
+        <a class="button secondary" href="<%= home.href %>"><%= home.text %></a>
+      <% } else { %>
+        <a class="button" href="<%= home.href %>"><%= home.text %></a>
+        <% if (statusCode >= 500) { %><a class="button secondary" href="/contact">Contact support</a><% } %>
+      <% } %>
+    </div>
+  </section>
+</div>

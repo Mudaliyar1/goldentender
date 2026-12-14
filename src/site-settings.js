@@ -3,7 +3,8 @@ import multer from 'multer';
 import sharp from 'sharp';
 import { z } from 'zod';
 import { SiteSettings } from './db.js';
-import { csrf, permit, throttle } from './security.js';
+import { csrf, permit } from './security.js';
+import { guard } from './traffic.js';
 import { urlSafe } from './tenders.js';
 import { auditable, workspaceError } from './workspace-data.js';
 
@@ -117,7 +118,7 @@ export function registerSiteSettings(router) {
   });
   router.get('/settings', access, (req, res) => render(res, res.locals.site, {}, 200,
     req.query.saved === 'logo' ? 'Logo settings saved.' : req.query.saved === 'details' ? 'Website settings saved.' : ''));
-  router.post('/settings', access, throttle(25), async (req, res) => {
+  router.post('/settings', access, guard('STAFF_WRITE'), async (req, res) => {
     const { values, errors } = validateSiteSettings(req.body);
     const revision = typeof req.body.revision === 'string' && /^\d{1,12}$/.test(req.body.revision) ? Number(req.body.revision) : -1;
     if (Object.keys(errors).length) return render(res, { ...res.locals.site, ...values, revision }, errors, 422);
@@ -134,7 +135,7 @@ export function registerSiteSettings(router) {
     }
     res.redirect(303, route + '?saved=details');
   });
-  router.post('/settings/logo', access, throttle(15), upload.single('logo'), csrf, async (req, res) => {
+  router.post('/settings/logo', access, guard('UPLOAD'), upload.single('logo'), csrf, async (req, res) => {
     const file = req.file;
     let logo;
     try {
@@ -153,7 +154,7 @@ export function registerSiteSettings(router) {
     });
     res.redirect(303, route + '?saved=logo');
   });
-  router.post('/settings/logo/remove', access, throttle(15), async (req, res) => {
+  router.post('/settings/logo/remove', access, guard('UPLOAD'), async (req, res) => {
     if (req.body.confirm !== 'yes') return render(res, res.locals.site, { logo: 'Confirm that you want to remove the current logo.' }, 422);
     await auditable(req, 'site.logo.removed', async (session) => {
       const result = await SiteSettings.updateOne({ _id: id, logoVersion: { $type: 'string' } }, {

@@ -1,3 +1,6 @@
+import { isIP } from 'node:net';
+import { trafficSettings } from './traffic.js';
+
 export function loadConfig(env = process.env) {
   const production = env.NODE_ENV === 'production';
   const configuredOrigin = env.APP_ORIGIN?.trim();
@@ -20,18 +23,35 @@ export function loadConfig(env = process.env) {
   }
   const mailWorker = env.MAIL_WORKER || 'inline';
   if (!['inline', 'external'].includes(mailWorker)) throw new Error('Set MAIL_WORKER to inline or external.');
-  const trustProxy = Number(env.TRUST_PROXY_HOPS?.trim() || 0);
+  const proxyHops = Number(env.TRUST_PROXY_HOPS?.trim() || 0);
+  const proxyRanges = env.TRUST_PROXY_CIDRS?.split(',').map((value) => value.trim()).filter(Boolean);
+  for (const range of proxyRanges || []) {
+    const [address, prefix, extra] = range.split('/');
+    const version = isIP(address);
+    if (!version || extra !== undefined || (prefix !== undefined && (!/^\d{1,3}$/.test(prefix) || Number(prefix) < 1 || Number(prefix) > (version === 4 ? 32 : 128)))) {
+      throw new Error('TRUST_PROXY_CIDRS requires comma-separated IP addresses or CIDR ranges.');
+    }
+  }
   const port = Number(env.PORT || 3000);
   const searchMode = env.SEARCH_MODE || (production ? 'text' : 'regex');
-  if (!Number.isInteger(trustProxy) || trustProxy < 0 || !Number.isInteger(port) || port < 1 || port > 65535) {
+  if (!Number.isInteger(proxyHops) || proxyHops < 0 || !Number.isInteger(port) || port < 1 || port > 65535) {
     throw new Error('Check PORT and TRUST_PROXY_HOPS.');
   }
   if (!['text', 'regex'].includes(searchMode)) throw new Error('Unknown SEARCH_MODE.');
   if (Boolean(env.GOOGLE_CLIENT_ID) !== Boolean(env.GOOGLE_CLIENT_SECRET)) {
     throw new Error('Google sign-in requires both GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET.');
   }
+  const sitemapCacheMs = Number(env.SITEMAP_CACHE_MS ?? 60_000);
+  if (!Number.isInteger(sitemapCacheMs) || sitemapCacheMs < 0 || sitemapCacheMs > 600_000) throw new Error('Check SITEMAP_CACHE_MS.');
+  const importConcurrency = Number(env.IMPORT_CONCURRENCY ?? 2);
+  if (!Number.isInteger(importConcurrency) || importConcurrency < 1 || importConcurrency > 10) throw new Error('Check IMPORT_CONCURRENCY.');
+  const stagingPassword = env.STAGING_PASSWORD || '';
+  if (stagingPassword && (stagingPassword.length < 16 || origin.protocol !== 'https:' || env.ALLOW_INDEXING === 'true')) {
+    throw new Error('Private staging requires an HTTPS APP_ORIGIN, a STAGING_PASSWORD of at least 16 characters, and indexing disabled.');
+  }
   return {
-    production, origin: origin.origin, port, trustProxy, searchMode,
+    production, origin: origin.origin, port, trustProxy: proxyRanges?.length ? proxyRanges : proxyHops, searchMode,
+    traffic: trafficSettings(env), sitemapCacheMs, importConcurrency, stagingPassword,
     mongoUri: env.MONGODB_URI, database: env.MONGODB_DB_NAME || 'golden_tender',
     sessionSecret: env.SESSION_SECRET,
     indexing: production && env.ALLOW_INDEXING === 'true',

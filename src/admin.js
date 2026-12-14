@@ -2,7 +2,8 @@ import { Router } from 'express';
 import multer from 'multer';
 import { Attachment, Audit, Content, Directory, Enquiry, ImportRun, Tender, User } from './db.js';
 import { commitImport, importTemplate, maxUpload, previewImport } from './imports.js';
-import { csrf, objectId, permit, requireUser, staffRoles, throttle } from './security.js';
+import { csrf, objectId, permit, requireUser, staffRoles } from './security.js';
+import { guard, runImport } from './traffic.js';
 import { staffAccessRouter } from './staff-access.js';
 import { clean, createSlug, directoryKinds, parseTender, slugify, tenderInputs, urlSafe } from './tenders.js';
 import { attachmentRouter } from './attachments.js';
@@ -144,10 +145,10 @@ export function adminRouter(config) {
     res.page('admin-import', { title: 'Tender imports', run: null, ...results, workspaceFilters: panel });
   });
   router.get('/imports/template.csv', tenderAccess, (_req, res) => res.attachment('golden-tender-import.csv').type('text/csv').send(importTemplate));
-  router.post('/imports', tenderAccess, throttle(12), upload.single('file'), csrf, async (req, res) => {
+  router.post('/imports', tenderAccess, guard('IMPORT'), upload.single('file'), csrf, async (req, res) => runImport(req, res, async () => {
     const run = await previewImport(req.user._id, req.file);
     res.redirect(303, `/admin/imports/${run._id}`);
-  });
+  }));
   router.get('/imports/:id', tenderAccess, async (req, res) => {
     const run = await ImportRun.findOne({ _id: req.params.id, actor: req.user._id }, 'name status rows createdAt').lean();
     if (!run) return missing(res);
@@ -159,12 +160,12 @@ export function adminRouter(config) {
       && (!query || [String(row.number), row.title, row.reference].some((value) => value?.toLowerCase().includes(query))));
     res.page('admin-import', { title: run.name, run: { _id: run._id, status: run.status, rows }, records: [], workspaceFilters: panel });
   });
-  router.post('/imports/:id/commit', tenderAccess, async (req, res) => {
+  router.post('/imports/:id/commit', tenderAccess, guard('IMPORT'), async (req, res) => runImport(req, res, async () => {
     const selected = [req.body.correction].flat().filter((value) => typeof value === 'string' && /^\d{1,3}$/.test(value));
     const run = await commitImport(req.params.id, req.user._id, new Set(selected.map(Number)));
     if (!run) return missing(res);
     res.redirect(303, `/admin/imports/${req.params.id}`);
-  });
+  }));
 
   router.get('/directory', tenderAccess, async (req, res) => {
     const trash = req.query.view === 'trash';

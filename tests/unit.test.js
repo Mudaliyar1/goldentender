@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { loadConfig } from '../src/config.js';
 import { readImport } from '../src/imports.js';
+import { geoMeta, safeJsonLd } from '../src/seo.js';
 import { equalText, hashPassword, seal, unseal, verifyPassword } from '../src/security.js';
 import { clean, formatDate, parseTender, readFilters, searchUrl, tenderQuery } from '../src/tenders.js';
 
@@ -86,4 +87,13 @@ test('production uses an explicit HTTPS origin and trusts only configured proxy 
   assert.throws(() => loadConfig({ ...env, APP_ORIGIN: 'http://localhost:3000' }), /HTTPS APP_ORIGIN/);
   assert.throws(() => loadConfig({ ...env, APP_ORIGIN: undefined }), /HTTPS APP_ORIGIN/);
   assert.throws(() => loadConfig({ ...env, APP_ORIGIN: 'https://tenders.example.org/login' }), /APP_ORIGIN must be/);
+});
+
+test('resolves Indian ISO 3166-2 geo metadata and escapes JSON-LD safely', () => {
+  assert.deepEqual(geoMeta({ state: 'Maharashtra', city: 'Pune' }), { region: 'IN-MH', country: 'IN', placename: 'Pune, Maharashtra, India' });
+  assert.deepEqual(geoMeta({ state: 'NCT of Delhi' }), { region: 'IN-DL', country: 'IN', placename: 'NCT of Delhi, India' });
+  assert.deepEqual(geoMeta(), { region: 'IN', country: 'IN', placename: 'India' });
+  const serialized = safeJsonLd({ title: '</script><script>alert(1)</script>' });
+  assert.doesNotMatch(serialized, /<\/script>/);
+  assert.match(serialized, /\\u003c\/script>/);
 });

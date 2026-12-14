@@ -3,7 +3,8 @@ import { Router } from 'express';
 import { OAuth2Client } from 'google-auth-library';
 import { emailField, signIn } from './auth.js';
 import { User } from './db.js';
-import { equalText, requireUser, staffProfile, throttle, token } from './security.js';
+import { equalText, requireUser, staffProfile, token } from './security.js';
+import { guard } from './traffic.js';
 
 const route = '/auth/google';
 const lifetime = 10 * 60_000;
@@ -16,7 +17,7 @@ export function googleRouter(config, client) {
   if (!config.googleClientId) return router;
   const callback = config.origin + route + '/callback';
   const google = client || new OAuth2Client({ clientId: config.googleClientId, clientSecret: config.googleClientSecret, redirectUri: callback });
-  const limit = throttle(20);
+  const limit = guard('GOOGLE');
 
   function start(linking) {
     return async (req, res) => {
@@ -37,7 +38,7 @@ export function googleRouter(config, client) {
   router.post(route, limit, start(false));
   router.post(route + '/link', requireUser, limit, start(true));
 
-  router.get(route + '/callback', limit, async (req, res) => {
+  router.get(route + '/callback', guard('GOOGLE_CALLBACK'), async (req, res) => {
     const attempt = req.session.google;
     const failure = (message, status = 400) => res.status(status).page('message', {
       title: 'Google sign-in could not finish', message,

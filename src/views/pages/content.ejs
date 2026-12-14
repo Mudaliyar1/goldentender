@@ -1,7 +1,15 @@
 <div class="shell page-space">
+  <%- include('../partials/breadcrumbs') %>
   <div class="reading content-sheet">
     <h1><%= title %></h1>
     <p class="preserve prose-copy"><%= body %></p>
+    <% for (const guide of guides) { %>
+      <section class="guide-section">
+        <h2><%= guide.title %></h2>
+        <p><%= guide.text %></p>
+        <% if (guide.href) { %><p><a href="<%= guide.href %>"><%= guide.link %></a></p><% } %>
+      </section>
+    <% } %>
     <div class="content-help-box">
       <a href="/contact" class="button secondary">Contact us</a>
       <a href="/callback" class="button secondary">Request a callback</a>

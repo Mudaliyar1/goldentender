@@ -4,7 +4,8 @@ import { TOTP, Secret } from 'otpauth';
 import { z } from 'zod';
 import { User } from './db.js';
 import { queueAccountEmail, queueVerificationCode, verificationMinutes, verifyEmailCode } from './mail.js';
-import { digest, finishSession, hashPassword, isStaff, objectId, rotateSession, seal, staffProfile, throttle, unseal, verifyPassword } from './security.js';
+import { digest, finishSession, hashPassword, isStaff, objectId, rotateSession, seal, staffProfile, unseal, verifyPassword } from './security.js';
+import { guard } from './traffic.js';
 
 const accountFields = {
   name: { name: 'name', label: 'Name', autocomplete: 'name', max: 100 },
@@ -45,14 +46,20 @@ function show(res, key, options = {}, status = 200) {
   res.status(status).page('form', { ...form, fields: form.fields.map((field) => accountFields[field]), formKey: key });
 }
 
+function mailDestination(req, _res, next) {
+  const address = emailField.safeParse(req.body?.email);
+  if (address.success) req.emailDestination = address.data;
+  next();
+}
+
 export function authRouter(config) {
   const router = Router();
-  const limit = () => throttle(12);
-  const linkLimit = throttle(20);
+  const linkLimit = guard('AUTH_LINK');
+  const mailLimits = [guard('MAIL_IP'), mailDestination, guard('MAIL_DESTINATION')];
   for (const key of ['login', 'register', 'recover', 'resend', 'verifyCode']) {
     router.get(forms[key].action, (_req, res) => show(res, key));
   }
-  router.post('/register', limit(), async (req, res) => {
+  router.post('/register', ...mailLimits, async (req, res) => {
     const parsed = z.object({ name: nameField, email: emailField }).safeParse(req.body);
     if (!parsed.success) return show(res, 'register', { error: 'Enter a name and valid email address.' }, 422);
     const { email, name } = parsed.data;
@@ -69,14 +76,18 @@ export function authRouter(config) {
     show(res, 'verifyCode', { values: { email }, intro: `Check your email for a six-digit code if this address can be registered. Then choose a password with at least 12 characters. The code expires after ${verificationMinutes} minutes.` });
   });
 
-  router.post('/login', limit(), async (req, res) => {
+  router.post('/login', guard('LOGIN_IP'), async (req, res) => {
     const email = emailField.safeParse(req.body?.email);
     const password = typeof req.body?.password === 'string' ? req.body.password : '';
     if (!email.success || password.length > 128 || !password) return show(res, 'login', { error: 'Enter a valid email address and password.' }, 422);
+    const traffic = req.app.locals.traffic;
+    await traffic.loginDelay(email.data);
     const user = await User.findOne({ email: email.data }, 'verifiedAt suspendedAt role sessionVersion +passwordHash').lean();
     if (!await verifyPassword(password, user?.passwordHash) || user.suspendedAt || !user.verifiedAt) {
+      await traffic.loginFailure(email.data);
       return show(res, 'login', { error: 'Sign-in failed. Check your credentials or verify your email.' }, 401);
     }
+    await traffic.loginSuccess(email.data);
     return signIn(req, res, user, config);
   });
   router.post('/logout', (req, res, next) => req.session.destroy((error) => {
@@ -85,14 +96,14 @@ export function authRouter(config) {
     res.redirect(303, '/');
   }));
 
-  router.post('/recover', limit(), async (req, res) => {
+  router.post('/recover', ...mailLimits, async (req, res) => {
     const parsed = emailField.safeParse(req.body?.email);
     const user = parsed.success && await User.findOne({ email: parsed.data, suspendedAt: null,
       verifiedAt: { $ne: null }, passwordHash: { $type: 'string' } }, '_id').lean();
     if (user) await queueAccountEmail(user, 'recovery', config);
     res.page('message', { title: 'Check your email', message: 'If the address is eligible, a reset link will arrive shortly.' });
   });
-  router.post('/resend', limit(), async (req, res) => {
+  router.post('/resend', ...mailLimits, async (req, res) => {
     const parsed = emailField.safeParse(req.body?.email);
     if (!parsed.success) return show(res, 'resend', { error: 'Enter a valid email address.' }, 422);
     const user = await User.findOne({ email: parsed.data }, '_id').lean();
@@ -100,7 +111,7 @@ export function authRouter(config) {
     show(res, 'verifyCode', { values: { email: parsed.data },
       intro: 'If this address still needs verification and the resend limit allows it, a new code will arrive shortly.' });
   });
-  router.post('/verify-code', throttle(25), async (req, res) => {
+  router.post('/verify-code', guard('OTP_IP'), async (req, res) => {
     const parsed = z.object({ email: emailField, code: z.string().trim().regex(/^\d{6}$/), password: passwordField }).safeParse(req.body);
     if (!parsed.success || !await verifyEmailCode(parsed.data, config)) {
       return show(res, 'verifyCode', { values: { email: parsed.success ? parsed.data.email : req.body?.email },
@@ -145,7 +156,7 @@ export function authRouter(config) {
     next();
   }
   router.get('/staff-auth', staffChallenge, (_req, res) => show(res, 'mfa', { setup: res.locals.challenge.setup ? res.locals.challenge.secret : '' }));
-  router.post('/staff-auth', limit(), staffChallenge, async (req, res) => {
+  router.post('/staff-auth', guard('STAFF_MFA'), staffChallenge, async (req, res) => {
     const { user, secret, setup } = res.locals.challenge;
     const authenticator = new TOTP({ secret: Secret.fromBase32(secret), period: 30, digits: 6 });
     const timestamp = Date.now();

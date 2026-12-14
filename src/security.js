@@ -1,6 +1,5 @@
 import { argon2, createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
-import { rateLimit } from 'express-rate-limit';
 import { User } from './db.js';
 
 const permissions = {
@@ -18,10 +17,6 @@ const staffProfiles = {
 export const can = (user, permission) => Boolean(permissions[user?.role]?.includes(permission));
 export const isStaff = (user) => can(user, 'staff');
 export const staffProfile = (user) => isStaff(user) ? staffProfiles[user.role] : undefined;
-export const throttle = (limit, windowMs = 15 * 60 * 1000) => rateLimit({
-  limit, windowMs, standardHeaders: 'draft-8', legacyHeaders: false,
-  handler: (_req, res) => res.status(429).page('message', { title: 'Please try again later', message: 'Too many requests in a short time.' }),
-});
 
 export const token = () => randomBytes(32).toString('base64url');
 export const digest = (value) => createHash('sha256').update(value).digest('hex');

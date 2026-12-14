@@ -42,6 +42,7 @@
     "test": "node --test tests/unit.test.js tests/integration.test.js",
     "test:browser": "node --test tests/browser.test.js",
     "db:indexes": "node --env-file-if-exists=.env scripts/setup-indexes.js",
+    "db:demo:serve": "node scripts/demo-replica.js",
     "db:seed": "node --env-file-if-exists=.env scripts/seed-demo.js",
     "staff:bootstrap": "node --env-file-if-exists=.env scripts/bootstrap-admin.js"
   }

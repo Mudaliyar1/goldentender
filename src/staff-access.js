@@ -3,7 +3,8 @@ import mongoose from 'mongoose';
 import { z } from 'zod';
 import { emailField, nameField, passwordField } from './auth.js';
 import { AccessLock, Audit, User } from './db.js';
-import { digest, hashPassword, objectId, permit, staffRoles, throttle, token } from './security.js';
+import { digest, hashPassword, objectId, permit, staffRoles, token } from './security.js';
+import { guard } from './traffic.js';
 import { accountControls, byName, byTime, listPage, workspaceFilter } from './workspace-filters.js';
 
 const employees = ['support', 'operator'];
@@ -57,7 +58,7 @@ function showInvite(res, config, value, account) {
 export function staffAccessRouter(config) {
   const router = Router();
   const access = permit('accounts');
-  const write = throttle(35);
+  const write = guard('STAFF_WRITE');
   function validId(req, res, next) {
     if (!objectId(req.params.id)) return issue(res, 404, 'This account could not be found.');
     next();
@@ -140,7 +141,7 @@ export function staffAccessRouter(config) {
 export function staffInviteRouter() {
   const router = Router();
   const path = invitePath + '/:token';
-  const limit = throttle(15);
+  const limit = guard('STAFF_INVITE');
   const filter = (value) => ({ 'staffInvite.hash': digest(value), 'staffInvite.expiresAt': { $gt: new Date() },
     role: { $in: staffRoles }, suspendedAt: null, verifiedAt: null });
   const unavailable = (res) => issue(res, 400, 'This invitation is unavailable. Ask a manager to issue a new one.');

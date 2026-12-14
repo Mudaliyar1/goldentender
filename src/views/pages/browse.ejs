@@ -1,7 +1,9 @@
 <div class="shell page-space">
+  <%- include('../partials/breadcrumbs') %>
   <header class="page-heading">
     <h1><%= title %></h1>
-    <p>Explore published notices by location, category or issuing authority.</p>
+    <p><%= description %></p>
   </header>
-  <%- include('../partials/browse-groups') %>
+  <%- include('../partials/browse-groups', { groupHeadingLevel: 2 }) %>
+  <% if (!groups.some((group) => group.values.length)) { %><p class="save-search"><a href="/tenders">Browse all published tenders</a></p><% } %>
 </div>

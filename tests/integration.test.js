@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { createHmac } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import request from 'supertest';
@@ -7,7 +9,7 @@ import { MemoryStore } from 'express-session';
 import { Secret, TOTP } from 'otpauth';
 import { createApp } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
-import { Attachment, Audit, Directory, Enquiry, ImportRun, Job, SavedTender, SiteSettings, Tender, User } from '../src/db.js';
+import { Attachment, Audit, Directory, Enquiry, ImportRun, Job, SavedTender, SiteSettings, Tender, TrafficCounter, User } from '../src/db.js';
 import { findAlertMatches, processMail } from '../src/mail.js';
 import { csrfToken, password, testDatabase, testUser } from './harness.js';
 
@@ -38,7 +40,9 @@ test('staff can preview, publish and correct an import while private records sta
   const support = request.agent(runtime.app);
   await login(support, 'support@example.org').then((response) => assert.equal(response.status, 303));
   await support.get('/admin/enquiries').expect(200);
-  await support.get('/admin/tenders').expect(403);
+  await support.get('/admin/tenders').expect(403).expect(/HTTP 403/).expect(/Back to dashboard/);
+  await request(runtime.app).get('/missing-page').expect(404).expect(/HTTP 404/).expect(/Page not found/)
+    .expect('X-Robots-Tag', 'noindex, nofollow');
   await request(runtime.app).get('/admin/tenders').expect(302);
 
   const staff = request.agent(runtime.app);
@@ -74,14 +78,20 @@ test('staff can preview, publish and correct an import while private records sta
   assert.equal(await ImportRun.countDocuments({ status: 'complete' }), 2);
   assert.equal(await Audit.countDocuments({ actor: adminUser._id, action: 'import.complete' }), 2);
 
-  const searchApp = createApp({ ...runtime.config, searchMode: 'text', indexing: true }, { store: new MemoryStore() });
+  const searchApp = createApp({ ...runtime.config, searchMode: 'text', indexing: true, sitemapCacheMs: 0 }, { store: new MemoryStore() });
   await request(searchApp).get('/tenders?q=gtimport001&sort=closing-soon').expect(200).expect(/revised date/);
   await request(searchApp).get('/sitemaps/1.xml').expect(200).expect(new RegExp(draft.slug));
+  const textSitemap = await request(searchApp).get('/sitemap.txt').expect(200).expect('Content-Type', /text\/plain/);
+  assert.ok(textSitemap.text.split('\n').includes(runtime.config.origin + noticePath));
+  await request(runtime.app).get('/sitemap.txt').expect(200, '');
   await Tender.updateOne({ _id: draft._id }, { $set: { visibility: 'restricted' } });
   await request(searchApp).get(noticePath).expect(404);
   await request(searchApp).get('/tenders?q=gtimport001').expect(200).expect(/No tenders found/);
   const sitemap = await request(searchApp).get('/sitemaps/1.xml').expect(200);
   assert.doesNotMatch(sitemap.text, new RegExp(draft.slug));
+  await request(searchApp).get('/sitemap.txt').expect(200).expect((response) => {
+    assert.ok(!response.text.split('\n').includes(runtime.config.origin + noticePath));
+  });
   await Tender.updateOne({ _id: draft._id }, { $set: { visibility: 'public' } });
 
   const staffPage = await staff.get(staffPath).expect(200);
@@ -105,6 +115,225 @@ test('staff can preview, publish and correct an import while private records sta
   await Tender.updateOne({ _id: draft._id }, { visibility: 'restricted' });
   await request(runtime.app).get(publicDocument).expect(404);
   await Tender.updateOne({ _id: draft._id }, { visibility: 'public' });
+});
+
+test('public filter options follow published tenders and respect visibility and browse scope', async (t) => {
+  const [first, second, draft, restricted, demo] = await Tender.create([
+    { slug: 'facet-first', state: 'Facet State', city: 'Facet City', category: 'Facet Category', publication: 'published' },
+    { slug: 'facet-second', state: 'Facet State', city: 'Second City', category: 'Second Category', publication: 'published' },
+    { slug: 'facet-draft', state: 'New State', city: 'New City', category: 'New Category' },
+    { slug: 'facet-restricted', state: 'Restricted State', publication: 'published', visibility: 'restricted' },
+    { slug: 'facet-demo', state: 'Demo State', publication: 'published', demo: true },
+  ].map((record) => ({ title: record.slug, status: 'open', ...record })));
+  const directory = await Directory.create({ kind: 'state', name: 'Facet State', slug: 'facet-state' });
+  t.after(async () => {
+    await Tender.deleteMany({ _id: { $in: [first._id, second._id, draft._id, restricted._id, demo._id] } });
+    await Directory.deleteOne({ _id: directory._id });
+  });
+
+  const publicSite = request(runtime.app);
+  const initial = await publicSite.get('/tenders').expect(200);
+  assert.match(initial.text, /<option value="Facet State"/);
+  assert.match(initial.text, /<option value="Facet City"/);
+  assert.match(initial.text, /<option value="Facet Category"/);
+  assert.match(initial.text, /<option value="Demo State"/);
+  assert.doesNotMatch(initial.text, /<option value="(?:New State|Restricted State)"/);
+
+  const production = request(createApp({ ...runtime.config, production: true }, { store: new MemoryStore() }));
+  await production.get('/tenders').expect(200).expect((response) => {
+    assert.match(response.text, /<option value="Facet State"/);
+    assert.doesNotMatch(response.text, /<option value="Demo State"/);
+  });
+  await publicSite.get('/browse/state/facet-state').expect(200).expect((response) => {
+    assert.match(response.text, /<option value="Facet City"/);
+    assert.doesNotMatch(response.text, /<select name="state"|<option value="Demo State"/);
+  });
+
+  await Tender.updateOne({ _id: draft._id }, { publication: 'published' });
+  await publicSite.get('/tenders').expect(200).expect(/<option value="New State"/).expect(/<option value="New City"/)
+    .expect(/<option value="New Category"/);
+  await Tender.updateOne({ _id: first._id }, { publication: 'archived' });
+  await publicSite.get('/tenders').expect(200).expect((response) => {
+    assert.match(response.text, /<option value="Facet State"/);
+    assert.doesNotMatch(response.text, /<option value="(?:Facet City|Facet Category)"/);
+  });
+  await Tender.updateOne({ _id: second._id }, { deletedAt: new Date() });
+  await publicSite.get('/tenders?state=Facet+State').expect(200).expect(/No tenders found/).expect((response) => {
+    assert.doesNotMatch(response.text, /<option value="(?:Facet State|Second City|Second Category)"/);
+  });
+});
+
+test('published discovery pages and sitemap use the same canonical and indexing rules', async (t) => {
+  const state = 'Coverage State';
+  const city = 'Coverage City';
+  const category = 'Coverage Category';
+  const authority = 'Coverage Authority';
+  const directory = await Directory.create([
+    { kind: 'state', name: state, slug: 'coverage-state' },
+    { kind: 'city', name: city, slug: 'coverage-city', parent: state },
+    { kind: 'category', name: category, slug: 'coverage-category' },
+    { kind: 'subcategory', name: 'Coverage subcategory', slug: 'coverage-subcategory', parent: category },
+    { kind: 'authority', name: authority, slug: 'coverage-authority', url: 'https://example.org/authority' },
+    { kind: 'state', name: 'Empty coverage', slug: 'empty-coverage' },
+  ]);
+  const rows = await Tender.create([
+    { slug: 'coverage-open', status: 'open' }, { slug: 'coverage-closed', status: 'closed' },
+    { slug: 'coverage-third', status: 'open' }, { slug: 'coverage-private', visibility: 'restricted' },
+    { slug: 'coverage-draft', publication: 'draft' }, { slug: 'coverage-demo', demo: true },
+  ].map((entry) => ({ title: 'Notice ' + entry.slug, publication: 'published', state, city, category, authority,
+    subcategory: 'Coverage subcategory', summary: 'A public tender summary.', closingDate: '2099-02-01', publishedAt: new Date('2025-01-01'), ...entry })));
+  t.after(async () => {
+    await Tender.deleteMany({ _id: { $in: rows.map((row) => row._id) } });
+    await Directory.deleteMany({ _id: { $in: directory.map((row) => row._id) } });
+  });
+  const origin = 'https://tenders.example.org';
+  const config = { ...runtime.config, origin, production: true, indexing: true, sitemapCacheMs: 500 };
+  const site = request(createApp(config, { store: new MemoryStore() }));
+  const expected = ['/browse/state', '/browse/city', '/browse/category', '/browse/authority', '/browse/state/coverage-state',
+    '/browse/city/coverage-city', '/browse/category/coverage-category', '/browse/authority/coverage-authority', '/help'];
+  await site.get('/robots.txt').set('Host', 'wrong.example.org').expect(200).expect('Content-Type', /text\/plain/)
+    .expect(/Disallow: \/tenders\?\*/)
+    .expect(/User-agent: OAI-SearchBot/)
+    .expect(/Sitemap: https:\/\/tenders\.example\.org\/sitemap\.xml/)
+    .expect(/Sitemap: https:\/\/tenders\.example\.org\/sitemap\.txt/);
+  await site.get('/llms.txt').expect(200).expect('Content-Type', /text\/plain/).expect(/# Golden Tender/).expect(/Coverage State/);
+  await site.get('/.well-known/llms.txt').expect(200).expect('Content-Type', /text\/plain/).expect(/# Golden Tender/);
+  await site.get('/llms-full.txt').expect(200).expect('Content-Type', /text\/plain/).expect(/coverage-open/).expect((response) => {
+    assert.doesNotMatch(response.text, /coverage-(private|draft|demo)/);
+  });
+  await site.get('/').expect(200).expect('Link', `<${origin}/>; rel="canonical"`).expect(/hreflang="en-IN"/).expect(/SearchAction/);
+  await site.get('/help').expect(200).expect(/"@type":"FAQPage"/);
+  await site.get('/sitemap.xsl').expect(200).expect('Content-Type', /xslt\+xml/);
+  await site.get('/sitemap.xml').expect(200).expect('Content-Type', /application\/xml/).expect(/sitemap\.xsl/).expect(/sitemapindex/);
+  const pages = await site.get('/sitemaps/pages.xml').expect(200);
+  for (const path of expected) {
+    assert.ok(pages.text.includes(`<loc>${origin}${path}</loc>`), path);
+    await site.get(path).set('Host', 'wrong.example.org').expect(200).expect((response) => {
+      assert.ok(response.text.includes(`rel="canonical" href="${origin}${path}"`), path);
+      assert.match(response.text, /name="robots" content="index,follow"/);
+      assert.match(response.text, /name="description" content="[^"]+"/);
+      assert.match(response.text, /schema\.org\/BreadcrumbList/);
+    });
+  }
+  await site.get('/browse/state/coverage-state').expect(200).expect(/href="\/browse\/city\/coverage-city"/).expect(/Upcoming closing dates/);
+  await site.get('/browse/city/coverage-city').expect(200).expect(/href="\/browse\/state\/coverage-state"/);
+  await site.get('/browse/category/coverage-category').expect(200).expect(/href="\/browse\/subcategory\/coverage-subcategory"/);
+  await site.get('/browse/authority/coverage-authority').expect(200).expect(/https:\/\/example\.org\/authority/);
+  await site.get('/tenders/coverage-closed').expect(200).expect(/href="\/browse\/city\/coverage-city"/).expect(/index,follow/)
+    .expect(/"@type":"GovernmentService"/).expect(/name="geo\.placename" content="Coverage City, Coverage State, India"/);
+  await site.get('/browse/state/empty-coverage').expect(200).expect(/Browse all published tenders/).expect(/noindex,nofollow/);
+  await site.get('/browse/state/unknown-coverage').expect(404).expect(/HTTP 404/);
+  await site.get('/tenders?page=1&state=Coverage+State').expect(200).expect(/noindex,nofollow/);
+  await site.get('/assets/social-preview.png').expect(200).expect('Content-Type', /image\/png/);
+  await site.get('/assets/favicon.svg').expect(200).expect('Content-Type', /image\/svg/);
+  const notices = await site.get('/sitemaps/1.xml').expect(200);
+  assert.match(notices.text, /coverage-open/);
+  assert.doesNotMatch(notices.text, /coverage-(private|draft|demo)/);
+  await Tender.updateOne({ _id: rows[0]._id }, { publication: 'archived' });
+  await site.get('/tenders/coverage-open').expect(404);
+  await delay(510);
+  await site.get('/sitemaps/1.xml').expect(200).expect((response) => assert.doesNotMatch(response.text, /coverage-open/));
+
+  const nonIndexed = request(createApp({ ...config, indexing: false }, { store: new MemoryStore() }));
+  await nonIndexed.get('/robots.txt').expect(200).expect('X-Robots-Tag', 'noindex, nofollow').expect(/^User-agent: \*\nDisallow: \/\n$/);
+  const privateSite = request(createApp({ ...config, indexing: false, stagingPassword: 'staging-test-long-password' }, { store: new MemoryStore() }));
+  await privateSite.get('/').expect(401).expect('X-Robots-Tag', 'noindex, nofollow');
+  await privateSite.get('/').auth('staging', 'staging-test-long-password').expect(200).expect(/noindex,nofollow/);
+  await privateSite.get('/healthz').expect(200);
+});
+
+test('shared production traffic limits preserve normal browsing, isolate search and ignore forged forwarding', async () => {
+  const config = { ...runtime.config, production: true, trustProxy: ['127.0.0.1', '::1'], traffic: {
+    ...runtime.config.traffic, PAGE: { limit: 5, windowMs: 3000 }, SEARCH: { limit: 2, windowMs: 3000 },
+  } };
+  const instance = () => request(createApp(config, { store: new MemoryStore() }));
+  const one = instance();
+  const two = instance();
+  const visit = (app, path, ip, forged = '203.0.113.72') => app.get(path).set('X-Forwarded-For', `${forged}, ${ip}`);
+  const repeat = '198.51.100.32';
+  for (let index = 0; index < 3; index++) await visit(one, '/', repeat).expect(200);
+  await visit(one, '/assets/app.js?v=1', repeat).expect(200);
+  await visit(two, '/healthz', repeat).expect(200);
+  await visit(two, '/tenders', repeat).expect(200);
+  await visit(one, '/browse', repeat).expect(200);
+  const blocked = await visit(two, '/', repeat, '203.0.113.99').expect(429).expect(/HTTP 429/).expect(/Too many requests/);
+  assert.ok(Number(blocked.headers['retry-after']) >= 1 && Number(blocked.headers['retry-after']) <= 3);
+  const search = '198.51.100.33';
+  await visit(one, '/tenders?q=one', search).expect(200);
+  await visit(two, '/tenders?q=two', search).expect(200);
+  await visit(two, '/tenders?q=three', search).expect(429);
+  await visit(one, '/', search).expect(200);
+  await delay(3050);
+  await visit(two, '/', repeat).expect(200);
+});
+
+test('server errors use a request reference and traffic-store failures honour each policy', async () => {
+  const store = new MemoryStore();
+  store.get = (_id, callback) => callback(new Error('Sensitive diagnostic details'));
+  const secret = runtime.config.sessionSecret;
+  const sid = 'controlled-server-error';
+  const signature = createHmac('sha256', secret).update(sid).digest('base64').replace(/=+$/, '');
+  const site = request(createApp(runtime.config, { store }));
+  const failed = await site.get('/').set('Cookie', `gt.sid=${encodeURIComponent(`s:${sid}.${signature}`)}`).expect(500);
+  assert.match(failed.text, /HTTP 500/);
+  assert.ok(failed.text.includes(failed.headers['x-request-id']));
+  assert.doesNotMatch(failed.text, /Sensitive diagnostic details/);
+
+  const increment = TrafficCounter.collection.findOneAndUpdate;
+  TrafficCounter.collection.findOneAndUpdate = async () => { throw new Error('Controlled counter outage'); };
+  try {
+    const app = createApp({ ...runtime.config, production: true, trustProxy: 1 }, { store: new MemoryStore() });
+    const agent = request.agent(app);
+    await agent.get('/tenders').expect(200);
+    const contact = await agent.get('/contact').set('X-Forwarded-Proto', 'http').expect(200);
+    const cookies = contact.headers['set-cookie'] || [];
+    assert.equal(cookies.length, 0, 'HTTP must not issue a production session cookie');
+    const form = await agent.get('/contact').set('X-Forwarded-Proto', 'https').expect(200);
+    const cookie = form.headers['set-cookie'][0].split(';')[0];
+    await agent.post('/contact').set('X-Forwarded-Proto', 'https').set('Cookie', cookie).type('form')
+      .send({ _csrf: csrfToken(form.text) }).expect(503).expect('Retry-After', '30');
+  } finally {
+    TrafficCounter.collection.findOneAndUpdate = increment;
+  }
+});
+
+test('credential failures, destination email limits and concurrent imports use independent guards', async (t) => {
+  const user = await testUser('traffic-operator@example.org', 'operator');
+  t.after(async () => User.deleteOne({ _id: user._id }));
+  const config = { ...runtime.config, traffic: {
+    ...runtime.config.traffic, LOGIN_IP: { limit: 2, windowMs: 15_000 },
+    LOGIN_ACCOUNT: { limit: 1, windowMs: 15_000 }, MAIL_DESTINATION: { limit: 2, windowMs: 15_000 },
+  }, importConcurrency: 1 };
+  const app = createApp(config, { store: new MemoryStore() });
+  const staff = request.agent(app);
+  const wrong = await login(staff, user.email, 'wrong password');
+  assert.equal(wrong.status, 401);
+  assert.equal(wrong.headers.ratelimit, undefined);
+  const started = Date.now();
+  assert.equal((await login(staff, user.email)).status, 303);
+  assert.ok(Date.now() - started >= 750, 'The account delay must still permit a valid password');
+
+  for (const address of ['no-traffic-1@example.org', 'no-traffic-2@example.org']) {
+    await post(staff, '/recover', '/recover', { email: address }, 200);
+  }
+  await post(staff, '/recover', '/recover', { email: 'no-traffic-1@example.org' }, 200);
+  const blockedMail = await post(staff, '/recover', '/recover', { email: 'NO-TRAFFIC-1@EXAMPLE.ORG' }, 429);
+  assert.ok(Number(blockedMail.headers['retry-after']) > 0);
+  assert.equal(blockedMail.headers.ratelimit, undefined);
+  await post(staff, '/recover', '/recover', { email: 'no-traffic-2@example.org' }, 200);
+
+  const lock = await TrafficCounter.create({ _id: 'import-slot:0', owner: 'integration-test', expiresAt: new Date(Date.now() + 60_000) });
+  t.after(async () => TrafficCounter.deleteOne({ _id: lock._id, owner: lock.owner }));
+  const imports = await staff.get('/admin/imports').expect(200);
+  await staff.post('/admin/imports').field('_csrf', csrfToken(imports.text)).attach('file', fixture('new-tender.csv'))
+    .expect(429).expect(/Imports are busy/);
+  assert.equal(await ImportRun.countDocuments({ actor: user._id }), 0);
+
+  const attempt = request.agent(app);
+  assert.equal((await login(attempt, 'unknown-account@example.org', 'wrong password')).status, 401);
+  const refused = await login(attempt, 'different-account@example.org', 'wrong password');
+  assert.equal(refused.status, 429);
+  assert.ok(Number(refused.headers['retry-after']) > 0);
 });
 
 test('account tokens expire and are single-use, saves are owned, and alert retries deduplicate', async () => {

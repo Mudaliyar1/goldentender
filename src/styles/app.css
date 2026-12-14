@@ -369,9 +369,9 @@
   .browse-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2rem; }
   .browse-grid:has(> :only-child) { grid-template-columns: minmax(0, 38rem); }
   .browse-group { border-top: 2px solid #c29b4d; padding-top: 0.25rem; }
-  .browse-group h3 { padding: 0.65rem 0; border-bottom: 1px solid var(--color-rule); }
-  .browse-group h3 a { text-decoration: none; color: var(--color-navy); }
-  .browse-group h3 a:hover { color: var(--color-gold); text-decoration: underline; }
+  .browse-group :is(h2, h3) { padding: 0.65rem 0; border-bottom: 1px solid var(--color-rule); }
+  .browse-group :is(h2, h3) a { text-decoration: none; color: var(--color-navy); }
+  .browse-group :is(h2, h3) a:hover { color: var(--color-gold); text-decoration: underline; }
   .browse-group li a {
     display: flex;
     justify-content: space-between;
@@ -453,6 +453,12 @@
   /* Detail Document Sheet */
   .crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; font-size: 0.88rem; }
   .crumbs li + li::before { content: "/"; color: var(--color-muted); margin-right: 0.5rem; }
+  .page-breadcrumbs { margin-bottom: 0.8rem; }
+  .detail-top .page-breadcrumbs { margin-bottom: 0; }
+  .discovery-links { display: flex; flex-wrap: wrap; gap: 0.35rem 1rem; margin-block: 0.65rem 1rem; font-size: 0.87rem; }
+  .notice-header .discovery-links { margin-bottom: 0; }
+  .guide-section { padding-block: 0.85rem; border-top: 1px solid var(--color-rule); }
+  .guide-section p + p { margin-top: 0.35rem; }
   .detail-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(15.5rem, 19.5rem); gap: 1.75rem; align-items: start; }
   .detail-sheet {
     background: #fff;
@@ -548,6 +554,10 @@
   }
   .content-help-box { display: flex; flex-wrap: wrap; gap: 0.65rem; margin-top: 1.5rem; padding-top: 1.25rem; border-top: 1px solid var(--color-rule); }
   .message-ref { margin-bottom: 1rem; }
+  .error-page { padding: clamp(1.2rem, 4vw, 2.35rem); border: 1px solid var(--color-rule); border-radius: 0.55rem; background: #fff; }
+  .error-status { margin-bottom: 0.5rem; color: var(--color-muted); font-family: var(--font-mono); font-size: 0.84rem; font-weight: 650; }
+  .error-actions { display: flex; flex-wrap: wrap; gap: 0.55rem; }
+  .error-page .message-ref { overflow-wrap: anywhere; }
 
   /* Account Page */
   .account-grid { display: grid; grid-template-columns: 12.5rem minmax(0, 1fr); gap: 1.5rem; align-items: start; }

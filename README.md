@@ -20,6 +20,9 @@ Golden Tender is an English-language tender research application for India. Visi
 | 13 Dec 2026 | Moved Find Tenders filters into a left sidebar that opens on desktop and collapses above the results on smaller screens. Added a View details link to each public tender row and verified the layout and navigation down to 320 px. |
 | 13 Dec 2026 | Redesigned public tender cards to group the notice and issuing authority with the location and category. Grouped the closing date, status and details link in a separate section that stacks on phones. |
 | 13 Dec 2026 | Aligned tender facts and the View details button on a shared grid with four columns on wide cards and two on narrow cards. Moved status beside the reference so it shares the header row. |
+| 13 Dec 2026 | Populated public search dropdowns from distinct values on visible published tenders. Options update after publication, archiving or deletion, and browse pages use their own scope. |
+| 13 Dec 2026 | Moved the localhost demo database to a persistent replica set for category and audit transactions. Added a shared layout for 404, access-denied and server errors, and added a plain-text sitemap. |
+| 13 Dec 2026 | Connected public state, city, category and authority pages to related notices and added a help hub. Added cached sitemaps, page metadata, dedicated error templates and configurable traffic limits backed by shared MongoDB in production. |
 
 This file is the project guide and change log. Keep the table current when you change application behavior, infrastructure, or verification status.
 
@@ -54,6 +57,8 @@ Put the generated value in `SESSION_SECRET` and configure the database before ru
 ### Fictional development data
 
 Point `MONGODB_URI` to a development instance and set `MONGODB_DB_NAME` to a name ending in `_demo`, such as `golden_tender_demo`. Then run `npm run db:seed`. Demo notices are visibly labelled. They use variable dates relative to the seed run and exclude clickable fictional official links. Production public queries, sitemaps, and alert jobs exclude them.
+
+For the persistent localhost demo, run `npm run db:demo:serve` in one terminal. It starts a loopback-only replica set on port `27019` and keeps its data under `var/mongo-demo-replica`. In the terminal that runs `npm run dev`, set `MONGODB_URI=mongodb://127.0.0.1:27019/?replicaSet=goldenTenderDemo`, `MONGODB_DB_NAME=golden_tender_demo`, and `APP_ORIGIN=http://localhost:3000`. Use local mail configuration for this demo.
 
 ### First administrator
 
@@ -115,11 +120,15 @@ Passwords use Argon2id with 64 MiB, three passes and one lane. Account links use
 
 Build with Node.js 24 using `npm ci --include=dev && npm run build` and start with `npm start`. Set `NODE_ENV=production` and `APP_ORIGIN` to the public HTTPS origin, such as `https://tenders.example.org`. The process listens on `PORT` when the host supplies it, or `3000` by default.
 
-Set `TRUST_PROXY_HOPS` to the actual number of trusted reverse proxies between clients and the app. Use `1` for a single trusted ingress and leave it at `0` when there is no trusted proxy. With proxy trust enabled, restrict direct access to the app and have the ingress sanitize forwarded headers so HTTPS detection and secure session cookies work correctly.
+Prefer `TRUST_PROXY_CIDRS` with comma-separated addresses or subnets for trusted ingress proxies. Leave proxy trust at `0` for a directly exposed server. Use `TRUST_PROXY_HOPS` only when every path to the app has a known hop count. Restrict direct ingress access and have the last trusted proxy remove or overwrite `X-Forwarded-For`, `X-Forwarded-Host`, and `X-Forwarded-Proto`. Verify that distinct clients have distinct `req.ip` values and that a forged header does not change the identity. [Express proxy documentation](https://expressjs.com/en/guide/behind-proxies/)
 
 Supply `MONGODB_URI`, `MONGODB_DB_NAME`, `SESSION_SECRET`, `BREVO_API_KEY` and `BREVO_SENDER_EMAIL` in the runtime environment. Set both Google OAuth credentials if Google sign-in is enabled and register the deployed HTTPS callback as described above. The `.env` file is optional when the runtime injects these variables.
 
 Use `GET /healthz` as the HTTP readiness check. It returns `200` when MongoDB responds and `503` when the database is unavailable. Readiness remains available during website maintenance mode.
+
+When indexing is enabled, `/robots.txt` points crawlers to the `/sitemap.xml` index. `/sitemap.txt` lists up to 50,000 public URLs as plain text. The XML index covers the full catalog across its sitemap parts.
+
+The crawler route and sitemap query code is in `src/seo.js`. The public responses are rendered from `src/views/seo/robots.txt.ejs`, `src/views/seo/sitemap.xml.ejs`, and `src/views/seo/sitemap.txt.ejs`. Page titles, canonicals, indexing directives, and social previews use `src/views/partials/head.ejs`.
 
 - Build CSS in CI or before starting the production process. Deploy the web process and worker with the same origin, environment secrets and database. Run `npm run db:indexes` with the migration principal before accepting traffic. Test new indexes on a restored copy first when changing an index definition. Keep the runtime account restricted and audit access limited.
 - Terminate TLS at the hosting ingress or your own reverse proxy and configure HTTP-to-HTTPS redirection there. Use request IDs to match generic error screens with server events. Keep HTTP access logs free of staff activation, verification, reset and unsubscribe path tokens. Track worker failures and queue age. Confirm restart and cancellation behavior before deployment.
@@ -128,7 +137,30 @@ Use `GET /healthz` as the HTTP readiness check. It returns `200` when MongoDB re
 
 ## Indexing and launch decisions
 
-Public notices use stable URLs through edits and source corrections. Sitemap entries contain public, published, genuine notices and approved indexable pages. Faceted search, sorting, pagination, account and staff pages use `noindex`. Facets and pagination canonicalize to their search or browse landing page. Registered directory pages require at least three genuine published matches before indexing. Closed or expired published notices can remain discoverable for research with their recorded status. Unpublished, archived, deleted or restricted URLs return 404. Configure a permanent redirect at the proxy for an intentionally replaced public URL.
+`APP_ORIGIN` is the canonical host. The production site uses `/sitemap.xml` at that origin. The unfiltered `/tenders` directory and eligible `/browse` pages can be indexed. Search queries, filters, sorting, pagination, account pages and staff pages carry `noindex`. Query and pagination variants carry the canonical directory or landing URL. Browse category indexes need at least one approved directory entry with a genuine published notice. Individual browse landings need at least three genuine published notices in scope. Closed and expired published notices remain available for research. Drafts, archived, deleted and restricted notices return 404. Use a permanent redirect only when an old URL has an equivalent replacement.
+
+Sitemaps use published public data and cache each result in the web instance for `SITEMAP_CACHE_MS`, 60 seconds by default. An unpublished URL leaves every cached sitemap within one cache interval and its detail page returns 404 immediately. XML files contain up to 5,000 URLs per part. Tender `lastmod` uses the public publication timestamp when recorded. Query URLs remain crawlable so crawlers can read `noindex`. [Google indexing directives](https://developers.google.com/search/docs/crawling-indexing/block-indexing)
+
+For private staging, leave `ALLOW_INDEXING=false` and set `STAGING_PASSWORD` to a separate secret over HTTPS. The Basic authentication username is `staging`. `/healthz` remains available for the host. After deploying production, verify the canonical HTTPS property in Search Console, open **Sitemaps**, and submit `/sitemap.xml`. Submission is pending. [Search Console sitemap submission](https://developers.google.com/search/docs/crawling-indexing/sitemaps/build-sitemap#submit)
+
+### Traffic policies
+
+Configure limits with `RATE_<POLICY>_LIMIT` and `RATE_<POLICY>_WINDOW_MS`. All production web instances use the same MongoDB `trafficcounters` collection. Run `npm run db:indexes` to install its expiration index. Development uses in-process counters. Each counter has a fixed window starting with the first request after expiry, so allowance can be spent on both sides of a reset. Anonymous traffic uses the client IP and IPv6 `/56` grouping. Search also counts toward `PAGE`. Static assets, including versioned assets, crawler files and internal health checks bypass the page counter.
+
+| Policy | Default | Key and behavior |
+| --- | --- | --- |
+| `PAGE` | 180 per minute | IP, dynamic public pages |
+| `SEARCH` | 60 per minute | Signed-in account or IP, search and scoped listing filters |
+| `LOGIN_IP` | 10 failures per minute | IP, successful responses are removed from the counter |
+| `LOGIN_ACCOUNT` | 5 failures per 15 minutes | HMAC of the normalized address, adds a 750 ms delay to subsequent attempts and permits a valid sign-in |
+| `MAIL_IP` / `MAIL_DESTINATION` | 15 / 3 per 15 minutes | IP and HMAC of the normalized destination, shared by registration, resend and recovery, including unknown addresses |
+| `OTP_IP` | 25 per 15 minutes | IP, with five incorrect attempts per active email code, 15-minute challenge expiry and single-use consumption |
+| `CONTACT` | 5 per 10 minutes | IP across contact and callback forms |
+| `IMPORT` | 12 per 15 minutes | Staff account across preview and commit. `IMPORT_CONCURRENCY` separately caps active jobs across instances at two by default |
+
+Supporting policies run in 15-minute windows by default. `AUTH_LINK` allows 20, `STAFF_MFA` 12, `GOOGLE` 20, `GOOGLE_CALLBACK` 30, `STAFF_INVITE` 15, `STAFF_WRITE` 35, `UPLOAD` 15, `ACCOUNT_WRITE` 40 and `UNSUBSCRIBE` 20. OAuth callbacks have their own bucket. Import slots are released on completion and renew during work. A slot from a crashed use expires after 15 minutes.
+
+On a counter-store error, page and search limits allow traffic through while sensitive and write policies stop the action. Monitor the structured `Traffic limit reached` and `Traffic policy unavailable` events by policy and request ID. Sign-in and mail responses omit quota headers. Before enabling production traffic, test multiple application instances through the actual ingress and review 429 rates for office networks. [Express Rate Limit stores](https://express-rate-limit.mintlify.app/reference/stores)
 
 Before launch, confirm approved tender sources, collection permissions, expected record and email volume, fields for public and premium use, retention and support procedures, and final legal wording. Confirm commercial terms separately, including prices, gateway, recurring billing, GST invoices and refunds. This build starts with staff entry and import. Checkout and automated source ingestion require those approvals and specifications.
 

@@ -1,0 +1,17 @@
+<% if (breadcrumbs.length > 1) { %>
+  <nav class="page-breadcrumbs" aria-label="Breadcrumb">
+    <ol class="crumbs" itemscope itemtype="https://schema.org/BreadcrumbList">
+      <% for (const [i, item] of breadcrumbs.entries()) { %>
+        <li itemprop="itemListElement" itemscope itemtype="https://schema.org/ListItem">
+          <% if (i === breadcrumbs.length - 1) { %>
+            <span itemprop="name" aria-current="page"><%= item.name %></span>
+          <% } else { %>
+            <link itemprop="item" href="<%= config.origin + item.href %>">
+            <a href="<%= item.href %>" itemprop="name"><%= item.name %></a>
+          <% } %>
+          <meta itemprop="position" content="<%= i + 1 %>">
+        </li>
+      <% } %>
+    </ol>
+  </nav>
+<% } %>

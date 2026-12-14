@@ -56,6 +56,7 @@ Tender.schema.index({ title: 'text', reference: 'text', referenceKey: 'text', au
 Tender.schema.index({ reference: 1 });
 Tender.schema.index({ referenceKey: 1 });
 Tender.schema.index({ deletedAt: 1, updatedAt: -1, _id: -1 });
+Tender.schema.index({ publication: 1, visibility: 1, deletedAt: 1, demo: 1, _id: 1 });
 for (const field of ['publishedAt', 'state', 'city', 'category', 'subcategory', 'authority', 'source', 'type', 'status',
   'noticeDay', 'closingDay', 'value.minor', 'emd.minor']) {
   Tender.schema.index({ publication: 1, visibility: 1, [field]: 1, _id: 1 });
@@ -95,6 +96,8 @@ export const SiteSettings = model('SiteSettings', {
 export const Audit = model('Audit', { actor: ref('User'), action: String, target: String, detail: String });
 Audit.schema.index({ createdAt: -1 });
 export const AccessLock = model('AccessLock', { _id: String, revision: Number });
+export const TrafficCounter = model('TrafficCounter', { _id: String, hits: Number, expiresAt: Date, owner: String });
+TrafficCounter.schema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 export const ImportRun = model('ImportRun', {
   actor: ref('User'), checksum: String, name: String, rows: [Schema.Types.Mixed],
   status: { type: String, enum: ['preview', 'complete'], default: 'preview' },
@@ -120,6 +123,11 @@ export async function connectDatabase(config) {
   await mongoose.connect(config.mongoUri, {
     dbName: config.database, autoIndex: !config.production, serverSelectionTimeoutMS: 8000,
   });
+  const topology = await mongoose.connection.db.admin().command({ hello: 1 }, { timeoutMS: 5000 });
+  if (!topology.setName && topology.msg !== 'isdbgrid') {
+    await mongoose.disconnect();
+    throw new Error('Golden Tender requires a MongoDB replica set or sharded cluster for transactions. Check MONGODB_URI.');
+  }
 }
 
-export const models = [User, Directory, Tender, Attachment, SavedTender, SavedSearch, Enquiry, Content, SiteSettings, Audit, AccessLock, ImportRun, Job];
+export const models = [User, Directory, Tender, Attachment, SavedTender, SavedSearch, Enquiry, Content, SiteSettings, Audit, AccessLock, ImportRun, Job, TrafficCounter];

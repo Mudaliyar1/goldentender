@@ -1,8 +1,16 @@
 <div class="shell page-space search-page">
+  <%- include('../partials/breadcrumbs') %>
   <div class="search-heading">
     <h1><%= heading %></h1>
-    <%- include('../partials/quick-search', { searchId: 'new-search', term: results.filters.q || '', buttonText: 'Search' }) %>
+    <%- include('../partials/quick-search', { searchPath: path, searchId: 'new-search', term: results.filters.q || '', buttonText: 'Search' }) %>
   </div>
+  <% if (browseLinks.length || landing) { %>
+    <nav class="discovery-links" aria-label="Related tender listings">
+      <% for (const entry of browseLinks) { %><a href="<%= entry.href %>"><%= entry.name %></a><% } %>
+      <% if (landing && results.total) { %><a href="<%= landing.upcoming %>">Upcoming closing dates</a><% } %>
+      <% if (landing?.officialUrl) { %><a href="<%= landing.officialUrl %>" rel="external noopener noreferrer">Issuing authority website</a><% } %>
+    </nav>
+  <% } %>
   <div class="search-grid">
     <aside aria-label="Tender filters">
       <details class="filter-panel" data-desktop-open>
@@ -10,14 +18,15 @@
         <form action="<%= path %>" method="get" class="stack-form">
           <% if (results.filters.q) { %><input type="hidden" name="q" value="<%= results.filters.q %>"><% } %>
           <% if (results.sort !== 'latest') { %><input type="hidden" name="sort" value="<%= results.sort %>"><% } %>
-          <% for (const [field, label] of Object.entries(textFilters)) { if (fixed[field]) continue; %>
-            <label><span><%= label %></span><input name="<%= field %>" maxlength="240" value="<%= results.filters[field] || '' %>"></label>
+          <% for (const [field, label] of [...Object.entries(textFilters), ['status', 'Tender status']]) { if (Object.hasOwn(fixed, field)) continue; %>
+            <label><span id="tender-filter-<%= field %>"><%= label %></span>
+              <select name="<%= field %>" aria-labelledby="tender-filter-<%= field %>"><option value="">Any</option>
+                <% for (const value of options[field]) { %>
+                  <option value="<%= value %>" <%= results.filters[field] === value ? 'selected' : '' %>><%= field === 'status' ? value.charAt(0).toUpperCase() + value.slice(1) : value %></option>
+                <% } %>
+              </select>
+            </label>
           <% } %>
-          <label><span>Tender status</span>
-            <select name="status"><option value="">Any status</option>
-              <% for (const status of statuses) { %><option value="<%= status %>" <%= results.filters.status === status ? 'selected' : '' %>><%= status.charAt(0).toUpperCase() + status.slice(1) %></option><% } %>
-            </select>
-          </label>
           <details class="advanced" <%= Object.keys(rangeFilters).some((key) => results.filters[key]) ? 'open' : '' %>>
             <summary>Dates and amounts</summary>
             <% for (const [field, [base, , label]] of Object.entries(rangeFilters)) { %>
@@ -48,6 +57,7 @@
         </ul>
       <% } %>
       <%- include('../partials/tender-list', { items: results.items, emptyText: results.total ? 'No notices on this page. Try an earlier page.' : 'No tenders found. Try a different keyword or remove a filter.' }) %>
+      <% if (landing && !results.total) { %><p class="save-search"><a href="/tenders">Browse all published tenders</a></p><% } %>
       <% if (results.pages > 1 || results.page > 1) { const persisted = Object.fromEntries(applied); const params = { sort: results.sort === 'latest' ? '' : results.sort }; %>
         <nav class="pagination" aria-label="Search pages">
           <% if (results.page > 1) { %><a class="button secondary" href="<%= searchUrl(persisted, { ...params, page: results.page - 1 === 1 ? '' : results.page - 1 }, path) %>">Previous</a><% } %>
@@ -69,4 +79,9 @@
       <% } %>
     </section>
   </div>
+  <% if (landing?.groups.some((group) => group.values.length)) { %>
+    <section class="section-space" aria-labelledby="related-browse"><h2 id="related-browse">Related listings</h2>
+      <%- include('../partials/browse-groups', { groups: landing.groups }) %>
+    </section>
+  <% } %>
 </div>

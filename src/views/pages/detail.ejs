@@ -1,10 +1,6 @@
 <div class="shell page-space">
   <div class="detail-top">
-    <nav aria-label="Breadcrumb"><ol class="crumbs" itemscope itemtype="https://schema.org/BreadcrumbList">
-      <li itemprop="itemListElement" itemscope itemtype="https://schema.org/ListItem"><a href="/" itemprop="item"><span itemprop="name">Home</span></a><meta itemprop="position" content="1"></li>
-      <li itemprop="itemListElement" itemscope itemtype="https://schema.org/ListItem"><a href="/tenders" itemprop="item"><span itemprop="name">Tenders</span></a><meta itemprop="position" content="2"></li>
-      <li itemprop="itemListElement" itemscope itemtype="https://schema.org/ListItem" aria-current="page"><span itemprop="name">Notice</span><meta itemprop="position" content="3"></li>
-    </ol></nav>
+    <%- include('../partials/breadcrumbs') %>
     <%- include('../partials/quick-search', { searchId: 'detail-search', term: '', buttonText: 'Search' }) %>
   </div>
 
@@ -16,8 +12,11 @@
           <% if (tender.demo) { %><span class="demo-label">Fictional demo</span><% } %>
         </div>
         <h1><%= tender.title %></h1>
-        <p class="notice-authority"><%= tender.authority || 'Not provided by source' %></p>
+        <p class="notice-authority"><span class="muted">Issuing authority</span> · <%= tender.authority || 'Not provided by source' %></p>
         <% if (tender.reference) { %><p class="muted mono-inline">Reference <%= tender.reference %></p><% } %>
+        <% if (browseLinks.length) { %><nav class="discovery-links" aria-label="Related tender listings">
+          <% for (const entry of browseLinks) { %><a href="<%= entry.href %>"><%= entry.name %></a><% } %>
+        </nav><% } %>
       </header>
 
       <div class="mobile-facts">

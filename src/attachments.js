@@ -3,7 +3,8 @@ import { Router } from 'express';
 import mongoose from 'mongoose';
 import multer from 'multer';
 import { Attachment, Audit, Tender } from './db.js';
-import { csrf, digest, objectId, permit, throttle } from './security.js';
+import { csrf, digest, objectId, permit } from './security.js';
+import { guard } from './traffic.js';
 import { clean } from './tenders.js';
 
 export const maxPdfSize = 2 * 1024 * 1024;
@@ -57,7 +58,7 @@ export function attachmentRouter(config) {
     if (!await Tender.exists({ _id: req.params.id, deletedAt: null })) return unavailable(res);
     next();
   });
-  router.post(route, access, throttle(12), intake.single('file'), csrf, async (req, res) => {
+  router.post(route, access, guard('UPLOAD'), intake.single('file'), csrf, async (req, res) => {
     const tender = req.params.id;
     const label = clean(req.body.label, 140);
     if (!label || !isPdf(req.file)) return feedback(res, 'Enter a label and upload a PDF of up to 2 MB.');
@@ -80,7 +81,7 @@ export function attachmentRouter(config) {
     const attachment = await Attachment.findOne({ _id: req.params.attachment, tender: req.params.id, scan: 'clean' }).select('+bytes');
     return attachment ? sendPdf(res, attachment) : unavailable(res);
   });
-  router.post(route + '/:attachment', access, throttle(12), async (req, res) => {
+  router.post(route + '/:attachment', access, guard('UPLOAD'), async (req, res) => {
     const { id: tender, attachment } = req.params;
     const action = clean(req.body.action);
     if (!flags.includes(action)) return feedback(res, 'Choose a supported document action.');

@@ -1,3 +1,4 @@
+import { once } from 'node:events';
 import mongoose from 'mongoose';
 import { createApp } from './app.js';
 import { loadConfig } from './config.js';
@@ -9,11 +10,10 @@ try {
   await connectDatabase(config);
   if (!config.production) await Promise.all(models.map((model) => model.init()));
   const controller = new AbortController();
-  let mail;
-  const server = createApp(config).listen(config.port, () => {
-    console.log(`Golden Tender listening on port ${config.port}`);
-    if (config.mailWorker === 'inline') mail = runMailWorker(config, controller.signal);
-  });
+  const server = createApp(config).listen(config.port);
+  await once(server, 'listening');
+  console.log(`Golden Tender listening on port ${config.port}`);
+  const mail = config.mailWorker === 'inline' ? runMailWorker(config, controller.signal) : undefined;
   server.requestTimeout = 25_000;
   server.headersTimeout = 12_000;
   for (const signal of ['SIGINT', 'SIGTERM']) {

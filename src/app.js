@@ -12,11 +12,13 @@ import { adminRouter } from './admin.js';
 import { authRouter } from './auth.js';
 import { googleRouter } from './google-auth.js';
 import { publicRouter } from './public.js';
-import { csrf, loadUser, staffProfile, token } from './security.js';
+import { buildJsonLd, geoMeta } from './seo.js';
+import { csrf, equalText, loadUser, staffProfile, token } from './security.js';
 import { clean, formatDate, formatMoney, rangeFilters, searchUrl, sortOptions, statuses, textFilters } from './tenders.js';
 import { workspaceRouter } from './workspaces.js';
 import { assignableRoles, canManageAccount, staffInviteRouter } from './staff-access.js';
 import { readSite, sendSiteLogo, siteDefaults } from './site-settings.js';
+import { createTraffic, guard } from './traffic.js';
 
 const assetDirectory = new URL('../public/assets/', import.meta.url);
 function assetUrl(filename) {
@@ -35,6 +37,7 @@ export function createApp(config, options = {}) {
   app.locals.staffProfile = staffProfile;
   app.locals.canManageAccount = canManageAccount;
   app.locals.assignableRoles = assignableRoles;
+  app.locals.traffic = createTraffic(config);
   app.use((req, res, next) => {
     res.locals.requestId = randomUUID();
     res.set('X-Request-Id', res.locals.requestId);
@@ -60,6 +63,17 @@ export function createApp(config, options = {}) {
       return res.status(503).json({ status: 'unavailable' });
     }
   });
+  if (config.stagingPassword) {
+    const credential = 'Basic ' + Buffer.from(`staging:${config.stagingPassword}`).toString('base64');
+    app.use((req, res, next) => {
+      res.set('X-Robots-Tag', 'noindex, nofollow');
+      if (!equalText(req.get('Authorization'), credential)) {
+        return res.status(401).set('Cache-Control', 'no-store').set('WWW-Authenticate', 'Basic realm="Golden Tender staging", charset="UTF-8"')
+          .type('text/plain').send('Private staging. Sign in to continue.');
+      }
+      next();
+    });
+  }
   app.use('/assets', express.static(fileURLToPath(assetDirectory), { maxAge: config.production ? '1h' : 0, index: false, redirect: false }));
   app.use((req, res, next) => {
     res.set('Cache-Control', 'private, no-store');
@@ -68,20 +82,42 @@ export function createApp(config, options = {}) {
       const profile = staffProfile(req.user);
       const workspace = profile && /^\/(?:admin|super-admin|staff|account)(?:\/|$)/i.test(path)
         && (!config.production || req.session?.mfa);
+      if (view === 'message' && res.statusCode >= 400) view = { 404: 'not-found', 500: 'server-error' }[res.statusCode] || 'error';
       const index = !workspace && config.indexing && data.index === true;
       if (!index) res.set('X-Robots-Tag', 'noindex, nofollow');
+      else if (data.canonical) res.set('Link', `<${config.origin + data.canonical}>; rel="canonical"`);
+      const site = res.locals.site || { ...siteDefaults, profiles: [], logoUrl: '' };
+      const description = data.description || site.seoDescription || siteDefaults.seoDescription;
+      const structuredData = !workspace && data.canonical
+        ? buildJsonLd({
+          origin: config.origin, canonical: data.canonical, title: data.title,
+          description, site, breadcrumbs: data.breadcrumbs, jsonLd: data.jsonLd,
+        })
+        : '';
       return res.render(workspace ? 'workspace-layout' : 'layout', {
-        user: undefined, can: () => false, section: '', description: res.locals.site?.seoDescription || siteDefaults.seoDescription,
-        site: { ...siteDefaults, profiles: [], logoUrl: '' }, showCompanyContact: false, workspaceFilters: null, pager: null,
-        canonical: undefined, error: undefined, values: {}, formKey: '', setup: '', intro: '', noCsrf: false,
+        user: undefined, can: () => false, section: '', description,
+        site, showCompanyContact: false, workspaceFilters: null, pager: null,
+        canonical: undefined, ogType: 'website', geo: geoMeta(), structuredData,
+        breadcrumbs: [], browseLinks: [], landing: null, error: undefined, values: {}, formKey: '', setup: '', intro: '', noCsrf: false,
         link: undefined, code: undefined, q: '', attachments: [], team: false, trash: false, path, profile, formatDate, formatMoney, searchUrl, textFilters, rangeFilters,
-        sortOptions, statuses, clean, ...res.locals, ...data, index, view,
+        sortOptions, statuses, clean, ...res.locals, ...data, index, view, workspace, statusCode: res.statusCode,
         formToken: () => req.session.csrf ||= token(),
-      });
+      }, res.statusCode >= 400 ? (error, html) => {
+        if (!error) return res.send(html);
+        console.error('Error view failed', { requestId: res.locals.requestId, type: error.name });
+        return res.type('text/plain').send(`Request could not be completed. Reference ${res.locals.requestId}.`);
+      } : undefined);
     };
     next();
   });
   app.get('/assets/site-logo/:version.webp', sendSiteLogo);
+  const pageLimit = guard('PAGE');
+  app.use((req, res, next) => {
+    const browserPage = ['GET', 'HEAD'].includes(req.method)
+      && !/^\/(?:admin|super-admin|staff|staff-auth|staff-invite|account|api|auth|assets|unsubscribe|sitemaps|\.well-known)(?:\/|$)/i.test(req.path)
+      && !['/robots.txt', '/sitemap.xml', '/sitemap.xsl', '/sitemap.txt', '/llms.txt', '/llms-full.txt'].includes(req.path);
+    return browserPage ? pageLimit(req, res, next) : next();
+  });
   app.use(express.urlencoded({ extended: false, limit: '48kb', parameterLimit: 150 }));
   const store = options.store || MongoStore.create({ client: mongoose.connection.getClient(), dbName: config.database,
     collectionName: 'sessions', ttl: 60 * 60 * 12, autoRemove: config.production ? 'disabled' : 'native' });
@@ -114,14 +150,21 @@ export function createApp(config, options = {}) {
   app.use('/account', accountRouter(config));
   app.use('/admin', adminRouter(config));
   app.use(publicRouter(config));
-  app.use((_req, res) => res.status(404).page('message', { title: 'Page unavailable', message: 'The requested page could not be found.',
-    link: { href: '/tenders', text: 'Find tenders' } }));
+  app.use((req, res) => {
+    if (/^\/api(?:\/|$)/i.test(req.path)) return res.status(404).json({ error: 'Not found', requestId: res.locals.requestId });
+    return res.status(404).page('message', { title: 'Page not found', message: 'This page may have moved or the address may be incorrect.',
+      link: { href: '/tenders', text: 'Find tenders' } });
+  });
   app.use((error, _req, res, next) => {
     if (res.headersSent) return next(error);
     const status = error.name === 'MulterError' ? 422 : Number.isInteger(error.status) && error.status >= 400 && error.status < 500 ? error.status : 500;
     if (status === 500) console.error('Request failed', { requestId: res.locals.requestId, type: error.name, code: error.code });
-    res.status(status).page('message', { title: status === 500 ? 'Something went wrong' : 'Request could not be completed',
-      message: error.publicMessage || (status === 500 ? 'Please try again. Quote the reference below if you contact support.' : 'Check your request and try again.'),
+    if (/^\/api(?:\/|$)/i.test(_req.path)) {
+      return res.status(status).json({ error: status === 500 ? 'Internal server error' : 'Request failed', requestId: res.locals.requestId });
+    }
+    const title = { 404: 'Page not found', 500: 'Something went wrong' }[status] || 'Request could not be completed';
+    res.status(status).page('message', { title,
+      message: status === 500 ? 'Please try again. Quote the reference below if you contact support.' : error.publicMessage || 'Check your request and try again.',
       code: res.locals.requestId });
   });
   return app;

@@ -1,7 +1,8 @@
 import { Router } from 'express';
 import { SavedSearch, SavedTender, Tender, User } from './db.js';
 import { clean, listFields, publicTender, readFilters } from './tenders.js';
-import { equalText, objectId, requireUser, throttle, unsubscribeSignature } from './security.js';
+import { equalText, objectId, requireUser, unsubscribeSignature } from './security.js';
+import { guard } from './traffic.js';
 import { nameField } from './auth.js';
 
 export function accountRouter(config) {
@@ -19,7 +20,7 @@ export function accountRouter(config) {
     res.page('account', { title: 'Your account', passwordAccount, saves: saves.map((save) => ({ id: save._id, record: recordsById.get(String(save.tender)) })),
       searches: searches.map(({ _id, label, filters }) => ({ _id, label, filters: readFilters(filters || {}) })) });
   });
-  router.post('/settings', throttle(25), async (req, res) => {
+  router.post('/settings', guard('ACCOUNT_WRITE'), async (req, res) => {
     const name = nameField.safeParse(req.body.name);
     if (!name.success) return res.status(422).page('message', { title: 'Check your name', message: 'Enter a name of 1 to 100 characters.' });
     const alerts = req.body.alerts === 'yes';
@@ -28,7 +29,7 @@ export function accountRouter(config) {
     await User.updateOne({ _id: req.user._id, suspendedAt: null }, { $set: update });
     res.redirect(303, '/account#settings');
   });
-  router.post('/tenders/save', throttle(40), async (req, res) => {
+  router.post('/tenders/save', guard('ACCOUNT_WRITE'), async (req, res) => {
     const slug = clean(req.body.slug, 110);
     const record = await Tender.findOne({ ...visibility, slug }, '_id').lean();
     if (!record) return res.status(404).page('message', { title: 'Tender unavailable', message: 'This tender is no longer available.' });
@@ -40,7 +41,7 @@ export function accountRouter(config) {
     }
     res.redirect(303, '/account#saved-tenders');
   });
-  router.post('/searches/save', throttle(25), async (req, res) => {
+  router.post('/searches/save', guard('ACCOUNT_WRITE'), async (req, res) => {
     const label = clean(req.body.label, 80);
     const filters = readFilters(req.body);
     if (!label || !Object.keys(filters).length) return res.status(422).page('message', { title: 'Search incomplete', message: 'Name your search and apply a search term or filter.' });
@@ -71,7 +72,7 @@ export function unsubscribeRouter(config) {
   }
   router.get(path, signed, (req, res) => res.page('form', { title: 'Unsubscribe from tender alerts',
     action: `/unsubscribe/${req.params.id}/${req.params.signature}`, fields: [], submit: 'Unsubscribe', noCsrf: true }));
-  router.post(path, throttle(20), signed, async (req, res) => {
+  router.post(path, guard('UNSUBSCRIBE'), signed, async (req, res) => {
     await User.updateOne({ _id: req.params.id }, { $set: { alerts: false } });
     res.page('message', { title: 'Tender alerts turned off', message: 'You can re-enable optional alerts in account settings.' });
   });

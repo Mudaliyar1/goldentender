@@ -63,7 +63,7 @@ test('desktop and mobile discovery, responsive navigation, saving and dashboard'
         assert.ok(filterBox.y + filterBox.height < resultsBox.y, 'Compact filters should sit above the results');
       }
       await summary.click();
-      await page.getByLabel('State', { exact: true }).fill('Maharashtra');
+      await page.getByLabel('State', { exact: true }).selectOption('Maharashtra');
       await page.getByRole('button', { name: 'Apply filters' }).click();
       await page.getByRole('link', { name: 'Remove State filter' }).waitFor();
       await snapshot('search');
@@ -109,9 +109,10 @@ test('desktop and mobile discovery, responsive navigation, saving and dashboard'
     await page.getByRole('navigation', { name: 'Mobile main navigation' }).getByRole('link', { name: 'Create account', exact: true }).waitFor();
     await page.locator('.mobile-nav > summary').click();
     await page.getByText('Filters', { exact: true }).click();
-    await page.getByLabel('State', { exact: true }).fill('Unknown state');
+    await page.getByLabel('State', { exact: true }).selectOption('Karnataka');
     await page.getByRole('button', { name: 'Apply filters' }).click();
-    await page.getByText('No tenders found.', { exact: false }).waitFor();
+    await page.getByRole('heading', { name: '1 tender' }).waitFor();
+    await page.getByRole('link', { name: 'Supply of laboratory equipment for district training centres', exact: true }).waitFor();
     await noScript.close();
 
     const google = await browser.newPage();
