@@ -10,7 +10,7 @@ try {
   await connectDatabase(config);
   if (!config.production) await Promise.all(models.map((model) => model.init()));
   const controller = new AbortController();
-  const server = createApp(config).listen(config.port);
+  const server = createApp(config).listen(config.port, config.bindHost);
   await once(server, 'listening');
   console.log(`Golden Tender listening on port ${config.port}`);
   const mail = config.mailWorker === 'inline' ? runMailWorker(config, controller.signal) : undefined;

@@ -50,11 +50,12 @@ export function loadConfig(env = process.env) {
     throw new Error('Private staging requires an HTTPS APP_ORIGIN, a STAGING_PASSWORD of at least 16 characters, and indexing disabled.');
   }
   return {
-    production, origin: origin.origin, port, trustProxy: proxyRanges?.length ? proxyRanges : proxyHops, searchMode,
+    production, origin: origin.origin, port, bindHost: env.APP_BIND_HOST?.trim() || undefined,
+    trustProxy: proxyRanges?.length ? proxyRanges : proxyHops, searchMode,
     traffic: trafficSettings(env), sitemapCacheMs, importConcurrency, stagingPassword,
     mongoUri: env.MONGODB_URI, database: env.MONGODB_DB_NAME || 'golden_tender',
     sessionSecret: env.SESSION_SECRET,
-    indexing: production && env.ALLOW_INDEXING === 'true',
+    indexing: !stagingPassword && env.ALLOW_INDEXING !== 'false' && env.NODE_ENV !== 'test',
     mailTransport, mailWorker, brevoKey: env.BREVO_API_KEY,
     senderEmail: env.BREVO_SENDER_EMAIL, senderName: env.BREVO_SENDER_NAME || 'Golden Tender',
     scanner: env.CLAMSCAN_PATH || '',

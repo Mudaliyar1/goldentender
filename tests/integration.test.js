@@ -80,14 +80,14 @@ test('staff can preview, publish and correct an import while private records sta
 
   const searchApp = createApp({ ...runtime.config, searchMode: 'text', indexing: true, sitemapCacheMs: 0 }, { store: new MemoryStore() });
   await request(searchApp).get('/tenders?q=gtimport001&sort=closing-soon').expect(200).expect(/revised date/);
-  await request(searchApp).get('/sitemaps/1.xml').expect(200).expect(new RegExp(draft.slug));
+  await request(searchApp).get('/sitemap.xml').expect(200).expect(new RegExp(draft.slug));
   const textSitemap = await request(searchApp).get('/sitemap.txt').expect(200).expect('Content-Type', /text\/plain/);
   assert.ok(textSitemap.text.split('\n').includes(runtime.config.origin + noticePath));
   await request(runtime.app).get('/sitemap.txt').expect(200, '');
   await Tender.updateOne({ _id: draft._id }, { $set: { visibility: 'restricted' } });
   await request(searchApp).get(noticePath).expect(404);
   await request(searchApp).get('/tenders?q=gtimport001').expect(200).expect(/No tenders found/);
-  const sitemap = await request(searchApp).get('/sitemaps/1.xml').expect(200);
+  const sitemap = await request(searchApp).get('/sitemap.xml').expect(200);
   assert.doesNotMatch(sitemap.text, new RegExp(draft.slug));
   await request(searchApp).get('/sitemap.txt').expect(200).expect((response) => {
     assert.ok(!response.text.split('\n').includes(runtime.config.origin + noticePath));
@@ -191,11 +191,10 @@ test('published discovery pages and sitemap use the same canonical and indexing 
   const site = request(createApp(config, { store: new MemoryStore() }));
   const expected = ['/browse/state', '/browse/city', '/browse/category', '/browse/authority', '/browse/state/coverage-state',
     '/browse/city/coverage-city', '/browse/category/coverage-category', '/browse/authority/coverage-authority', '/help'];
-  await site.get('/robots.txt').set('Host', 'wrong.example.org').expect(200).expect('Content-Type', /text\/plain/)
-    .expect(/Disallow: \/tenders\?\*/)
+  const robots = await site.get('/robots.txt').set('Host', 'wrong.example.org').expect(200).expect('Content-Type', /text\/plain/)
     .expect(/User-agent: OAI-SearchBot/)
-    .expect(/Sitemap: https:\/\/tenders\.example\.org\/sitemap\.xml/)
-    .expect(/Sitemap: https:\/\/tenders\.example\.org\/sitemap\.txt/);
+    .expect(/Sitemap: https:\/\/tenders\.example\.org\/sitemap\.xml/);
+  assert.doesNotMatch(robots.text, /Disallow: \/tenders\?\*/);
   await site.get('/llms.txt').expect(200).expect('Content-Type', /text\/plain/).expect(/# Golden Tender/).expect(/Coverage State/);
   await site.get('/.well-known/llms.txt').expect(200).expect('Content-Type', /text\/plain/).expect(/# Golden Tender/);
   await site.get('/llms-full.txt').expect(200).expect('Content-Type', /text\/plain/).expect(/coverage-open/).expect((response) => {
@@ -203,11 +202,12 @@ test('published discovery pages and sitemap use the same canonical and indexing 
   });
   await site.get('/').expect(200).expect('Link', `<${origin}/>; rel="canonical"`).expect(/hreflang="en-IN"/).expect(/SearchAction/);
   await site.get('/help').expect(200).expect(/"@type":"FAQPage"/);
-  await site.get('/sitemap.xsl').expect(200).expect('Content-Type', /xslt\+xml/);
-  await site.get('/sitemap.xml').expect(200).expect('Content-Type', /application\/xml/).expect(/sitemap\.xsl/).expect(/sitemapindex/);
-  const pages = await site.get('/sitemaps/pages.xml').expect(200);
+  const sitemapXml = await site.get('/sitemap.xml').expect(200).expect('Content-Type', /application\/xml/).expect(/<urlset/);
+  assert.match(sitemapXml.headers['content-security-policy'], /default-src 'none'; style-src 'unsafe-inline'; img-src data:/);
+  assert.doesNotMatch(sitemapXml.text, /sitemapindex|xml-stylesheet/);
+  assert.match(sitemapXml.text, /<loc>[^<]+\/tenders\/coverage-open<\/loc>\n {4}<lastmod>[^<]+<\/lastmod>\n {4}<changefreq>weekly<\/changefreq>\n {4}<priority>0\.7<\/priority>/);
   for (const path of expected) {
-    assert.ok(pages.text.includes(`<loc>${origin}${path}</loc>`), path);
+    assert.ok(sitemapXml.text.includes(`<loc>${origin}${path}</loc>`), path);
     await site.get(path).set('Host', 'wrong.example.org').expect(200).expect((response) => {
       assert.ok(response.text.includes(`rel="canonical" href="${origin}${path}"`), path);
       assert.match(response.text, /name="robots" content="index,follow"/);
@@ -226,16 +226,23 @@ test('published discovery pages and sitemap use the same canonical and indexing 
   await site.get('/tenders?page=1&state=Coverage+State').expect(200).expect(/noindex,nofollow/);
   await site.get('/assets/social-preview.png').expect(200).expect('Content-Type', /image\/png/);
   await site.get('/assets/favicon.svg').expect(200).expect('Content-Type', /image\/svg/);
-  const notices = await site.get('/sitemaps/1.xml').expect(200);
-  assert.match(notices.text, /coverage-open/);
-  assert.doesNotMatch(notices.text, /coverage-(private|draft|demo)/);
+  assert.match(sitemapXml.text, /coverage-open/);
+  assert.doesNotMatch(sitemapXml.text, /coverage-(private|draft|demo)/);
   await Tender.updateOne({ _id: rows[0]._id }, { publication: 'archived' });
   await site.get('/tenders/coverage-open').expect(404);
   await delay(510);
-  await site.get('/sitemaps/1.xml').expect(200).expect((response) => assert.doesNotMatch(response.text, /coverage-open/));
+  await site.get('/sitemap.xml').expect(200).expect((response) => assert.doesNotMatch(response.text, /coverage-open/));
 
   const nonIndexed = request(createApp({ ...config, indexing: false }, { store: new MemoryStore() }));
   await nonIndexed.get('/robots.txt').expect(200).expect('X-Robots-Tag', 'noindex, nofollow').expect(/^User-agent: \*\nDisallow: \/\n$/);
+  const failingSite = request(createApp({ ...config, sitemapCacheMs: 0 }, { store: new MemoryStore() }));
+  const origAggregate = Directory.find;
+  Directory.find = () => ({ sort: () => ({ lean: () => Promise.reject(new Error('Simulated DB outage')) }) });
+  try {
+    await failingSite.get('/sitemap.xml').expect(500);
+  } finally {
+    Directory.find = origAggregate;
+  }
   const privateSite = request(createApp({ ...config, indexing: false, stagingPassword: 'staging-test-long-password' }, { store: new MemoryStore() }));
   await privateSite.get('/').expect(401).expect('X-Robots-Tag', 'noindex, nofollow');
   await privateSite.get('/').auth('staging', 'staging-test-long-password').expect(200).expect(/noindex,nofollow/);

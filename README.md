@@ -23,6 +23,7 @@ Golden Tender is an English-language tender research application for India. Visi
 | 13 Dec 2026 | Populated public search dropdowns from distinct values on visible published tenders. Options update after publication, archiving or deletion, and browse pages use their own scope. |
 | 13 Dec 2026 | Moved the localhost demo database to a persistent replica set for category and audit transactions. Added a shared layout for 404, access-denied and server errors, and added a plain-text sitemap. |
 | 13 Dec 2026 | Connected public state, city, category and authority pages to related notices and added a help hub. Added cached sitemaps, page metadata, dedicated error templates and configurable traffic limits backed by shared MongoDB in production. |
+| 14 Dec 2026 | Added `npm run dev:demo` to start the persistent local replica and website together, and verified both local dashboard logins. |
 
 This file is the project guide and change log. Keep the table current when you change application behavior, infrastructure, or verification status.
 
@@ -46,7 +47,7 @@ Put the generated value in `SESSION_SECRET` and configure the database before ru
 | `MONGODB_URI`, `MONGODB_DB_NAME` | MongoDB URI and selected database. Keep Atlas credentials out of source and logs. Limit the runtime principal to the application database. |
 | `SESSION_SECRET` | Stable random value of at least 32 characters shared by the web process and worker. It signs sessions and unsubscribe links and protects stored mail tokens and staff authenticator secrets. A coordinated replacement invalidates sessions and links and requires staff MFA re-enrollment. |
 | `APP_ORIGIN`, `PORT`, `TRUST_PROXY_HOPS` | Public website origin, listen port, and trusted reverse-proxy hops. Production requires an explicit HTTPS origin. The port defaults to `3000` and proxy trust defaults to `0`. |
-| `NODE_ENV`, `ALLOW_INDEXING` | Production behavior and public search-engine indexing. Indexing requires both production mode and explicit enablement. |
+| `NODE_ENV`, `ALLOW_INDEXING` | Environment mode and search-engine indexing. Indexing is enabled unless `NODE_ENV=test`, `ALLOW_INDEXING=false`, or `STAGING_PASSWORD` is set. |
 | `SEARCH_MODE` | Use `text` with the MongoDB weighted text index for production. Use `regex` for an escaped, case-insensitive development fallback on small datasets. |
 | `MAIL_TRANSPORT` | `local` writes private message files under `var/mail`. `brevo` uses the transactional API and is required in production. |
 | `MAIL_WORKER` | `inline` runs mail delivery alongside the web server. Set `external` to run `npm run worker` separately. |
@@ -58,7 +59,7 @@ Put the generated value in `SESSION_SECRET` and configure the database before ru
 
 Point `MONGODB_URI` to a development instance and set `MONGODB_DB_NAME` to a name ending in `_demo`, such as `golden_tender_demo`. Then run `npm run db:seed`. Demo notices are visibly labelled. They use variable dates relative to the seed run and exclude clickable fictional official links. Production public queries, sitemaps, and alert jobs exclude them.
 
-For the persistent localhost demo, run `npm run db:demo:serve` in one terminal. It starts a loopback-only replica set on port `27019` and keeps its data under `var/mongo-demo-replica`. In the terminal that runs `npm run dev`, set `MONGODB_URI=mongodb://127.0.0.1:27019/?replicaSet=goldenTenderDemo`, `MONGODB_DB_NAME=golden_tender_demo`, and `APP_ORIGIN=http://localhost:3000`. Use local mail configuration for this demo.
+For the persistent localhost demo, use `npm run dev:demo`. It starts the app on port `3000` and the loopback-only demo replica on port `27019`. It keeps its data under `var/mongo-demo-replica` and uses local mail configuration. Stop any other app using port `3000` first. Local dashboard logins for this workspace are stored in the ignored `var/admin-credentials.txt` file. `npm run db:demo:serve` starts just the replica when you want to run the web process separately.
 
 ### First administrator
 
@@ -126,9 +127,11 @@ Supply `MONGODB_URI`, `MONGODB_DB_NAME`, `SESSION_SECRET`, `BREVO_API_KEY` and `
 
 Use `GET /healthz` as the HTTP readiness check. It returns `200` when MongoDB responds and `503` when the database is unavailable. Readiness remains available during website maintenance mode.
 
-When indexing is enabled, `/robots.txt` points crawlers to the `/sitemap.xml` index. `/sitemap.txt` lists up to 50,000 public URLs as plain text. The XML index covers the full catalog across its sitemap parts.
+When indexing is enabled, `/robots.txt` points crawlers to `/sitemap.xml`, which serves the XML `<urlset>` directly (up to 50,000 URLs). `/sitemap.txt` lists up to 50,000 public URLs as plain text, and `/sitemaps/:part.xml` provides paginated sitemap chunks.
 
-The crawler route and sitemap query code is in `src/seo.js`. The public responses are rendered from `src/views/seo/robots.txt.ejs`, `src/views/seo/sitemap.xml.ejs`, and `src/views/seo/sitemap.txt.ejs`. Page titles, canonicals, indexing directives, and social previews use `src/views/partials/head.ejs`.
+The crawler route, XML/text sitemaps, structured data, and GEO discovery code are in `src/seo.js`. Page titles, canonicals, indexing directives, and social previews use `src/views/partials/head.ejs`.
+
+The browser displays the native XML tree. Each eligible URL includes its location, a last-modified timestamp when available, and estimated change frequency and relative priority by page type.
 
 - Build CSS in CI or before starting the production process. Deploy the web process and worker with the same origin, environment secrets and database. Run `npm run db:indexes` with the migration principal before accepting traffic. Test new indexes on a restored copy first when changing an index definition. Keep the runtime account restricted and audit access limited.
 - Terminate TLS at the hosting ingress or your own reverse proxy and configure HTTP-to-HTTPS redirection there. Use request IDs to match generic error screens with server events. Keep HTTP access logs free of staff activation, verification, reset and unsubscribe path tokens. Track worker failures and queue age. Confirm restart and cancellation behavior before deployment.

@@ -26,8 +26,8 @@ const contentDefaults = {
 };
 const guides = [
   { title: 'Find a tender', text: 'Use the keyword search for a notice title or reference number. Browse by state or category, then narrow the results with the available filters.', href: '/tenders', link: 'Search published tenders' },
-  { title: 'Read the notice fields', text: 'The issuing authority and reference number identify a notice. Estimated value, earnest money deposit and fees have separate fields when the source provides them.' },
-  { title: 'Check amendments and deadlines', text: 'Check the official source for corrigenda, revised deadlines and submission instructions. Tender deadlines include the time and time zone when the source supplies them. Confirm the exact deadline with the issuing authority before submitting.', href: 'https://eprocure.gov.in/cppp/', link: 'Central Public Procurement Portal' },
+  { title: 'Read the notice fields', text: 'The issuing authority and reference number identify each notice and help you locate it on the official portal. Estimated value, earnest money deposit and document fees are shown separately when the source provides them.' },
+  { title: 'Check amendments and deadlines', text: 'Always verify the official notice on the issuing authority portal for corrigenda, amendments, revised closing deadlines and submission instructions before bidding. Dates include time and IST time zone when supplied by the source.', href: 'https://eprocure.gov.in/cppp/', link: 'Central Public Procurement Portal' },
   { title: 'Save a search', text: 'Sign in to save a set of filters. Enable email alerts in your account to receive matching published notices.', href: '/login', link: 'Sign in to save searches' },
 ];
 
@@ -130,7 +130,7 @@ export function publicRouter(config) {
           addressCountry: 'IN',
         },
       },
-      ...(tender.authority ? { provider: { '@type': 'GovernmentOrganization', name: tender.authority } } : {}),
+      ...(tender.authority ? { provider: { '@type': 'Organization', name: tender.authority } } : {}),
       ...(tender.officialUrl && !tender.demo ? { url: tender.officialUrl } : {}),
     };
     res.page('detail', { title: tender.title, description,

@@ -54,7 +54,7 @@
             ['Closing date', 'closingDate'],
             ['Bid opening', 'openingDate']
           ]) { %>
-            <div><dt><%= label %></dt><dd class="<%= tender[field] ? '' : 'muted' %>"><%= formatDate(tender[field]) %></dd></div>
+            <div><dt><%= label %></dt><dd class="<%= tender[field] ? '' : 'muted' %>"><% if (tender[field]) { %><time datetime="<%= tender[field] %>"><%= formatDate(tender[field]) %></time><% } else { %><%= formatDate(tender[field]) %><% } %></dd></div>
           <% } %>
         </dl>
       </section>
@@ -92,11 +92,11 @@
     </article>
 
     <aside class="notice-sidebar" aria-label="Deadline and source">
-      <div class="sidebar-deadline"><span class="small-label">Closing date</span><strong><%= formatDate(tender.closingDate) %></strong></div>
+      <div class="sidebar-deadline"><span class="small-label">Closing date</span><strong><% if (tender.closingDate) { %><time datetime="<%= tender.closingDate %>"><%= formatDate(tender.closingDate) %></time><% } else { %><%= formatDate(tender.closingDate) %><% } %></strong></div>
       <dl class="sidebar-facts">
         <div><dt>Official source</dt><dd class="<%= tender.source ? '' : 'muted' %>"><%= tender.source || 'Not provided by source' %></dd></div>
-        <div><dt>Source checked</dt><dd class="<%= tender.sourceCheckedAt ? '' : 'muted' %>"><%= formatDate(tender.sourceCheckedAt) %></dd></div>
-        <div><dt>Published on <%= site.siteName %></dt><dd class="<%= tender.publishedAt ? '' : 'muted' %>"><%= formatDate(tender.publishedAt) %></dd></div>
+        <div><dt>Source checked</dt><dd class="<%= tender.sourceCheckedAt ? '' : 'muted' %>"><% if (tender.sourceCheckedAt) { %><time datetime="<%= tender.sourceCheckedAt.toISOString() %>"><%= formatDate(tender.sourceCheckedAt) %></time><% } else { %><%= formatDate(tender.sourceCheckedAt) %><% } %></dd></div>
+        <div><dt>Published on <%= site.siteName %></dt><dd class="<%= tender.publishedAt ? '' : 'muted' %>"><% if (tender.publishedAt) { %><time datetime="<%= tender.publishedAt.toISOString() %>"><%= formatDate(tender.publishedAt) %></time><% } else { %><%= formatDate(tender.publishedAt) %><% } %></dd></div>
       </dl>
       <% if (tender.officialUrl && !tender.demo) { %><a href="<%= tender.officialUrl %>" class="button desktop-official" rel="external noopener noreferrer">View official notice <span aria-hidden="true">↗</span></a><p class="muted sidebar-note">Submit bids through the issuing authority.</p><% } %>
       <div class="desktop-save"><%- include('../partials/save-tender') %></div>

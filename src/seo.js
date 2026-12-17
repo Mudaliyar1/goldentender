@@ -46,72 +46,35 @@ function formatLastmod(value) {
   return '';
 }
 
-function renderSitemapXsl() {
-  return `<?xml version="1.0" encoding="UTF-8"?>
-<xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:s="http://www.sitemaps.org/schemas/sitemap/0.9">
-  <xsl:output method="html" encoding="UTF-8" indent="yes"/>
-  <xsl:template match="/">
-    <html lang="en-IN">
-      <head>
-        <meta charset="utf-8"/>
-        <meta name="viewport" content="width=device-width, initial-scale=1"/>
-        <title>XML Sitemap | Golden Tender</title>
-        <link rel="stylesheet" href="/assets/app.css"/>
-      </head>
-      <body class="page-space">
-        <div class="shell">
-          <div class="workspace-panel">
-            <h1>Golden Tender XML Sitemap</h1>
-            <xsl:choose>
-              <xsl:when test="s:sitemapindex">
-                <p class="prose-copy">Sitemap index (<xsl:value-of select="count(s:sitemapindex/s:sitemap)"/> files)</p>
-                <div class="table-card"><div class="table-wrap"><table>
-                  <thead><tr><th>Sitemap URL</th><th>Last modified</th></tr></thead>
-                  <tbody>
-                    <xsl:for-each select="s:sitemapindex/s:sitemap">
-                      <tr><td><a href="{s:loc}"><xsl:value-of select="s:loc"/></a></td><td class="tabular"><xsl:value-of select="s:lastmod"/></td></tr>
-                    </xsl:for-each>
-                  </tbody>
-                </table></div></div>
-              </xsl:when>
-              <xsl:when test="count(s:urlset/s:url) &gt; 0">
-                <p class="prose-copy">Indexed URLs (<xsl:value-of select="count(s:urlset/s:url)"/>)</p>
-                <div class="table-card"><div class="table-wrap"><table>
-                  <thead><tr><th>URL</th><th>Last modified</th></tr></thead>
-                  <tbody>
-                    <xsl:for-each select="s:urlset/s:url">
-                      <tr><td><a href="{s:loc}"><xsl:value-of select="s:loc"/></a></td><td class="tabular"><xsl:value-of select="s:lastmod"/></td></tr>
-                    </xsl:for-each>
-                  </tbody>
-                </table></div></div>
-              </xsl:when>
-              <xsl:otherwise>
-                <p class="prose-copy">Indexing is disabled in this environment. Set NODE_ENV=production and ALLOW_INDEXING=true to populate public sitemap URLs.</p>
-              </xsl:otherwise>
-            </xsl:choose>
-          </div>
-        </div>
-      </body>
-    </html>
-  </xsl:template>
-</xsl:stylesheet>
-`;
+function sitemapHints(path) {
+  if (path === '/') return ['daily', '1.0'];
+  if (path === '/tenders') return ['daily', '0.9'];
+  if (path.startsWith('/tenders/')) return ['weekly', '0.7'];
+  if (path === '/browse' || path.startsWith('/browse/')) return ['weekly', '0.8'];
+  return ['monthly', '0.5'];
 }
 
 function renderSitemapXml(origin, index, entries) {
-  const header = '<?xml version="1.0" encoding="UTF-8"?>\n<?xml-stylesheet type="text/xsl" href="/sitemap.xsl"?>\n';
-  if (index) {
-    const items = entries.map(([path, date]) => {
-      const lastmod = formatLastmod(date);
-      return `  <sitemap><loc>${xmlEscape(origin + path)}</loc>${lastmod ? `<lastmod>${lastmod}</lastmod>` : ''}</sitemap>`;
-    }).join('\n');
-    return `${header}<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${items ? `${items}\n` : ''}</sitemapindex>\n`;
-  }
+  const root = index ? 'sitemapindex' : 'urlset';
+  const item = index ? 'sitemap' : 'url';
   const items = entries.map(([path, date]) => {
     const lastmod = formatLastmod(date);
-    return `  <url><loc>${xmlEscape(origin + path)}</loc>${lastmod ? `<lastmod>${lastmod}</lastmod>` : ''}</url>`;
-  }).join('\n');
-  return `${header}<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${items ? `${items}\n` : ''}</urlset>\n`;
+    const [changefreq, priority] = index ? [] : sitemapHints(path);
+    return [
+      `  <${item}>`,
+      `    <loc>${xmlEscape(origin + path)}</loc>`,
+      ...(lastmod ? [`    <lastmod>${lastmod}</lastmod>`] : []),
+      ...(index ? [] : [`    <changefreq>${changefreq}</changefreq>`, `    <priority>${priority}</priority>`]),
+      `  </${item}>`,
+    ].join('\n');
+  });
+  return [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    `<${root} xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">`,
+    ...items,
+    `</${root}>`,
+    '',
+  ].join('\n');
 }
 
 function renderRobotsTxt(indexing, origin) {
@@ -122,28 +85,11 @@ function renderRobotsTxt(indexing, origin) {
     '/admin', '/super-admin', '/staff', '/staff-auth', '/staff-invite',
     '/account', '/api', '/auth/', '/login', '/register', '/recover',
     '/resend', '/reset', '/verify', '/verify-code', '/unsubscribe',
-    '/tenders?*', '/browse?*',
   ];
-  const sharedRules = ['Allow: /', 'Allow: /llms.txt', 'Allow: /llms-full.txt', 'Allow: /.well-known/llms.txt', ...disallowed.map((path) => `Disallow: ${path}`)].join('\n');
-  const aiSearchBots = [
-    'OAI-SearchBot', 'ChatGPT-User', 'GPTBot', 'PerplexityBot', 'Perplexity-User',
-    'Claude-SearchBot', 'ClaudeBot', 'Claude-User', 'Google-Extended', 'Applebot', 'Applebot-Extended',
-    'Amazonbot', 'DuckAssistBot',
-  ];
+  const sharedRules = ['Allow: /', ...disallowed.map((path) => `Disallow: ${path}`)].join('\n');
+  const aiSearchBots = ['OAI-SearchBot', 'ChatGPT-User', 'PerplexityBot', 'Claude-SearchBot', 'Google-Extended'];
   const botBlocks = aiSearchBots.map((agent) => `User-agent: ${agent}\n${sharedRules}`).join('\n\n');
-  return [
-    `# Golden Tender crawl & GEO discovery policy (Region: India / en-IN)`,
-    `# LLM index: ${origin}/llms.txt`,
-    `# Full LLM digest: ${origin}/llms-full.txt`,
-    '',
-    `User-agent: *\n${sharedRules}`,
-    '',
-    botBlocks,
-    '',
-    `Sitemap: ${origin}/sitemap.xml`,
-    `Sitemap: ${origin}/sitemap.txt`,
-    '',
-  ].join('\n');
+  return `User-agent: *\n${sharedRules}\n\n${botBlocks}\n\nSitemap: ${origin}/sitemap.xml\n`;
 }
 
 export const safeJsonLd = (payload) => JSON.stringify(payload)
@@ -339,8 +285,8 @@ async function buildLlmsDigest(origin, site, full = false) {
     `> ${summary} Golden Tender indexes published Indian tender notices with dates, financial values, issuing authorities, and direct links to official procurement portals.`,
     '',
     `- **Canonical origin**: ${origin}`,
-    '- **Coverage**: India (`en-IN`)',
-    `- **Live verified notices**: ${totalPublished} published (${openCount} open)`,
+    `- **Coverage**: India (\`en-IN\`)`,
+    `- **Published notices**: ${totalPublished} published (${openCount} open)`,
     '- **Submission rule**: Golden Tender is a research index. Bidders must submit bids directly on the official issuing authority portal linked on each notice.',
     '',
     '## Core Pages',
@@ -383,7 +329,7 @@ async function buildLlmsDigest(origin, site, full = false) {
 
   lines.push(
     '## Machine-Readable Endpoints',
-    `- [XML Sitemap Index](${origin}/sitemap.xml)`,
+    `- [XML Sitemap](${origin}/sitemap.xml)`,
     `- [Text Sitemap](${origin}/sitemap.txt)`,
     `- [Full LLM Digest](${origin}/llms-full.txt)`,
     `- [Robots Policy](${origin}/robots.txt)`,
@@ -402,14 +348,10 @@ export function createSeo(config, contentSlugs) {
     if (!config.indexing) res.set('X-Robots-Tag', 'noindex, nofollow');
     else res.set('Cache-Control', 'public, max-age=300');
     res.set('X-Content-Type-Options', 'nosniff');
+    // Chromium uses inline styles and data-image fold markers in its built-in XML tree viewer.
+    res.set('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
     return res.type('application/xml; charset=utf-8').send(renderSitemapXml(config.origin, index, entries));
   };
-
-  router.get('/sitemap.xsl', (_req, res) => {
-    res.set('Cache-Control', 'public, max-age=3600');
-    res.set('X-Content-Type-Options', 'nosniff');
-    res.type('application/xslt+xml; charset=utf-8').send(renderSitemapXsl());
-  });
 
   router.get('/robots.txt', (_req, res) => {
     if (!config.indexing) res.set('X-Robots-Tag', 'noindex, nofollow');
@@ -419,12 +361,15 @@ export function createSeo(config, contentSlugs) {
 
   router.get('/sitemap.xml', async (_req, res) => {
     if (!config.indexing) return sendXml(res, false, []);
-    const [count, pages] = await Promise.all([sitemapCount(), pageEntries()]);
-    const parts = [
-      ...Array.from({ length: Math.ceil(pages.length / sitemapSize) }, (_, index) => (index ? `pages-${index + 1}` : 'pages')),
-      ...Array.from({ length: Math.ceil(count / sitemapSize) }, (_, index) => String(index + 1)),
-    ];
-    return sendXml(res, true, parts.map((part) => [`/sitemaps/${part}.xml`, null]));
+    const entries = await cache('xml-urlset', async () => {
+      const pages = (await pageEntries()).slice(0, 50_000);
+      const remaining = 50_000 - pages.length;
+      if (!remaining) return pages;
+      const notices = await Tender.find(sitemapNoticeFilter, 'slug publishedAt updatedAt').sort({ _id: 1 })
+        .limit(remaining).maxTimeMS(5000).lean();
+      return [...pages, ...notices.map((notice) => [`/tenders/${notice.slug}`, notice.updatedAt || notice.publishedAt])];
+    });
+    return sendXml(res, false, entries);
   });
 
   router.get('/sitemap.txt', async (_req, res) => {

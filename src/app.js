@@ -115,7 +115,7 @@ export function createApp(config, options = {}) {
   app.use((req, res, next) => {
     const browserPage = ['GET', 'HEAD'].includes(req.method)
       && !/^\/(?:admin|super-admin|staff|staff-auth|staff-invite|account|api|auth|assets|unsubscribe|sitemaps|\.well-known)(?:\/|$)/i.test(req.path)
-      && !['/robots.txt', '/sitemap.xml', '/sitemap.xsl', '/sitemap.txt', '/llms.txt', '/llms-full.txt'].includes(req.path);
+      && !['/robots.txt', '/sitemap.xml', '/sitemap.txt', '/llms.txt', '/llms-full.txt'].includes(req.path);
     return browserPage ? pageLimit(req, res, next) : next();
   });
   app.use(express.urlencoded({ extended: false, limit: '48kb', parameterLimit: 150 }));

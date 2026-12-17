@@ -82,6 +82,11 @@ test('production uses an explicit HTTPS origin and trusts only configured proxy 
   assert.equal(config.trustProxy, 0);
   assert.equal(config.port, 10000);
   assert.equal(config.mailTransport, 'brevo');
+  assert.equal(config.indexing, true);
+  assert.equal(loadConfig({ ...env, NODE_ENV: 'development', APP_ORIGIN: 'http://localhost:3000' }).indexing, true);
+  assert.equal(loadConfig({ ...env, NODE_ENV: 'test', APP_ORIGIN: 'http://localhost:3000' }).indexing, false);
+  assert.equal(loadConfig({ ...env, ALLOW_INDEXING: 'false' }).indexing, false);
+  assert.equal(loadConfig({ ...env, STAGING_PASSWORD: 'staging-test-long-password' }).indexing, false);
   assert.equal(loadConfig({ ...env, TRUST_PROXY_HOPS: ' 2 ' }).trustProxy, 2);
   assert.throws(() => loadConfig({ ...env, TRUST_PROXY_HOPS: '-1' }), /TRUST_PROXY_HOPS/);
   assert.throws(() => loadConfig({ ...env, APP_ORIGIN: 'http://localhost:3000' }), /HTTPS APP_ORIGIN/);
