@@ -9,9 +9,9 @@ import { MemoryStore } from 'express-session';
 import { Secret, TOTP } from 'otpauth';
 import { createApp } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
-import { Attachment, Audit, ClientRequest, Directory, Enquiry, ImportRun, Job, migrateAccountRoles, SavedSearch, SavedTender, SiteSettings, Tender, TrafficCounter, User } from '../src/db.js';
+import { Attachment, Audit, ClientRequest, Directory, Enquiry, ImportRun, Job, migrateAccountRoles, migrateMfaPreferences, SavedSearch, SavedTender, SiteSettings, Tender, TrafficCounter, User } from '../src/db.js';
 import { findAlertMatches, processMail, queueVerificationCode } from '../src/mail.js';
-import { hashPassword } from '../src/security.js';
+import { hashPassword, seal } from '../src/security.js';
 import { csrfToken, password, testDatabase, testUser } from './harness.js';
 
 let runtime;
@@ -108,6 +108,8 @@ test('staff can preview, publish and correct an import while private records sta
   await request(runtime.app).get(publicDocument).expect(404);
   await post(staff, staffPath, adminDocument, { action: 'release' }, 404);
   await post(staff, staffPath, adminDocument, { action: 'scan' }, 503);
+  await post(staff, staffPath, adminDocument, { action: 'scan-release' }, 503);
+  await request(runtime.app).get(publicDocument).expect(404);
   await Attachment.updateOne({ _id: attachment._id }, { scan: 'clean' });
   await staff.get(adminDocument).expect(200).expect('Content-Type', /application\/pdf/);
   await request(runtime.app).get(publicDocument).expect(404);
@@ -412,7 +414,14 @@ test('account tokens expire and are single-use, saves are owned, and alert retri
   await login(reader, userEmail, newPassword).then((response) => assert.equal(response.status, 303));
 });
 
-test('production staff sessions require authenticator enrollment before privileged access', async () => {
+test('production and localhost use the website two-factor policy', async (t) => {
+  const prior = await SiteSettings.findById('site').lean();
+  t.after(async () => {
+    if (!prior) await SiteSettings.deleteOne({ _id: 'site' });
+    else if (prior.mfaRequired === undefined) await SiteSettings.updateOne({ _id: 'site' }, { $unset: { mfaRequired: '' } });
+    else await SiteSettings.updateOne({ _id: 'site' }, { $set: { mfaRequired: prior.mfaRequired } });
+  });
+  await SiteSettings.updateOne({ _id: 'site' }, { $set: { mfaRequired: true } }, { upsert: true });
   const employee = await testUser('mfa-staff@example.org', 'admin');
   const config = loadConfig({ NODE_ENV: 'production', APP_ORIGIN: 'https://tenders.example.org', TRUST_PROXY_HOPS: '1',
     SESSION_SECRET: runtime.config.sessionSecret, MONGODB_URI: runtime.config.mongoUri, MONGODB_DB_NAME: runtime.config.database,
@@ -446,6 +455,82 @@ test('production staff sessions require authenticator enrollment before privileg
   const stored = await User.findById(employee._id).select('+mfaSecret').lean();
   assert.ok(stored.mfaSecret);
   assert.notEqual(stored.mfaSecret, secret);
+  assert.equal(stored.mfaPersonalEnabled, false);
+  await User.collection.updateOne({ _id: employee._id }, { $unset: { mfaPersonalEnabled: '' } });
+  await migrateMfaPreferences();
+  assert.equal((await User.findById(employee._id).lean()).mfaPersonalEnabled, true);
+});
+
+test('personal two-factor preferences survive global changes and protect every role', async (t) => {
+  const timestamp = Date.now();
+  // Keep successive authenticator codes in the same 30-second window.
+  t.mock.method(Date, 'now', () => timestamp);
+  const prior = await SiteSettings.findById('site').lean();
+  t.after(async () => {
+    if (!prior) await SiteSettings.deleteOne({ _id: 'site' });
+    else if (prior.mfaRequired === undefined) await SiteSettings.updateOne({ _id: 'site' }, { $unset: { mfaRequired: '' } });
+    else await SiteSettings.updateOne({ _id: 'site' }, { $set: { mfaRequired: prior.mfaRequired } });
+  });
+  const rootUser = await testUser('global-mfa-root@example.org', 'superadmin');
+  const adminUser = await testUser('global-mfa-admin@example.org', 'admin');
+  const customer = await testUser('personal-mfa@example.org');
+  const ordinary = await testUser('global-mfa-user@example.org');
+  const staff = await testUser('global-mfa-staff@example.org', 'staff');
+  const salesman = await testUser('global-mfa-sales@example.org', 'salesman');
+  const app = createApp(runtime.config, { store: new MemoryStore() });
+  const root = request.agent(app);
+  const manager = request.agent(app);
+  const member = request.agent(app);
+  for (const [agent, user] of [[root, rootUser], [manager, adminUser], [member, customer]]) {
+    assert.equal((await login(agent, user.email)).status, 303);
+  }
+  const settings = '/admin/settings';
+  const global = settings + '/two-factor';
+  const personal = '/account/two-factor';
+  await root.get(settings + '?tab=security').expect(200).expect(/Enable for website/);
+  await post(manager, settings, global, { action: 'enable' }, 403);
+  await member.get(personal).expect(200).expect(/Enable personal two-factor/);
+  const setupPage = await member.get(personal + '?change=enable').expect(200);
+  const seed = setupPage.text.match(/class="setup-code">([A-Z2-7]+)</)?.[1];
+  assert.ok(seed);
+  const currentCode = (key, offset = 0) => new TOTP({ secret: Secret.fromBase32(key) }).generate({
+    timestamp: Date.now() + offset * 30_000,
+  });
+  const earlyCode = currentCode(seed, -1);
+  await post(member, personal + '?change=enable', personal, { action: 'enable', code: earlyCode, password: 'wrong' }, 401);
+  await post(member, personal + '?change=enable', personal, { action: 'enable', code: earlyCode, password });
+  assert.equal((await User.findById(customer._id).lean()).mfaPersonalEnabled, true);
+  await member.get(personal).expect(200).expect(/Disable personal two-factor/);
+  await post(root, settings, global, { action: 'enable' });
+  await manager.get('/admin').expect(303).expect('Location', '/login');
+  await root.get(settings).expect(303).expect('Location', '/login');
+  assert.equal((await login(root, rootUser.email)).headers.location, '/staff-auth');
+  const challenge = await root.get('/staff-auth').expect(200);
+  const rootSeed = challenge.text.match(/class="setup-code">([A-Z2-7]+)</)?.[1];
+  assert.ok(rootSeed);
+  await post(root, '/staff-auth', '/staff-auth', { code: currentCode(rootSeed) });
+  assert.equal((await User.findById(rootUser._id).lean()).mfaPersonalEnabled, false);
+  for (const user of [adminUser, ordinary, staff, salesman]) {
+    const account = request.agent(app);
+    assert.equal((await login(account, user.email)).headers.location, '/staff-auth');
+    await account.get('/account').expect(302).expect('Location', '/login');
+  }
+  await post(root, settings, global, { action: 'disable' });
+  await root.get(settings + '?tab=security').expect(200).expect(/Enable for website/);
+  const globalOnly = request.agent(app);
+  assert.equal((await login(globalOnly, rootUser.email)).headers.location, '/super-admin');
+  assert.equal((await login(request.agent(app), ordinary.email)).headers.location, '/account');
+  const optedIn = request.agent(app);
+  assert.equal((await login(optedIn, customer.email)).headers.location, '/staff-auth');
+  const secondCode = currentCode(seed);
+  await post(optedIn, '/staff-auth', '/staff-auth', { code: secondCode });
+  const disable = personal + '?change=disable';
+  await post(optedIn, disable, personal, { action: 'disable', code: secondCode }, 401);
+  await post(optedIn, disable, personal, { action: 'disable', code: currentCode(seed, 1) });
+  const disabled = await User.findById(customer._id).select('+mfaSecret').lean();
+  assert.equal(disabled.mfaPersonalEnabled, false);
+  assert.equal(disabled.mfaSecret, undefined);
+  assert.equal((await login(request.agent(app), customer.email)).headers.location, '/account');
 });
 
 test('salesmen submit client requests and administrators review them and email credentials', async () => {
@@ -651,6 +736,15 @@ test('Google sign-in requires provisioned accounts, rejects replay and links acc
   claims.set('returning-google', { sub: 'google-existing', nonce: returning.searchParams.get('nonce'), email: existing.email, email_verified: true });
   await done(legacy, returning, 'returning-google', 303);
   assert.equal(await User.countDocuments({ email: existing.email }), 1);
+  await post(legacy, '/account', '/logout', {});
+  const key = new Secret().base32;
+  await User.updateOne({ _id: existing._id }, { $set: { mfaPersonalEnabled: true, mfaSecret: seal(key, runtime.config.sessionSecret, 'mfa') } });
+  const protectedConsent = await begin(legacy, '/login');
+  claims.set('protected-google', { sub: 'google-existing', nonce: protectedConsent.searchParams.get('nonce'), email: existing.email, email_verified: true });
+  await done(legacy, protectedConsent, 'protected-google', 303).expect('Location', '/staff-auth');
+  await legacy.get('/account').expect(302);
+  await post(legacy, '/staff-auth', '/staff-auth', { code: new TOTP({ secret: Secret.fromBase32(key) }).generate() });
+  await legacy.get('/account').expect(200);
 });
 
 test('legacy roles migrate in place and retain their existing workspace permissions', async () => {
@@ -1011,7 +1105,7 @@ test('website settings update shared contact and branding, protect maintenance c
   await request(app).get('/contact').expect(503).expect(/89 Updated Street/);
   await request(app).get('/login').expect(200);
   await request(app).get(image).expect(200);
-  await manager.get(path).expect(200).expect(/Enable maintenance mode/);
+  await manager.get(path + '?tab=maintenance').expect(200).expect(/Enable maintenance mode/);
   await manager.get('/contact').expect(200).expect(/89 Updated Street/);
   await post(manager, path, path, { ...updated, maintenance: '', revision: stored.revision + 1 });
   const updatedPublic = await request(app).get('/callback').expect(200).expect(/89 Updated Street/);
@@ -1020,6 +1114,131 @@ test('website settings update shared contact and branding, protect maintenance c
   await request(app).get(image).expect(404);
   assert.ok(await Audit.exists({ action: 'site.logo.removed' }));
   assert.ok(await Audit.exists({ action: 'site.settings.updated' }));
+});
+
+test('tender attachments support optional uploads, configurable limits and released downloads', async (t) => {
+  const prior = await SiteSettings.findById('site').lean();
+  t.after(async () => {
+    const changes = {};
+    for (const field of ['attachmentLimit', 'attachmentMaxMb', 'attachmentSizeUnit']) {
+      if (prior?.[field] === undefined) (changes.$unset ||= {})[field] = '';
+      else (changes.$set ||= {})[field] = prior[field];
+    }
+    await SiteSettings.updateOne({ _id: 'site' }, changes);
+  });
+  const app = createApp(runtime.config, { store: new MemoryStore() });
+  const rootUser = await testUser('upload-settings-root@example.org', 'superadmin');
+  const adminUser = await testUser('upload-settings-admin@example.org', 'admin');
+  const root = request.agent(app);
+  const admin = request.agent(app);
+  await login(root, rootUser.email).then(response => assert.equal(response.status, 303));
+  await login(admin, adminUser.email).then(response => assert.equal(response.status, 303));
+  const settings = '/admin/settings/attachments';
+  const limit = { attachmentLimit: '2', attachmentMaxMb: '1' };
+  await admin.get(settings).expect(403);
+  await post(admin, '/admin/settings', settings, limit, 403);
+  await admin.get('/admin/settings?tab=uploads').expect(403);
+  await root.get('/admin/settings?tab=uploads').expect(200).expect(/Website settings sections/).expect(/Maximum size per file/);
+  await post(root, settings, settings, { ...limit, attachmentMaxMb: '0' }, 422);
+  await post(root, settings, settings, { attachmentLimit: '2', attachmentSize: '3', attachmentSizeUnit: 'GB' });
+  await root.get('/admin/settings?tab=uploads').expect(200).expect(/value="3"/).expect(/value="GB" selected/);
+  assert.equal((await SiteSettings.findById('site').lean()).attachmentMaxMb, 3072);
+  await post(root, settings, settings, limit);
+  const add = '/admin/tenders/new';
+  await admin.get(add).expect(200).expect(/Attach documents or photos/).expect(/Up to 1 MB each/);
+  const fields = { title: 'Attachment flow test', source: 'Upload test', authority: 'Testing office',
+    reference: 'ATTACH-001', officialUrl: 'https://example.org/upload' };
+  const pdf = Buffer.alloc(1024 * 1024, 32);
+  pdf.write('%PDF-1.4\n');
+  pdf.write('\n%%EOF\n', pdf.length - 7);
+  const photo = await sharp({ create: { width: 12, height: 12, channels: 3, background: '#4488aa' } }).png().toBuffer();
+  async function submit(path, values, files, status) {
+    const page = await admin.get(path).expect(200);
+    let pending = admin.post(path).field('_csrf', csrfToken(page.text));
+    for (const [name, value] of Object.entries(values)) pending = pending.field(name, value);
+    for (const [name, data] of files) pending = pending.attach('files', data, name);
+    return pending.expect(status);
+  }
+  await submit(add, fields, [['oversize.pdf', Buffer.alloc(1024 * 1024 + 1)]], 422);
+  await submit(add, fields, [['bad.pdf', Buffer.from('not a PDF')]], 422);
+  await submit(add, fields, [['schedule.pdf', pdf], ['photo.png', photo], ['copy.pdf', pdf]], 422);
+  assert.equal(await Tender.countDocuments({ reference: fields.reference }), 0);
+  const created = await submit(add, fields, [['schedule.pdf', pdf], ['site.png', photo]], 303);
+  const edit = created.headers.location;
+  const tender = await Tender.findOne({ reference: fields.reference }).lean();
+  assert.equal(await Attachment.countDocuments({ tender: tender._id }), 2);
+  const payload = { ...fields, version: tender.updatedAt.toISOString() };
+  await submit(edit, payload, [['attachment.docx', fixture('attachment.docx')]], 422);
+  assert.equal(await Attachment.countDocuments({ tender: tender._id }), 2);
+  await post(root, settings, settings, { ...limit, attachmentLimit: '3' });
+  await submit(edit, payload, [['attachment.docx', fixture('attachment.docx')]], 303);
+  const documents = await Attachment.find({ tender: tender._id }).lean();
+  assert.equal(documents.length, 3);
+  await post(admin, edit, edit + '/publication', { action: 'publish' });
+  const publicPage = '/tenders/' + tender.slug;
+  for (const doc of documents) {
+    const download = publicPage + '/documents/' + doc._id;
+    const action = edit + '/documents/' + doc._id;
+    await request(app).get(download).expect(404);
+    if (doc.mediaType !== 'image/png') {
+      assert.equal(doc.scan, 'quarantined');
+      await post(admin, edit, action, { action: 'release' }, 404);
+      // Simulate the successful scanner result in the isolated test database.
+      await Attachment.updateOne({ _id: doc._id }, { $set: { scan: 'clean' } });
+    } else assert.equal(doc.scan, 'clean');
+    await post(admin, edit, action, { action: 'release' });
+    await request(app).get(download).expect(200).expect('Content-Type', doc.mediaType)
+      .expect('Content-Disposition', /attachment/);
+  }
+  await request(app).get(publicPage).expect(200).expect(/Download schedule.pdf/).expect(/Download attachment.docx/).expect(/Download site.png/);
+  const word = documents.find(doc => doc.filename === 'attachment.docx');
+  await post(admin, edit, edit + '/documents/' + word._id, { action: 'remove' });
+  await request(app).get(publicPage + '/documents/' + word._id).expect(404);
+  const db = Tender.db.db;
+  assert.ok(word.storageId);
+  assert.equal(await db.collection('tenderFiles.chunks').countDocuments({ files_id: word.storageId }), 0);
+  // A file above MongoDB's document limit is stored in chunks and returned byte-for-byte.
+  await post(root, settings, settings, { attachmentLimit: '3', attachmentSize: '1', attachmentSizeUnit: 'GB' });
+  const large = Buffer.alloc(17 * 1024 * 1024, 32);
+  large.write('%PDF-1.4\n');
+  large.write('\n%%EOF\n', large.length - 7);
+  const editPage = await admin.get(edit).expect(200).expect(/Up to 1 GB each/);
+  await admin.post(edit + '/documents').field('_csrf', csrfToken(editPage.text)).attach('file', large, 'large.pdf').expect(303);
+  const largeDoc = await Attachment.findOne({ tender: tender._id, filename: 'large.pdf' }).select('+bytes').lean();
+  assert.equal(largeDoc.bytes, undefined);
+  assert.equal(largeDoc.size, large.length);
+  assert.ok(await db.collection('tenderFiles.chunks').countDocuments({ files_id: largeDoc.storageId }) > 1);
+  await Attachment.updateOne({ _id: largeDoc._id }, { $set: { scan: 'clean' } });
+  await post(admin, edit, edit + '/documents/' + largeDoc._id, { action: 'release' });
+  const downloaded = await request(app).get(publicPage + '/documents/' + largeDoc._id).expect(200);
+  assert.deepEqual(downloaded.body, large);
+  assert.equal(await db.collection('attachmentUploads').countDocuments(), 0);
+  const legacyBytes = Buffer.from('%PDF-1.4\n%%EOF\n');
+  const legacy = await Attachment.create({ tender: tender._id, uploader: adminUser._id, label: 'Legacy PDF',
+    checksum: 'legacy-inline-pdf', size: legacyBytes.length, bytes: legacyBytes, scan: 'clean', released: true });
+  const legacyDownload = await request(app).get(publicPage + '/documents/' + legacy._id).expect(200).expect('Content-Type', 'application/pdf');
+  assert.deepEqual(legacyDownload.body, legacyBytes);
+});
+
+test('released files on published demo tenders can be downloaded locally and remain hidden in production', async () => {
+  const tender = await Tender.create({ title: 'Document download demonstration', slug: 'attachment-download-demo',
+    publication: 'published', visibility: 'public', demo: true });
+  const owner = await testUser('demo-file-owner@example.org', 'admin');
+  const bytes = Buffer.from('%PDF-1.4\n%%EOF\n');
+  const doc = await Attachment.create({ tender: tender._id, uploader: owner._id, label: 'Example demo PDF',
+    filename: 'demo.pdf', mediaType: 'application/pdf', checksum: 'demo-download-test', size: bytes.length,
+    bytes, scan: 'clean', released: true });
+  const path = '/tenders/' + tender.slug;
+  const download = path + '/documents/' + doc._id;
+  await request(runtime.app).get(path).expect(200).expect(/Download file/).expect(/Download Example demo PDF/);
+  const response = await request(runtime.app).get(download).expect(200).expect('Content-Disposition', /attachment/);
+  assert.deepEqual(response.body, bytes);
+  const production = createApp({ ...runtime.config, production: true }, { store: new MemoryStore() });
+  await request(production).get(path).expect(404);
+  await request(production).get(download).expect(404);
+  await Attachment.updateOne({ _id: doc._id }, { $set: { released: false } });
+  await request(runtime.app).get(download).expect(404);
+  await request(runtime.app).get(path).expect(200).expect((result) => assert.doesNotMatch(result.text, /Download Example demo PDF/));
 });
 
 test('workspace filter panels apply scoped filters and preserve options across pages and Trash', async () => {

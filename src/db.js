@@ -22,6 +22,7 @@ export const User = model('User', {
   verificationCode: { challenge: String, hash: String, attempts: Number, expiresAt: Date, issuedAt: Date },
   recovery: { hash: String, expiresAt: Date, issuedAt: Date },
   staffInvite: { hash: { type: String, select: false }, expiresAt: Date },
+  mfaPersonalEnabled: { type: Boolean, default: false },
   mfaSecret: { type: String, select: false }, mfaStep: { type: Number, default: -1 },
 });
 User.schema.index({ 'verification.hash': 1 }, { sparse: true });
@@ -29,6 +30,11 @@ User.schema.index({ 'recovery.hash': 1 }, { sparse: true });
 User.schema.index({ 'staffInvite.hash': 1 }, { sparse: true });
 User.schema.index({ googleSubject: 1 }, { unique: true, partialFilterExpression: { googleSubject: { $type: 'string' } } });
 User.schema.index({ employeeId: 1 }, { unique: true, partialFilterExpression: { employeeId: { $type: 'string' } } });
+
+export async function migrateMfaPreferences() {
+  await User.updateMany({ mfaPersonalEnabled: { $exists: false }, mfaSecret: { $type: 'string' } },
+    { $set: { mfaPersonalEnabled: true } }, { timestamps: false });
+}
 
 export async function migrateAccountRoles() {
   const result = await User.bulkWrite([
@@ -70,6 +76,7 @@ export const Tender = model('Tender', {
   noticeDay: String, closingDay: String,
   value: money, emd: money, fee: money,
   documents: [{ label: String, url: String, _id: false }],
+  attachmentRevision: { type: Number, default: 0 },
   amendments: [{ note: String, at: Date, _id: false }],
 });
 Tender.schema.index({ source: 1, referenceKey: 1 }, {
@@ -89,11 +96,14 @@ for (const field of ['publishedAt', 'state', 'city', 'category', 'subcategory', 
 
 export const Attachment = model('Attachment', {
   tender: ref('Tender'), uploader: ref('User'), label: String, checksum: String, bytes: { type: Buffer, select: false }, size: Number,
+  filename: String, mediaType: String,
+  storageId: Schema.Types.ObjectId,
   scan: { type: String, enum: ['quarantined', 'clean', 'blocked'], default: 'quarantined' },
   released: { type: Boolean, default: false }, scannedAt: Date,
 });
 Attachment.schema.index({ tender: 1, checksum: 1 }, { unique: true });
 Attachment.schema.index({ tender: 1, scan: 1, released: 1 });
+Attachment.schema.index({ storageId: 1 }, { sparse: true });
 
 export const SavedTender = model('SavedTender', { owner: ref('User'), tender: ref('Tender') });
 SavedTender.schema.index({ owner: 1, tender: 1 }, { unique: true });
@@ -116,6 +126,8 @@ export const SiteSettings = model('SiteSettings', {
   contactEmail: String, phone: String, whatsapp: String, address: String, gstin: String, supportHours: String, mapUrl: String,
   instagram: String, facebook: String, twitter: String, linkedin: String, youtube: String,
   maintenance: Boolean, maintenanceMessage: String,
+  attachmentLimit: Number, attachmentMaxMb: Number, attachmentSizeUnit: String,
+  mfaRequired: Boolean,
   logoVersion: String, logoBytes: { type: Buffer, select: false },
 });
 export const Audit = model('Audit', { actor: ref('User'), action: String, target: String, detail: String });

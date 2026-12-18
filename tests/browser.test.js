@@ -161,9 +161,21 @@ test('desktop and mobile discovery, responsive navigation, saving and dashboard'
         assert.equal(await workspace.locator('option[value="superadmin"]').count(), destination === '/super-admin' ? 1 : 0);
         await workspace.goto(origin + destination);
       }
+      if (destination === '/super-admin') {
+        await workspace.getByRole('navigation', { name: 'Workspace' }).getByRole('link', { name: 'Website settings' }).click();
+        await workspace.getByRole('navigation', { name: 'Website settings sections' }).getByRole('link', { name: 'Tender uploads' }).click();
+        await workspace.getByLabel('Unit', { exact: true }).selectOption('GB');
+        assert.equal(await workspace.locator('input[name="attachmentSize"]').getAttribute('max'), null);
+        await workspace.setViewportSize({ width: 320, height: 900 });
+        assert.equal(await workspace.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false);
+        await workspace.screenshot({ path: 'var/screens/website-upload-settings-320.png' });
+        await workspace.setViewportSize({ width: 1280, height: 900 });
+        await workspace.goto(origin + destination);
+      }
       if (destination === '/admin') {
         await workspace.getByRole('navigation', { name: 'Workspace' }).getByRole('link', { name: 'Website settings' }).click();
         await workspace.getByRole('heading', { name: 'Website settings' }).waitFor();
+        await workspace.getByRole('navigation', { name: 'Website settings sections' }).getByRole('link', { name: 'Company and contact' }).click();
         await workspace.getByLabel('Office address', { exact: true }).fill('12 Browser Test Road');
         await workspace.getByRole('button', { name: 'Save website settings' }).click();
         await workspace.getByRole('status').filter({ hasText: 'Website settings saved.' }).waitFor();

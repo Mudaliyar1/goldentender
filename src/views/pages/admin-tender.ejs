@@ -30,7 +30,7 @@
   <% if (Object.keys(errors).length) { %><p class="form-error" role="alert">Review the fields marked below.</p><% } %>
 
   <section class="workspace-panel">
-    <form method="post" class="stack-form edit-grid" action="<%= record._id ? '/admin/tenders/' + record._id : '/admin/tenders/new' %>">
+    <form method="post" enctype="multipart/form-data" class="stack-form edit-grid" action="<%= record._id ? '/admin/tenders/' + record._id : '/admin/tenders/new' %>">
       <%- include('../partials/csrf') %>
       <% if (record.updatedAt) { %><input type="hidden" name="version" value="<%= record.updatedAt.toISOString() %>"><% } %>
       <% for (const [field, label] of Object.entries(fields)) {
@@ -64,6 +64,13 @@
           <% if (errors[field]) { %><span id="<%= errorAttrs %>" class="field-error"><%= errors[field] %></span><% } %>
         </label>
       <% } %>
+      <div class="full-row tender-upload-box">
+        <label><span>Attach documents or photos (optional)</span>
+          <input type="file" name="files" multiple accept=".pdf,.doc,.docx,.jpeg,.jpg,.png,.webp" <% if (attachments.length >= site.attachmentLimit) { %>disabled<% } %>>
+        </label>
+        <p class="muted"><%= attachments.length %> of <%= site.attachmentLimit %> allowed files attached. Up to <%= site.attachmentSizeLabel %> each, up to five per upload. PDF, DOC, DOCX, JPG, PNG or WebP.</p>
+        <% if (errors.attachments) { %><p class="field-error" role="alert"><%= errors.attachments %> Select the files again before saving.</p><% } %>
+      </div>
       <% if (record._id) { %><label class="full-row"><span>Public amendment note</span><textarea name="amendment" maxlength="500" rows="3" <%= record.publication === 'published' ? 'required' : '' %>></textarea><% if (errors.amendment) { %><span class="field-error"><%= errors.amendment %></span><% } %></label><% } %>
       <% if (!record._id && duplicates.length) { %><label class="checkbox full-row"><input type="checkbox" name="confirmDistinct" value="yes"> I reviewed the possible matches and this is a distinct notice.</label><% } %>
       <div class="full-row"><button class="button" type="submit">Save tender</button></div>
@@ -72,13 +79,15 @@
 
   <% if (record._id) { %>
     <section class="workspace-panel section-space" id="documents">
-      <h2>Uploaded documents</h2>
-      <p class="prose-copy">PDFs remain private until they pass a malware scan and you explicitly release them.</p>
+      <h2>Uploaded documents and photos</h2>
+      <p class="prose-copy">Documents remain private until scanned and released. Validated photos can be released immediately. Only released files on published public tenders can be downloaded by visitors.</p>
+      <% if (!config.attachmentScannerEnabled) { %><p class="muted">Document scanning is currently unavailable. PDF and Word uploads will stay private until a scanner is available.</p>
+      <% } else { %><p class="muted">Document scanner <strong><%= config.attachmentScannerName %></strong>. Select Scan and release to make a clean file available for download.</p><% } %>
       <form method="post" action="/admin/tenders/<%= record._id %>/documents" enctype="multipart/form-data" class="stack-form reading">
         <%- include('../partials/csrf') %>
-        <label><span>Document label</span><input name="label" maxlength="140" required></label>
-        <label><span>PDF, up to 2 MB</span><input type="file" name="file" accept="application/pdf" required></label>
-        <div><button class="button secondary" type="submit">Upload to quarantine</button></div>
+        <label><span>File label (optional)</span><input name="label" maxlength="140"></label>
+        <label><span>File, up to <%= site.attachmentSizeLabel %></span><input type="file" name="file" accept=".pdf,.doc,.docx,.jpeg,.jpg,.png,.webp" required <% if (attachments.length >= site.attachmentLimit) { %>disabled<% } %>></label>
+        <div><button class="button secondary" type="submit" <% if (attachments.length >= site.attachmentLimit) { %>disabled<% } %>>Upload file</button></div>
       </form>
       <% if (attachments.length) { %>
         <ul class="management-list">
@@ -86,15 +95,14 @@
             <li>
               <div class="row-main">
                 <% if (doc.scan === 'clean') { %><a href="<%= href %>"><%= doc.label %></a><% } else { %><strong><%= doc.label %></strong><% } %>
-                <p class="muted"><%= doc.scan %> · <%= doc.released ? 'Released' : 'Private' %></p>
+                <p class="muted"><%= doc.filename || 'PDF' %> · <%= formatAttachmentSize(doc.size) %> · <%= doc.scan === 'clean' ? 'Ready' : doc.scan %> · <%= doc.released ? 'Released' : 'Private' %></p>
               </div>
-              <% if (doc.scan !== 'blocked') { %>
-                <form method="post" action="<%= href %>"><%- include('../partials/csrf') %>
-                  <% if (doc.scan === 'quarantined') { %><button class="text-button" name="action" value="scan">Scan document</button>
+                <form method="post" action="<%= href %>" class="workspace-actions" data-attachment-actions><%- include('../partials/csrf') %>
+                  <% if (doc.scan === 'quarantined') { %><button class="button button-sm" name="action" value="scan-release" <% if (!config.attachmentScannerEnabled) { %>disabled<% } %>>Scan and release</button>
                   <% } else if (doc.released) { %><button class="text-button" name="action" value="withdraw">Withdraw document</button>
-                  <% } else { %><button class="text-button" name="action" value="release">Release document</button><% } %>
+                  <% } else if (doc.scan === 'clean') { %><button class="text-button" name="action" value="release">Release file</button><% } %>
+                  <button class="button secondary button-sm danger-text" name="action" value="remove" type="submit">Remove file</button>
                 </form>
-              <% } %>
             </li>
           <% } %>
         </ul>

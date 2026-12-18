@@ -8,6 +8,7 @@
       <a href="#saved-tenders">Saved tenders</a>
       <a href="#saved-searches">Saved searches</a>
       <a href="#settings">Settings</a>
+      <a href="/account/two-factor">Two-factor authentication</a>
       <form action="/logout" method="post"><%- include('../partials/csrf') %><button class="text-button" type="submit">Sign out</button></form>
     </nav>
     <div>
@@ -53,6 +54,7 @@
           </form><% } %>
         <% } %>
         <div class="form-links"><% if (passwordAccount) { %><a href="/recover">Change password</a><% } %><a href="/contact">Request account data or deletion</a></div>
+        <div class="form-links"><a href="/account/two-factor">Manage two-factor authentication</a></div>
       </section>
     </div>
   </div>

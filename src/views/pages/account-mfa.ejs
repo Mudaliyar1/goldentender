@@ -1,0 +1,36 @@
+<div class="<%= workspace ? 'workspace-page' : 'shell page-space' %>">
+  <header class="<%= workspace ? 'workspace-header' : 'page-heading' %>">
+    <h1><%= title %></h1>
+    <a href="/account#settings" class="button secondary">Back to account</a>
+  </header>
+  <section class="<%= workspace ? 'workspace-panel reading' : 'reading form-page' %>">
+    <dl class="facts">
+      <div><dt>Personal preference</dt><dd><strong><%= personalEnabled ? 'Enabled' : 'Disabled' %></strong></dd></div>
+      <div><dt>Website-wide requirement</dt><dd><%= site.mfaRequired ? 'Enabled' : 'Disabled' %></dd></div>
+      <div><dt>Two-factor at sign-in</dt><dd><%= personalEnabled || site.mfaRequired ? 'Required' : 'Optional' %></dd></div>
+    </dl>
+    <% if (!action) { %>
+      <p class="prose-copy">Your personal preference applies whenever you sign in, including when the website-wide requirement is disabled.</p>
+      <a href="/account/two-factor?change=<%= personalEnabled ? 'disable' : 'enable' %>" class="button <%= personalEnabled ? 'secondary' : '' %>"><%= personalEnabled ? 'Disable personal two-factor' : 'Enable personal two-factor' %></a>
+    <% } else { %>
+      <% if (setup) { %>
+        <div class="mfa-setup-box">
+          <p>Add <%= site.siteName %> to your authenticator app with this setup key.</p>
+          <div class="setup-code-row"><code class="setup-code"><%= setup %></code></div>
+        </div>
+      <% } %>
+      <% if (error) { %><p class="form-error" role="alert"><%= error %></p><% } %>
+      <form action="/account/two-factor" method="post" class="stack-form">
+        <%- include('../partials/csrf') %>
+        <input type="hidden" name="action" value="<%= action %>">
+        <% if (setup && passwordAccount) { %><label><span>Current password</span><input type="password" name="password" autocomplete="current-password" required maxlength="128"></label><% } %>
+        <label><span>Authenticator code</span><input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" minlength="6" pattern="[0-9]{6}" required></label>
+        <small class="muted">Use a fresh six-digit code. If you just used your authenticator to sign in, wait for its next code.</small>
+        <div class="workspace-actions">
+          <button type="submit" class="button"><%= action === 'enable' ? 'Enable personal two-factor' : 'Disable personal two-factor' %></button>
+          <a href="/account/two-factor" class="button secondary">Cancel</a>
+        </div>
+      </form>
+    <% } %>
+  </section>
+</div>

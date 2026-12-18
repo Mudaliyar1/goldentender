@@ -8,12 +8,13 @@ import session from 'express-session';
 import helmet from 'helmet';
 import mongoose from 'mongoose';
 import { accountRouter, unsubscribeRouter } from './accounts.js';
+import { formatAttachmentSize } from './attachments.js';
 import { adminRouter } from './admin.js';
 import { authRouter } from './auth.js';
 import { googleRouter } from './google-auth.js';
 import { publicRouter } from './public.js';
 import { buildJsonLd, geoMeta } from './seo.js';
-import { csrf, equalText, loadUser, roleLabel, staffProfile, token } from './security.js';
+import { csrf, equalText, loadUser, requiresMfa, roleLabel, rotateSession, staffProfile, token } from './security.js';
 import { clean, formatDate, formatMoney, rangeFilters, searchUrl, sortOptions, statuses, textFilters } from './tenders.js';
 import { workspaceRouter } from './workspaces.js';
 import { onboardingRouter } from './onboarding.js';
@@ -34,9 +35,13 @@ export function createApp(config, options = {}) {
   app.set('trust proxy', config.trustProxy);
   app.set('view engine', 'ejs');
   app.set('views', fileURLToPath(new URL('./views', import.meta.url)));
-  app.locals.config = { production: config.production, origin: config.origin, googleEnabled: Boolean(config.googleClientId) };
+  app.locals.config = { production: config.production, origin: config.origin, googleEnabled: Boolean(config.googleClientId),
+    attachmentScannerEnabled: Boolean(config.scanner),
+    attachmentScannerName: config.scannerKind === 'defender' ? 'Microsoft Defender' : config.scanner ? 'ClamAV' : '',
+    attachmentScannerKind: config.scannerKind || 'clamav' };
   app.locals.assets = { css: assetUrl('app.css'), js: assetUrl('app.js') };
   app.locals.staffProfile = staffProfile;
+  app.locals.formatAttachmentSize = formatAttachmentSize;
   app.locals.roleLabel = roleLabel;
   app.locals.accountStatus = accountStatus;
   app.locals.accountStatusLabels = accountStatusLabels;
@@ -88,7 +93,7 @@ export function createApp(config, options = {}) {
       const path = (req.baseUrl + req.path).replace(/\/+$/, '') || '/';
       const profile = staffProfile(req.user);
       const workspace = profile && /^\/(?:admin|super-admin|salesman|staff|account)(?:\/|$)/i.test(path)
-        && (!config.production || req.session?.mfa);
+        && (!requiresMfa(req.user, res.locals.site || siteDefaults) || req.session?.mfa);
       if (view === 'message' && res.statusCode >= 400) view = { 404: 'not-found', 500: 'server-error' }[res.statusCode] || 'error';
       const index = !workspace && config.indexing && data.index === true;
       if (!index) res.set('X-Robots-Tag', 'noindex, nofollow');
@@ -137,7 +142,11 @@ export function createApp(config, options = {}) {
   app.use(async (req, res, next) => {
     const site = await readSite();
     res.locals.site = site;
-    const staffPreview = staffProfile(req.user) && (!config.production || req.session.mfa);
+    if (req.user && requiresMfa(req.user, site) && !req.session.mfa && req.path !== '/logout') {
+      await rotateSession(req);
+      return res.redirect(303, '/login');
+    }
+    const staffPreview = staffProfile(req.user) && (!requiresMfa(req.user, site) || req.session.mfa);
     const escape = /^\/(?:admin|super-admin|salesman|staff|staff-auth|staff-invite|login|logout|recover|reset|auth\/google|unsubscribe)(?:\/|$)/i.test(req.path);
     if (site.maintenance && !staffPreview && !escape && req.path !== '/robots.txt') {
       return res.status(503).set('Retry-After', '1800').page('maintenance', { title: 'Website maintenance', message: site.maintenanceMessage || siteDefaults.maintenanceMessage });
@@ -146,7 +155,7 @@ export function createApp(config, options = {}) {
   });
   app.use(unsubscribeRouter(config));
   app.use((req, res, next) => {
-    const staffUpload = /^\/admin\/(?:imports|settings\/logo|tenders\/[a-f0-9]{24}\/documents)\/?$/i.test(req.path);
+    const staffUpload = /^\/admin\/(?:imports|settings\/logo|tenders\/(?:new|[a-f0-9]{24}(?:\/documents)?))\/?$/i.test(req.path);
     if (req.method === 'POST' && staffUpload && req.is('multipart/form-data')) return next();
     csrf(req, res, next);
   });

@@ -1,7 +1,9 @@
 import { Router } from 'express';
+import { Secret } from 'otpauth';
 import { SavedSearch, SavedTender, Tender, User } from './db.js';
 import { clean, listFields, publicTender, readFilters } from './tenders.js';
-import { equalText, objectId, requireUser, unsubscribeSignature } from './security.js';
+import { authenticatorFilter, equalText, finishSession, mfaUserFields, objectId, requireUser, saveSession, seal, unseal,
+  unsubscribeSignature, verifiedAuthenticatorStep, verifyPassword } from './security.js';
 import { guard } from './traffic.js';
 import { nameField } from './auth.js';
 
@@ -9,6 +11,64 @@ export function accountRouter(config) {
   const router = Router();
   const visibility = config.production ? { ...publicTender, demo: false } : publicTender;
   router.use(requireUser);
+  const securityPath = '/account/two-factor';
+  const currentAccount = (req) => User.findOne({
+    _id: req.user._id, sessionVersion: req.user.sessionVersion, verifiedAt: { $ne: null }, suspendedAt: null,
+  }, mfaUserFields + ' +passwordHash').lean();
+  const renderMfa = (res, account, action = '', setup = '', error = '', status = 200) =>
+    res.status(status).page('account-mfa', {
+      title: 'Two-factor authentication', personalEnabled: account.mfaPersonalEnabled === true,
+      passwordAccount: Boolean(account.passwordHash), action, setup, error,
+    });
+  const enrollment = (req, account) => {
+    const pending = req.session.personalMfa;
+    return pending?.id === String(account._id) && pending.version === account.sessionVersion && pending.until > Date.now() ? pending.secret : '';
+  };
+  router.get('/two-factor', async (req, res) => {
+    const account = await currentAccount(req);
+    if (!account) return res.redirect('/login');
+    const action = account.mfaPersonalEnabled ? 'disable' : 'enable';
+    if (req.query.change !== action) return renderMfa(res, account);
+    let setup = '';
+    if (action === 'enable' && !account.mfaSecret) {
+      setup = enrollment(req, account) || new Secret().base32;
+      req.session.personalMfa = { id: String(account._id), version: account.sessionVersion, secret: setup, until: Date.now() + 5 * 60_000 };
+      await saveSession(req.session);
+    }
+    return renderMfa(res, account, action, setup);
+  });
+  router.post('/two-factor', guard('STAFF_MFA'), async (req, res) => {
+    const account = await currentAccount(req);
+    if (!account) return res.redirect(303, '/login');
+    const action = account.mfaPersonalEnabled ? 'disable' : 'enable';
+    if (req.body.action !== action) return res.redirect(303, securityPath);
+    const setup = !account.mfaSecret ? enrollment(req, account) : '';
+    if (!account.mfaSecret && (action !== 'enable' || !setup)) return res.redirect(303, securityPath + '?change=' + action);
+    const retry = message => renderMfa(res, account, action, setup, message, 401);
+    if (setup) {
+      const password = req.body.password;
+      if (account.passwordHash) {
+        if (typeof password !== 'string' || !password || password.length > 128 || !await verifyPassword(password, account.passwordHash)) {
+          return retry('Enter your current account password.');
+        }
+      } else if (!req.session.authenticatedAt || Date.now() - req.session.authenticatedAt > 5 * 60_000) {
+        return retry('Sign out and sign in again before setting up your authenticator.');
+      }
+    }
+    const secret = setup || unseal(account.mfaSecret, config.sessionSecret, 'mfa');
+    const step = verifiedAuthenticatorStep(account, secret, req.body.code);
+    if (step === null) return retry('Enter a current unused authenticator code. Wait for the next code if needed.');
+    const enabled = action === 'enable';
+    const update = { $set: { mfaPersonalEnabled: enabled, mfaStep: step }, $inc: { sessionVersion: 1 } };
+    if (setup) update.$set.mfaSecret = seal(secret, config.sessionSecret, 'mfa');
+    if (!enabled && !res.locals.site.mfaRequired) {
+      update.$unset = { mfaSecret: '' };
+      update.$set.mfaStep = -1;
+    }
+    if (!(await User.updateOne(authenticatorFilter(account, step), update)).modifiedCount) return retry('Your account changed. Try again with a new code.');
+    await finishSession(req, { ...account, sessionVersion: account.sessionVersion + 1 }, enabled || res.locals.site.mfaRequired);
+    return res.redirect(303, securityPath);
+  });
   router.get('/', async (req, res) => {
     const [saves, searches, passwordAccount] = await Promise.all([
       SavedTender.find({ owner: req.user._id }, 'tender').sort({ createdAt: -1 }).limit(101).lean(),

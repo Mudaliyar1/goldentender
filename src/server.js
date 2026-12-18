@@ -1,14 +1,17 @@
 import { once } from 'node:events';
 import mongoose from 'mongoose';
 import { createApp } from './app.js';
+import { cleanupAbandonedUploads } from './attachments.js';
 import { loadConfig } from './config.js';
-import { connectDatabase, migrateAccountRoles, models } from './db.js';
+import { configureDocumentScanner } from './document-scanner.js';
+import { connectDatabase, migrateAccountRoles, migrateMfaPreferences, models } from './db.js';
 import { runMailWorker } from './mail-worker.js';
 
 try {
-  const config = loadConfig();
+  const config = configureDocumentScanner(loadConfig());
   await connectDatabase(config);
   const migratedAccounts = await migrateAccountRoles();
+  await migrateMfaPreferences();
   if (migratedAccounts) console.log(`Updated roles for ${migratedAccounts} existing accounts.`);
   if (!config.production) await Promise.all(models.map((model) => model.init()));
   const controller = new AbortController();
@@ -16,8 +19,28 @@ try {
   await once(server, 'listening');
   console.log(`Golden Tender listening on port ${config.port}`);
   const mail = config.mailWorker === 'inline' ? runMailWorker(config, controller.signal) : undefined;
-  server.requestTimeout = 25_000;
+  // Large multipart uploads may take longer than a fixed total request deadline.
+  // Idle connections are still bounded; attachment routes apply their own streaming timeouts.
+  server.requestTimeout = 0;
+  server.setTimeout(25_000);
   server.headersTimeout = 12_000;
+  server.prependListener('request', (req, res) => {
+    const streamingUpload = req.method === 'POST'
+      && /^\/admin\/tenders\/(?:new|[a-f0-9]{24}(?:\/documents)?)\/?(?:\?|$)/i.test(req.url)
+      && /^multipart\/form-data(?:;|$)/i.test(req.headers['content-type'] || '');
+    if (streamingUpload || req.complete) return;
+    const timeout = setTimeout(() => {
+      if (!res.headersSent) {
+        res.writeHead(408, { Connection: 'close' });
+        res.end();
+      }
+    }, 25_000);
+    const clear = () => clearTimeout(timeout);
+    req.once('end', clear);
+    req.once('close', clear);
+    res.once('finish', clear);
+  });
+  void cleanupAbandonedUploads().catch(error => console.error('Attachment cleanup failed', error.code || error.name));
   for (const signal of ['SIGINT', 'SIGTERM']) {
     process.once(signal, () => {
       controller.abort();

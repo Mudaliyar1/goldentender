@@ -30,6 +30,10 @@ Golden Tender is an English-language tender research application for India. Visi
 | 17 Dec 2026 | Added direct customer account creation from the account register for administrators and super administrators. New accounts can sign in immediately and receive a login email through the mail queue. |
 | 17 Dec 2026 | Aligned account filters with account statuses, added role selection and a dedicated role editor, and refreshed the shared dashboard and workspace layouts for desktop and mobile. |
 | 17 Dec 2026 | Consolidated account roles to Super Admin, Admin, Staff, Salesman and Customer. Startup migrates existing accounts in place and preserves their operational permissions. |
+| 18 Dec 2026 | Added optional PDF, Word and photo uploads on tender creation and editing, downloadable released attachments, and Super Admin settings for file count and size limits. |
+| 18 Dec 2026 | Added a website-wide two-factor requirement and independent account preferences for all roles, using the same authentication policy in development and production. |
+| 18 Dec 2026 | Organized Website Settings into separate tabs and changed tender uploads to configurable MB/GB sizes with streamed GridFS storage and downloads. |
+| 18 Dec 2026 | Added automatic malware scanner detection (ClamAV or Windows Defender), one-step scan and release, and public download buttons on local published demo tenders. |
 
 This file is the project guide and change log. Keep the table current when you change application behavior, infrastructure, or verification status.
 
@@ -51,7 +55,7 @@ Put the generated value in `SESSION_SECRET` and configure the database before ru
 | Variable | Use |
 | --- | --- |
 | `MONGODB_URI`, `MONGODB_DB_NAME` | MongoDB URI and selected database. Keep Atlas credentials out of source and logs. Limit the runtime principal to the application database. |
-| `SESSION_SECRET` | Stable random value of at least 32 characters shared by the web process and worker. It signs sessions and unsubscribe links and protects stored mail tokens and staff authenticator secrets. A coordinated replacement invalidates sessions and links and requires staff MFA re-enrollment. |
+| `SESSION_SECRET` | Stable random value of at least 32 characters shared by the web process and worker. It signs sessions and unsubscribe links and protects stored mail tokens and account authenticator secrets. A coordinated replacement invalidates sessions and links and requires authenticator re-enrollment. |
 | `APP_ORIGIN`, `PORT`, `TRUST_PROXY_HOPS` | Public website origin, listen port, and trusted reverse-proxy hops. Production requires an explicit HTTPS origin. The port defaults to `3000` and proxy trust defaults to `0`. |
 | `NODE_ENV`, `ALLOW_INDEXING` | Environment mode and search-engine indexing. Indexing is enabled unless `NODE_ENV=test`, `ALLOW_INDEXING=false`, or `STAGING_PASSWORD` is set. |
 | `SEARCH_MODE` | Use `text` with the MongoDB weighted text index for production. Use `regex` for an escaped, case-insensitive development fallback on small datasets. |
@@ -59,7 +63,7 @@ Put the generated value in `SESSION_SECRET` and configure the database before ru
 | `MAIL_WORKER` | `inline` runs mail delivery alongside the web server. Set `external` to run `npm run worker` separately. |
 | `BREVO_API_KEY`, `BREVO_SENDER_EMAIL`, `BREVO_SENDER_NAME` | Server-only API credential, authenticated sender address, and display name. Replace the key shared during setup before sending live mail. |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google OAuth web application credentials. Set both to show Google sign-in on the sign-in page. Keep the client secret on the server. |
-| `CLAMSCAN_PATH` | Absolute path to ClamAV's `clamscan` executable with current signatures. Uploaded PDFs remain quarantined if the scanner is unconfigured or fails. [ClamAV scanning guide](https://docs.clamav.net/manual/Usage/Scanning.html) |
+| `CLAMSCAN_PATH` | Optional absolute path to ClamAV's `clamscan` executable with current signatures. On startup the web server also detects ClamAV on PATH or Microsoft Defender on Windows. Uploaded PDF and Word documents remain quarantined if scanning is unavailable or fails. [ClamAV scanning guide](https://docs.clamav.net/manual/Usage/Scanning.html) |
 
 ### Fictional development data
 
@@ -69,9 +73,9 @@ For the persistent localhost demo, use `npm run dev:demo`. It starts the app on 
 
 ### First administrator
 
-The configured Atlas database has a verified super administrator at `admin@goldentender.local`. The generated password is in the ignored local file `var/admin-credentials.txt`. Use the email and password form on `/login` to open `/super-admin`. Production still requires MFA.
+The configured Atlas database has a verified super administrator at `admin@goldentender.local`. The generated password is in the ignored local file `var/admin-credentials.txt`. Use the email and password form on `/login` to open `/super-admin`.
 
-Set `BOOTSTRAP_NAME`, `BOOTSTRAP_EMAIL` and `BOOTSTRAP_PASSWORD` privately in the environment. Use a unique password of at least 16 characters. Run `npm run staff:bootstrap`, then remove the bootstrap values from the environment. The command provisions one verified super administrator. In production, that account must enroll a TOTP authenticator at the first sign-in. A super administrator can change roles for eligible accounts in the account register. Changing or suspending an account invalidates its active sessions. Recover locked staff accounts through an authorized database operator and record the action in the operational audit trail.
+Set `BOOTSTRAP_NAME`, `BOOTSTRAP_EMAIL` and `BOOTSTRAP_PASSWORD` privately in the environment. Use a unique password of at least 16 characters. Run `npm run staff:bootstrap`, then remove the bootstrap values from the environment. The command provisions one verified super administrator. A super administrator can change roles for eligible accounts in the account register. Changing or suspending an account invalidates its active sessions. Recover locked staff accounts through an authorized database operator and record the action in the operational audit trail.
 
 ### Google sign-in
 
@@ -95,11 +99,13 @@ Sign-in opens the matching dashboard. Admins can create and manage Staff, Salesm
 
 On startup, legacy Support and Tender Operator accounts become Staff and retain their existing enquiry or tender permissions. Legacy Subscriber accounts become Customers. The migration preserves account IDs, passwords and pending activation links.
 
-For a new staff invitation, copy the one-time activation link and give it privately to its intended recipient. It expires after 24 hours. The recipient chooses their own password and enrolls an authenticator at their first production sign-in. Existing verified accounts can receive eligible roles through **Accounts**. The activation link is visible once when issued, and replacing it invalidates the previous link.
+For a new staff invitation, copy the one-time activation link and give it privately to its intended recipient. It expires after 24 hours. The recipient chooses their own password. Existing verified accounts can receive eligible roles through **Accounts**. The activation link is visible once when issued, and replacing it invalidates the previous link.
+
+Super Admins can require two-factor authentication for every role under **Website settings**. The website-wide switch defaults to disabled. Each account has an independent preference under **My account → Two-factor authentication**. A sign-in requires a TOTP authenticator whenever at least one of these settings is enabled. Existing enrolled accounts are migrated to an enabled personal preference to preserve protection. Turning off the website requirement leaves personal preferences intact. The same policy applies to password and Google sign-ins on localhost and in production.
 
 ### Salesmen and client onboarding
 
-Admins and Super Admins create salesmen under **Salesmen** with a name, email, phone, state, city, and password. Employee IDs increment from `001`. Salesmen sign in at `/login` and open `/salesman`. Production staff sign-in requires an authenticator.
+Admins and Super Admins create salesmen under **Salesmen** with a name, email, phone, state, city, and password. Employee IDs increment from `001`. Salesmen sign in at `/login` and open `/salesman`.
 
 Staff use **Manage clients** to submit a client's first and last name, business name, email, phone, state, and city. Mark a client as called when the call has happened. The salesman dashboard and manager detail view show requests submitted today in India, distinct clients called, and approval outcomes. Admins and Super Admins can approve or reject requests from **Client requests**.
 
@@ -119,7 +125,7 @@ Open **Detailed filters** on tenders, enquiries, accounts, staff access, categor
 - **Categories** is available to Super Admins, Admins and Staff. Add a category or a subcategory with its parent. Active entries appear in the tender form, and imports can use their exact names. Renaming a category updates existing tender assignments and preserves its browse URL. Deleting a category removes it from new selections and preserves existing tender assignments. Move or delete active subcategories before deleting their parent. Restore entries in **View trash**.
 - Tender and enquiry registers show **Edit** and **Delete** beside each active record. Directory entries and categories have equivalent controls. Delete moves the record to **View trash** after confirmation. A restored tender returns as a draft and needs publication before it appears publicly. Uploaded documents and prior audit records are retained.
 - Import CSV or XLSX from **Staff → Imports**. Download the template there. Use the exact column names, include `title`, `source`, `authority` and `officialUrl`, and supply up to 100 rows and 512 KB. XLSX reads the first sheet, checks the archive and bounds worker memory and processing time. Enter date-only values as `YYYY-MM-DD` or instants with an explicit UTC offset, and enter INR amounts with at most two decimal places. A reliable identity requires a stable source name and reference. A matching identity needs explicit correction approval. Unspecified correction columns retain their values, while supplied blank cells clear optional fields. Possible matches stay in review and rejected rows show errors. A repeated file returns its existing preview or result for the same operator. Imports and amendments commit transactionally.
-- Official document URLs may be added as one label and URL per line. For uploaded documents, staff can attach private PDFs of up to 2 MB, scan them and separately release clean files. Upload, scan, release and withdrawal actions are audited. Public download checks the attachment's scan and release status and the notice's current public visibility. The CSV template contains static headers, and the import report is displayed as escaped HTML.
+- Add optional PDF, DOC, DOCX, JPG, PNG and WebP attachments from tender creation or editing. Super Admins set the maximum files per tender (0–20) and their chosen size per file in MB or GB in **Website settings → Tender uploads**. The defaults are 10 files and 2 MB each, with up to five files per form submission. New uploads stream through temporary files into MongoDB GridFS, and older inline attachments remain readable. Hosting request and disk quotas still apply. Documents above the ClamAV scanner’s 2 GB capacity remain private when using ClamAV. On Windows, the server can use Microsoft Defender's single-file scan without remediation. Choose **Scan and release** to make a clean uploaded document downloadable. Photos are validated and re-encoded before release. Upload, scan, release, withdrawal and removal actions are audited. Public downloads require released, clean files and published public tenders. Local demo tenders support released uploads for testing. Production excludes demo tenders. Official document URLs remain supported as one label and URL per line.
 - Support staff can assign and resolve contact and callback requests. Administrators can review accounts and alert consent, suspend eligible accounts, review audits, and save drafts or publish approved content and policies.
 
 ## Email and account operations

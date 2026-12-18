@@ -1,9 +1,27 @@
 <div class="workspace-page">
   <header class="workspace-header">
-    <div><h1><%= title %></h1><p class="muted">Manage the branding and public contact information for this site.</p></div>
+    <h1><%= title %></h1>
   </header>
+  <nav class="settings-tabs" aria-label="Website settings sections">
+    <% for (const [key, label] of tabs) { %>
+      <a href="/admin/settings?tab=<%= key %>" <% if (tab === key) { %>aria-current="page"<% } %>><%= label %></a>
+    <% } %>
+  </nav>
   <% if (saved) { %><p class="settings-feedback" role="status"><%= saved %></p><% } %>
   <% if (Object.keys(errors).length) { %><p class="form-error" role="alert">Review the highlighted settings.</p><% } %>
+  <% if (tab === 'security') { %>
+    <section class="workspace-panel settings-block" id="two-factor">
+      <h2>Two-factor authentication</h2>
+      <p>Website-wide requirement <strong><%= site.mfaRequired ? 'Enabled' : 'Disabled' %></strong></p>
+      <p class="muted">Enable to require an authenticator for every account and role. Personal two-factor preferences will continue to apply when the website-wide requirement is disabled.</p>
+      <form action="/admin/settings/two-factor" method="post" class="workspace-actions">
+        <%- include('../partials/csrf') %>
+        <button class="button <%= site.mfaRequired ? 'secondary' : '' %>" type="submit" name="action" value="<%= site.mfaRequired ? 'disable' : 'enable' %>"><%= site.mfaRequired ? 'Disable for website' : 'Enable for website' %></button>
+      </form>
+    </section>
+  <% } else if (tab === 'uploads') { %>
+    <%- include('attachment-settings') %>
+  <% } else if (tab === 'logo') { %>
   <section class="workspace-panel settings-block" aria-labelledby="logo-title">
     <h2 id="logo-title">Website logo</h2>
     <% if (site.logoUrl) { %><img class="settings-logo-preview" src="<%= site.logoUrl %>" alt="Current website logo">
@@ -22,10 +40,12 @@
       </form>
     <% } %>
   </section>
+  <% } else { %>
   <form action="/admin/settings" method="post" class="site-settings-form">
     <%- include('../partials/csrf') %>
     <input type="hidden" name="revision" value="<%= values.revision %>">
-    <% for (const group of groups) { %>
+    <input type="hidden" name="tab" value="<%= tab %>">
+    <% for (const group of groups.filter(group => group.key === tab)) { %>
       <section class="workspace-panel settings-block">
         <h2><%= group.title %></h2>
         <div class="settings-grid">
@@ -39,13 +59,14 @@
         </div>
       </section>
     <% } %>
-    <section class="workspace-panel settings-block">
+    <% if (tab === 'maintenance') { %><section class="workspace-panel settings-block">
       <h2>Maintenance mode</h2>
       <label class="checkbox"><input type="checkbox" name="maintenance" <%= values.maintenance ? 'checked' : '' %>> Enable maintenance mode</label>
       <p class="muted">Visitors see the maintenance message. Staff can still sign in and use the workspace.</p>
       <label><span>Maintenance message</span><textarea name="maintenanceMessage" rows="3" maxlength="600"><%= values.maintenanceMessage %></textarea></label>
       <% if (errors.maintenanceMessage) { %><p class="field-error"><%= errors.maintenanceMessage %></p><% } %>
-    </section>
+    </section><% } %>
     <div><button class="button" type="submit">Save website settings</button></div>
   </form>
+  <% } %>
 </div>

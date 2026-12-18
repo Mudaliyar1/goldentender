@@ -26,26 +26,38 @@ export const siteDefaults = Object.freeze({
   contactEmail: '', phone: '', whatsapp: '', address: '', gstin: '', supportHours: '', mapUrl: '',
   instagram: '', facebook: '', twitter: '', linkedin: '', youtube: '',
   maintenance: false, maintenanceMessage: 'We’re carrying out scheduled maintenance. Please check back shortly.',
+  attachmentLimit: 10, attachmentMaxMb: 2, attachmentSizeUnit: 'MB',
+  mfaRequired: false,
   logoVersion: '', revision: 0,
 });
 
 export const siteSections = [
-  { title: 'Brand and search', fields: [
+  { key: 'brand', title: 'Brand and search', fields: [
     ['siteName', 'Website name', 80], ['legalName', 'Legal company name', 150], ['tagline', 'Footer tagline', 160],
     ['seoDescription', 'Default search description', 160, 'textarea'],
   ] },
-  { title: 'Company and contact details', fields: [
+  { key: 'contact', title: 'Company and contact details', fields: [
     ['contactEmail', 'Contact email', 254, 'email'], ['phone', 'Contact number', 30, 'tel'],
     ['whatsapp', 'WhatsApp number with country code', 30, 'tel'], ['address', 'Office address', 520, 'textarea'],
     ['gstin', 'GSTIN', 15], ['supportHours', 'Support hours', 100], ['mapUrl', 'Directions URL', 1000, 'url'],
   ] },
-  { title: 'Social profiles', fields: [
+  { key: 'social', title: 'Social profiles', fields: [
     ['instagram', 'Instagram URL or handle', 300], ['facebook', 'Facebook URL or handle', 300],
     ['twitter', 'X / Twitter URL or handle', 300], ['linkedin', 'LinkedIn URL', 300],
     ['youtube', 'YouTube URL or handle', 300],
   ] },
 ];
 const editable = [...siteSections.flatMap((group) => group.fields), ['maintenanceMessage', 'Maintenance message', 600]];
+const settingTabs = [
+  ['brand', 'Brand and search'], ['logo', 'Website logo'], ['contact', 'Company and contact'],
+  ['social', 'Social profiles'], ['maintenance', 'Maintenance'], ['security', 'Security'], ['uploads', 'Tender uploads'],
+];
+export const attachmentBytes = (settings) => Math.round((settings?.attachmentMaxMb ?? siteDefaults.attachmentMaxMb) * 1024 * 1024);
+function uploadDisplay(settings) {
+  const unit = settings.attachmentSizeUnit === 'GB' ? 'GB' : 'MB';
+  const value = Number((settings.attachmentMaxMb / (unit === 'GB' ? 1024 : 1)).toPrecision(12));
+  return { attachmentSize: value, attachmentSizeUnit: unit, attachmentSizeLabel: `${value} ${unit}` };
+}
 export const socialSites = {
   instagram: ['Instagram', ['instagram.com'], 'https://www.instagram.com/'],
   facebook: ['Facebook', ['facebook.com', 'fb.com'], 'https://www.facebook.com/'],
@@ -94,6 +106,7 @@ export async function readSite() {
   const settings = { ...siteDefaults, ...record };
   return {
     ...settings,
+    ...uploadDisplay(settings),
     hasContact: Boolean(settings.legalName || settings.address || settings.phone || settings.contactEmail || settings.gstin
       || settings.supportHours || settings.mapUrl || settings.whatsapp || Object.keys(socialSites).some((key) => settings[key])),
     logoUrl: settings.logoVersion ? `/assets/site-logo/${settings.logoVersion}.webp` : '',
@@ -113,15 +126,65 @@ export async function sendSiteLogo(req, res) {
 
 export function registerSiteSettings(router) {
   const access = permit('settings');
-  const render = (res, values = res.locals.site, errors = {}, status = 200, saved = '') => res.status(status).page('site-settings', {
-    title: 'Website settings', values, errors, groups: siteSections, saved,
+  const render = (res, values = res.locals.site, errors = {}, status = 200, saved = '', tab = 'brand') => {
+    const tabs = settingTabs.filter(([key]) => res.locals.user.role === 'superadmin' || !['security', 'uploads'].includes(key));
+    if (!tabs.some(([key]) => key === tab)) return res.status(403).page('message', { title: 'Access denied', message: 'This setting is restricted.' });
+    return res.status(status).page('site-settings', { title: 'Website settings', values, errors, groups: siteSections, saved, tabs, tab });
+  };
+  const superAdmin = (req, res, next) => req.user.role === 'superadmin' ? next()
+    : res.status(403).page('message', { title: 'Access denied', message: 'Only super administrators can change this setting.' });
+  router.post('/settings/two-factor', access, superAdmin, guard('STAFF_WRITE'), async (req, res) => {
+    if (!['enable', 'disable'].includes(req.body.action)) throw workspaceError(422, 'Choose a two-factor authentication setting.');
+    const enabled = req.body.action === 'enable';
+    await auditable(req, enabled ? 'site.mfa.enabled' : 'site.mfa.disabled', async (session) => {
+      await SiteSettings.updateOne({ _id: id }, {
+        $set: { mfaRequired: enabled }, $inc: { revision: 1 },
+      }, { upsert: true, session });
+      return id;
+    });
+    res.redirect(303, route + '?tab=security&saved=two-factor');
+  });
+  const renderLimits = (res, values = res.locals.site, error = '', status = 200, saved = false) =>
+    render(res, values, error ? { attachmentSize: error } : {}, status, saved ? 'Tender upload limits saved.' : '', 'uploads');
+  router.get('/settings/attachments', access, superAdmin, (req, res) =>
+    renderLimits(res, res.locals.site, '', 200, req.query.saved === '1'));
+  router.post('/settings/attachments', access, superAdmin, guard('STAFF_WRITE'), async (req, res) => {
+    const input = z.object({
+      attachmentLimit: z.string().regex(/^\d{1,2}$/).transform(Number).pipe(z.number().int().min(0).max(20)),
+      attachmentSize: z.string().regex(/^\d+(?:\.\d+)?$/).transform(Number),
+      attachmentSizeUnit: z.enum(['MB', 'GB']),
+    }).safeParse({ ...req.body,
+      attachmentSize: req.body.attachmentSize ?? req.body.attachmentMaxMb,
+      attachmentSizeUnit: req.body.attachmentSizeUnit ?? 'MB',
+    });
+    const bytes = input.success ? Math.round(input.data.attachmentSize * (input.data.attachmentSizeUnit === 'GB' ? 1024 ** 3 : 1024 ** 2)) : 0;
+    if (!Number.isSafeInteger(bytes) || bytes <= 0 || bytes === Number.MAX_SAFE_INTEGER) {
+      return renderLimits(res, { ...res.locals.site, ...req.body }, 'Enter a file count from 0 to 20 and a positive size in MB or GB.', 422);
+    }
+    const values = { attachmentLimit: input.data.attachmentLimit, attachmentMaxMb: bytes / 1024 ** 2, attachmentSizeUnit: input.data.attachmentSizeUnit };
+    await auditable(req, 'site.attachment-limits.updated', async (session) => {
+      await SiteSettings.updateOne({ _id: id }, { $set: values, $inc: { revision: 1 } }, { upsert: true, session });
+      return id;
+    });
+    res.redirect(303, route + '?tab=uploads&saved=attachments');
   });
   router.get('/settings', access, (req, res) => render(res, res.locals.site, {}, 200,
-    req.query.saved === 'logo' ? 'Logo settings saved.' : req.query.saved === 'details' ? 'Website settings saved.' : ''));
+    req.query.saved === 'logo' ? 'Logo settings saved.' : req.query.saved === 'details' ? 'Website settings saved.'
+      : req.query.saved === 'two-factor' ? 'Two-factor authentication settings saved.' : req.query.saved === 'attachments' ? 'Tender upload limits saved.' : '',
+    req.query.tab || 'brand'));
   router.post('/settings', access, guard('STAFF_WRITE'), async (req, res) => {
-    const { values, errors } = validateSiteSettings(req.body);
+    const tab = req.body.tab;
+    const selected = siteSections.find(group => group.key === tab)?.fields.map(([field]) => field);
+    const fields = tab === 'maintenance' ? ['maintenance', 'maintenanceMessage'] : selected;
+    if (tab && !fields) throw workspaceError(422, 'Choose a settings tab.');
+    const input = fields
+      ? { ...res.locals.site, maintenance: res.locals.site.maintenance ? 'on' : '', ...Object.fromEntries(fields.map(field => [field, req.body[field]])) }
+      : req.body;
+    const validated = validateSiteSettings(input);
+    const values = fields ? Object.fromEntries(fields.map(field => [field, validated.values[field]])) : validated.values;
+    const errors = fields ? Object.fromEntries(Object.entries(validated.errors).filter(([field]) => fields.includes(field))) : validated.errors;
     const revision = typeof req.body.revision === 'string' && /^\d{1,12}$/.test(req.body.revision) ? Number(req.body.revision) : -1;
-    if (Object.keys(errors).length) return render(res, { ...res.locals.site, ...values, revision }, errors, 422);
+    if (Object.keys(errors).length) return render(res, { ...res.locals.site, ...values, revision }, errors, 422, '', tab || 'brand');
     try {
       const target = await auditable(req, 'site.settings.updated', async (session) => {
         const result = await SiteSettings.updateOne({ _id: id, revision }, { $set: values, $inc: { revision: 1 } },
@@ -133,7 +196,7 @@ export function registerSiteSettings(router) {
       if (error.code === 11000) throw workspaceError(409, 'Website settings changed. Reload the page before saving again.');
       throw error;
     }
-    res.redirect(303, route + '?saved=details');
+    res.redirect(303, route + `?tab=${tab || 'brand'}&saved=details`);
   });
   router.post('/settings/logo', access, guard('UPLOAD'), upload.single('logo'), csrf, async (req, res) => {
     const file = req.file;
@@ -145,23 +208,23 @@ export function registerSiteSettings(router) {
       if (meta.format !== images[file.mimetype] || (meta.pages || 1) > 1) throw new Error('Invalid image');
       logo = await image.rotate().resize(640, 320, { fit: 'inside', withoutEnlargement: true }).webp({ quality: 90 }).toBuffer();
     } catch {
-      return render(res, res.locals.site, { logo: 'Choose a valid, static PNG, JPEG or WebP logo up to 2 MB.' }, 422);
+      return render(res, res.locals.site, { logo: 'Choose a valid, static PNG, JPEG or WebP logo up to 2 MB.' }, 422, '', 'logo');
     }
     const logoVersion = createHash('sha256').update(logo).digest('hex');
     await auditable(req, 'site.logo.updated', async (session) => {
       await SiteSettings.updateOne({ _id: id }, { $set: { logoVersion, logoBytes: logo }, $inc: { revision: 1 } }, { upsert: true, session });
       return id;
     });
-    res.redirect(303, route + '?saved=logo');
+    res.redirect(303, route + '?tab=logo&saved=logo');
   });
   router.post('/settings/logo/remove', access, guard('UPLOAD'), async (req, res) => {
-    if (req.body.confirm !== 'yes') return render(res, res.locals.site, { logo: 'Confirm that you want to remove the current logo.' }, 422);
+    if (req.body.confirm !== 'yes') return render(res, res.locals.site, { logo: 'Confirm that you want to remove the current logo.' }, 422, '', 'logo');
     await auditable(req, 'site.logo.removed', async (session) => {
       const result = await SiteSettings.updateOne({ _id: id, logoVersion: { $type: 'string' } }, {
         $unset: { logoBytes: '', logoVersion: '' }, $inc: { revision: 1 },
       }, { session });
       return result.modifiedCount ? id : null;
     });
-    res.redirect(303, route + '?saved=logo');
+    res.redirect(303, route + '?tab=logo&saved=logo');
   });
 }

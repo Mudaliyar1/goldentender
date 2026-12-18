@@ -6,7 +6,7 @@ import { emailField, nameField } from './auth.js';
 import { objectId } from './security.js';
 import { guard } from './traffic.js';
 import { directoryKinds, findTenders, listFields, publicFields, publicTender, slugify, statuses, textFilters, urlSafe } from './tenders.js';
-import { sendPdf } from './attachments.js';
+import { attachmentFields, sendAttachment } from './attachments.js';
 import { createSeo, geoMeta, indexableKinds, landingLink, parentKind, seoFilter } from './seo.js';
 
 const browseLabels = { state: 'States', city: 'Cities and districts', category: 'Categories',
@@ -110,7 +110,7 @@ export function publicRouter(config) {
     const tender = await Tender.findOne({ ...visibility, slug: req.params.slug }, publicFields).lean();
     if (!tender) return missing(res);
     const [attachments, browseLinks] = await Promise.all([
-      tender.demo ? [] : Attachment.find({ tender: tender._id, scan: 'clean', released: true }, 'label').limit(100).lean(),
+      Attachment.find({ tender: tender._id, scan: 'clean', released: true }, attachmentFields).limit(100).lean(),
       noticeBrowseLinks(tender),
     ]);
     const canonical = `/tenders/${tender.slug}`;
@@ -152,10 +152,10 @@ export function publicRouter(config) {
   });
   router.get('/tenders/:slug/documents/:id', async (req, res) => {
     if (!objectId(req.params.id)) return missing(res);
-    const notice = await Tender.findOne({ ...visibility, demo: false, slug: req.params.slug }, '_id').lean();
+    const notice = await Tender.findOne({ ...visibility, slug: req.params.slug }, '_id').lean();
     if (!notice) return missing(res);
     const document = await Attachment.findOne({ _id: req.params.id, tender: notice._id, scan: 'clean', released: true }).select('+bytes');
-    return document ? sendPdf(res, document) : missing(res);
+    return document ? sendAttachment(res, document) : missing(res);
   });
   router.get('/browse', async (req, res) => res.page('browse', { title: 'Browse tenders', section: 'browse',
     description: 'Find notices by state, city, category, issuing authority or source.', canonical: '/browse', index: indexed(req),

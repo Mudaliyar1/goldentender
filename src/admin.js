@@ -6,7 +6,7 @@ import { csrf, objectId, permit, requireUser } from './security.js';
 import { guard, runImport } from './traffic.js';
 import { staffAccessRouter } from './staff-access.js';
 import { clean, createSlug, directoryKinds, parseTender, slugify, tenderInputs, urlSafe } from './tenders.js';
-import { attachmentRouter } from './attachments.js';
+import { attachmentFields, attachmentRouter, discardAttachments, prepareAttachments, saveAttachments, tenderUploads } from './attachments.js';
 import { categoryCatalog, registerCategoryRoutes, taxonomyErrors, taxonomyKinds } from './categories.js';
 import { auditable, registerTrashRoutes, taxonomyLock, trashFilter } from './workspace-data.js';
 import { registerSiteSettings } from './site-settings.js';
@@ -58,7 +58,7 @@ export function adminRouter(config) {
     const duplicates = await Tender.find({ _id: { $ne: record._id }, deletedAt: null, $or: [
       { title: record.title, authority: record.authority }, ...(record.reference ? [{ reference: record.reference }] : []),
     ] }, 'title source reference').limit(10).lean();
-    const attachments = await Attachment.find({ tender: record._id }, 'label scan released').sort({ createdAt: -1 }).limit(100).lean();
+    const attachments = await Attachment.find({ tender: record._id }, attachmentFields).sort({ createdAt: -1 }).limit(100).lean();
     res.page('admin-tender', { title: 'Edit tender', record, errors: {}, duplicates, fields: tenderInputs, attachments, categories: await categoryCatalog() });
   });
   const edit = async (req, res) => {
@@ -86,13 +86,21 @@ export function adminRouter(config) {
     async function retry() {
       const [categories, attachments] = await Promise.all([
         categoryCatalog(),
-        id ? Attachment.find({ tender: id }, 'label scan released').sort({ createdAt: -1 }).limit(100).lean() : [],
+        id ? Attachment.find({ tender: id }, attachmentFields).sort({ createdAt: -1 }).limit(100).lean() : [],
       ]);
       res.status(422).page('admin-tender', { title: id ? 'Edit tender' : 'Add a tender',
         record: { ...existing, ...Object.fromEntries(Object.keys(tenderInputs).map((key) => [key, typeof req.body[key] === 'string' ? req.body[key].slice(0, 5000) : ''])) },
         errors, duplicates, fields: tenderInputs, categories, attachments });
     }
     if (Object.keys(errors).length) return retry();
+    let files;
+    try {
+      files = await prepareAttachments(req.files);
+    } catch (error) {
+      if (!error.attachmentError) throw error;
+      errors.attachments = error.publicMessage;
+      return retry();
+    }
     let target;
     try {
       target = await auditable(req, id ? 'tender.updated' : 'tender.created', async (session) => {
@@ -101,24 +109,28 @@ export function adminRouter(config) {
         if (Object.keys(errors).length) return null;
         if (!id) {
           const [record] = await Tender.create([{ ...data, slug: createSlug(data.title) }], { session });
+          await saveAttachments(req.user._id, record._id, files, session);
           return record._id;
         }
         const update = { $set: data };
         if (amendment) update.$push = { amendments: { note: amendment, at: new Date() } };
         const saved = await Tender.updateOne({ _id: id, deletedAt: null, updatedAt: existing.updatedAt }, update, { session });
+        if (saved.matchedCount) await saveAttachments(req.user._id, id, files, session);
         return saved.matchedCount ? id : null;
       });
     } catch (error) {
-      if (error.code !== 11000) throw error;
-      errors.reference = 'This source and reference identify an existing tender. Check both the register and Trash.';
-      return retry();
-    }
+      if (error.attachmentError) {
+        errors.attachments = error.publicMessage;
+      } else if (error.code === 11000) {
+        errors.reference = 'This source and reference identify an existing tender. Check both the register and Trash.';
+      } else throw error;
+    } finally { await discardAttachments(files); }
     if (Object.keys(errors).length) return retry();
     if (!target) return res.status(409).page('message', { title: 'Tender changed', message: 'Reload the tender and review the latest details before saving.' });
     res.redirect(303, `/admin/tenders/${target}`);
   };
-  router.post('/tenders/new', tenderAccess, edit);
-  router.post('/tenders/:id', tenderAccess, edit);
+  router.post('/tenders/new', tenderAccess, guard('STAFF_WRITE'), tenderUploads, csrf, edit);
+  router.post('/tenders/:id', tenderAccess, guard('STAFF_WRITE'), tenderUploads, csrf, edit);
   router.post('/tenders/:id/publication', tenderAccess, async (req, res) => {
     const action = clean(req.body.action);
     if (!Object.hasOwn(tendersStates, action)) return invalid(res, 'Choose a publication action.');

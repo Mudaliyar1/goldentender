@@ -1,0 +1,28 @@
+  <section class="workspace-panel reading">
+    <h2>Attachment limits</h2>
+    <form method="post" action="/admin/settings/attachments" class="stack-form">
+      <%- include('../partials/csrf') %>
+      <label><span id="attachment-count-label">Maximum files per tender</span>
+        <input type="number" name="attachmentLimit" min="0" max="20" step="1" required value="<%= values.attachmentLimit %>" aria-labelledby="attachment-count-label" aria-describedby="attachment-count-help">
+        <small id="attachment-count-help">Use 0 to disable new uploads. Previously uploaded files are retained.</small>
+      </label>
+      <div class="settings-size-fields">
+        <label><span id="attachment-size-label">Maximum size per file</span>
+          <input type="number" name="attachmentSize" min="0.000000001" step="any" required value="<%= values.attachmentSize %>" aria-labelledby="attachment-size-label">
+        </label>
+        <label><span id="attachment-unit-label">Unit</span><select name="attachmentSizeUnit" aria-labelledby="attachment-unit-label">
+          <option value="MB" <%= values.attachmentSizeUnit === 'MB' ? 'selected' : '' %>>MB</option>
+          <option value="GB" <%= values.attachmentSizeUnit === 'GB' ? 'selected' : '' %>>GB</option>
+        </select></label>
+      </div>
+      <% if (errors.attachmentSize) { %><p class="field-error"><%= errors.attachmentSize %></p><% } %>
+      <p class="muted">Applies to PDF, Word documents and photos attached to tenders. Files can be uploaded in batches of up to five.</p>
+      <button class="button" type="submit">Save upload limits</button>
+    </form>
+  </section>
+  <section class="workspace-panel reading section-space">
+    <h2>Document scanner</h2>
+    <% if (config.attachmentScannerEnabled) { %><p><strong><%= config.attachmentScannerName %></strong> detected. Uploaded documents must pass scanning and be released before users can download them.</p>
+    <% } else { %><p>Scanner not configured. Set <code>CLAMSCAN_PATH</code> to enable scanning and release of PDF and Word uploads.</p><% } %>
+    <% if (config.attachmentScannerKind === 'clamav') { %><p class="muted">ClamAV scans documents up to 2 GB. Documents above its scanning capacity remain private.</p><% } %>
+  </section>

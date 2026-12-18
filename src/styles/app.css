@@ -689,6 +689,18 @@
   .workspace-filter-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12.5rem), 1fr)); gap: .75rem; }
   .workspace-filter-grid input, .workspace-filter-grid select { width: 100%; }
   .site-settings-form { display: grid; gap: 1rem; }
+  .settings-tabs { display: flex; gap: .25rem; overflow-x: auto; margin-bottom: 1.35rem; border-bottom: 1px solid var(--workspace-border); }
+  .settings-tabs a { flex: 0 0 auto; padding: .8rem .9rem; border-bottom: 3px solid transparent; color: #52647b; text-decoration: none; font-weight: 600; font-size: .88rem; }
+  .settings-tabs a:hover { background: #e9eff8; color: var(--workspace-accent); }
+  .settings-tabs a[aria-current="page"] { border-bottom-color: var(--workspace-accent); color: var(--workspace-accent); background: #fff; }
+  @media (max-width: 34rem) {
+    .settings-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .4rem; overflow: visible; border: 0; }
+    .settings-tabs a { display: grid; place-items: center; text-align: center; align-content: center; padding: .6rem .5rem;
+      border: 1px solid var(--workspace-border); border-radius: .35rem; background: #fff; }
+    .settings-tabs a[aria-current="page"] { border-color: var(--workspace-accent); background: #e6edf9; }
+  }
+  .settings-size-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(5rem, auto); gap: .75rem; }
+  .settings-size-fields input, .settings-size-fields select { width: 100%; }
   .settings-block { display: grid; gap: .75rem; margin-bottom: .9rem; }
   .settings-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16.5rem), 1fr)); gap: .8rem 1rem; }
   .settings-grid input, .settings-grid textarea { width: 100%; }
@@ -728,6 +740,11 @@
   .workspace-body td, .workspace-body th { vertical-align: middle; }
   .table-wrap { overflow-x: auto; max-width: 100%; }
   .table-actions-cell { min-width: 12rem; gap: .4rem; }
+  .tender-upload-box { padding: 1rem; border: 1px dashed var(--workspace-border); border-radius: .5rem; background: #f6f8fc; }
+  .tender-upload-box p { margin-top: .4rem; font-size: .85rem; }
+  .tender-download-row { display: flex; align-items: center; justify-content: space-between; gap: .6rem; flex-wrap: wrap; padding-block: .6rem; }
+  .tender-download-row span { display: grid; min-width: 0; overflow-wrap: anywhere; }
+  .tender-download-row small { color: var(--color-muted); }
   .account-status-active { color: #235a43; background: #e3f3ea; border-color: #b8dac8; }
   .account-status-pending, .account-status-invited { color: #754d15; background: #f9f0db; border-color: #ead5a4; }
   .account-status-suspended { color: #7e2727; background: #f9e9e9; border-color: #ecd0d0; }

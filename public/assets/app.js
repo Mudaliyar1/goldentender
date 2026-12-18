@@ -29,6 +29,11 @@ document.addEventListener('keydown', (event) => {
 });
 
 const setupRow = document.querySelector('.setup-code-row');
+for (const form of document.querySelectorAll('[data-attachment-actions]')) {
+  form.addEventListener('submit', event => {
+    if (event.submitter?.value === 'remove' && !window.confirm('Permanently remove this attached file?')) event.preventDefault();
+  });
+}
 const accountRole = document.querySelector('[data-account-role]');
 if (accountRole) {
   const passwordField = document.querySelector('[data-account-password]');

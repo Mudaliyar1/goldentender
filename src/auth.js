@@ -1,9 +1,10 @@
 import { Router } from 'express';
-import { TOTP, Secret } from 'otpauth';
+import { Secret } from 'otpauth';
 import { z } from 'zod';
 import { User } from './db.js';
 import { queueAccountEmail, queueVerificationCode, verificationMinutes, verifyEmailCode } from './mail.js';
-import { digest, finishSession, hashPassword, isStaff, objectId, rotateSession, saveSession, seal, staffProfile, unseal, verifyPassword } from './security.js';
+import { authenticatorFilter, digest, finishSession, hashPassword, mfaUserFields, objectId, requiresMfa, rotateSession, saveSession, seal,
+  staffProfile, unseal, verifiedAuthenticatorStep, verifyPassword } from './security.js';
 import { guard } from './traffic.js';
 
 const accountFields = {
@@ -20,8 +21,8 @@ export const passwordField = z.string().min(12).max(128);
 const tokenFormat = /^[A-Za-z0-9_-]{43}$/;
 const signedInHome = (user) => staffProfile(user)?.home || '/account';
 
-export async function signIn(req, res, user, config) {
-  if (isStaff(user) && config.production) {
+export async function signIn(req, res, user) {
+  if (requiresMfa(user, res.locals.site)) {
     await rotateSession(req);
     req.session.pending = { id: String(user._id), version: user.sessionVersion, until: Date.now() + 5 * 60_000 };
     await saveSession(req.session);
@@ -57,7 +58,7 @@ export function authRouter(config) {
   const linkLimit = guard('AUTH_LINK');
   const mailLimits = [guard('MAIL_IP'), mailDestination, guard('MAIL_DESTINATION')];
   function redirectSignedIn(req, res, next) {
-    if (req.user && (!config.production || !isStaff(req.user) || req.session.mfa)) {
+    if (req.user && (!requiresMfa(req.user, res.locals.site) || req.session.mfa)) {
       return res.redirect(303, signedInHome(req.user));
     }
     next();
@@ -72,13 +73,13 @@ export function authRouter(config) {
     if (!email.success || password.length > 128 || !password) return show(res, 'login', { error: 'Enter a valid email address and password.' }, 422);
     const traffic = req.app.locals.traffic;
     await traffic.loginDelay(email.data);
-    const user = await User.findOne({ email: email.data }, 'verifiedAt suspendedAt role sessionVersion +passwordHash').lean();
+    const user = await User.findOne({ email: email.data }, 'verifiedAt suspendedAt role sessionVersion mfaPersonalEnabled +passwordHash').lean();
     if (!await verifyPassword(password, user?.passwordHash) || user.suspendedAt || !user.verifiedAt) {
       await traffic.loginFailure(email.data);
       return show(res, 'login', { error: 'Sign-in failed. Check your credentials or verify your email.' }, 401);
     }
     await traffic.loginSuccess(email.data);
-    return signIn(req, res, user, config);
+    return signIn(req, res, user);
   });
   router.post('/logout', (req, res, next) => req.session.destroy((error) => {
     if (error) return next(error);
@@ -138,8 +139,12 @@ export function authRouter(config) {
   async function staffChallenge(req, res, next) {
     const pending = req.session.pending;
     if (!pending || pending.until < Date.now() || !objectId(pending.id)) return res.redirect('/login');
-    const user = await User.findById(pending.id, 'role verifiedAt suspendedAt sessionVersion mfaStep +mfaSecret').lean();
-    if (!isStaff(user) || user.suspendedAt || !user.verifiedAt || user.sessionVersion !== pending.version) return res.redirect('/login');
+    const user = await User.findById(pending.id, mfaUserFields).lean();
+    if (!user || user.suspendedAt || !user.verifiedAt || user.sessionVersion !== pending.version) return res.redirect('/login');
+    if (!requiresMfa(user, res.locals.site)) {
+      await finishSession(req, user);
+      return res.redirect(303, signedInHome(user));
+    }
     const secret = user.mfaSecret ? unseal(user.mfaSecret, config.sessionSecret, 'mfa') : req.session.enrolling || new Secret().base32;
     if (!user.mfaSecret) req.session.enrolling = secret;
     res.locals.challenge = { user, secret, setup: !user.mfaSecret };
@@ -148,17 +153,13 @@ export function authRouter(config) {
   router.get('/staff-auth', staffChallenge, (_req, res) => show(res, 'mfa', { setup: res.locals.challenge.setup ? res.locals.challenge.secret : '' }));
   router.post('/staff-auth', guard('STAFF_MFA'), staffChallenge, async (req, res) => {
     const { user, secret, setup } = res.locals.challenge;
-    const authenticator = new TOTP({ secret: Secret.fromBase32(secret), period: 30, digits: 6 });
-    const timestamp = Date.now();
-    const code = req.body?.code;
-    const delta = typeof code === 'string' && /^\d{6}$/.test(code) ? authenticator.validate({ token: code, window: 1, timestamp }) : null;
-    const step = Math.floor(timestamp / 30_000) + delta;
-    if (delta === null || step <= user.mfaStep) return show(res, 'mfa', { error: 'Enter a current authenticator code.', setup: setup ? secret : '' }, 401);
-    const filter = { _id: user._id, sessionVersion: user.sessionVersion, mfaStep: { $lt: step } };
+    const step = verifiedAuthenticatorStep(user, secret, req.body?.code);
+    if (step === null) return show(res, 'mfa', { error: 'Enter a current unused authenticator code.', setup: setup ? secret : '' }, 401);
+    const filter = authenticatorFilter(user, step);
     const update = { mfaStep: step };
     if (setup) {
-      filter.mfaSecret = null;
       update.mfaSecret = seal(secret, config.sessionSecret, 'mfa');
+      update.mfaPersonalEnabled = user.mfaPersonalEnabled === true;
     }
     if (!(await User.updateOne(filter, { $set: update })).modifiedCount) return res.redirect(303, '/login');
     await finishSession(req, user, true);

@@ -74,13 +74,21 @@
       </section>
 
       <section class="detail-section">
-        <h2>Official documents</h2>
-        <% if (!tender.demo && (tender.documents?.length || attachments.length)) { %>
+        <h2>Tender documents and photos</h2>
+        <% if ((!tender.demo && tender.documents?.length) || attachments.length) { %>
           <ul class="text-list">
-            <% for (const doc of tender.documents || []) { %><li><a href="<%= doc.url %>" rel="external noopener noreferrer"><%= doc.label %></a></li><% } %>
-            <% for (const doc of attachments) { %><li><a href="/tenders/<%= tender.slug %>/documents/<%= doc._id %>"><%= doc.label %> (PDF)</a></li><% } %>
+            <% for (const doc of tender.demo ? [] : tender.documents || []) { %>
+              <li class="tender-download-row"><span><strong><%= doc.label %></strong></span>
+                <a class="button secondary button-sm" href="<%= doc.url %>" rel="external noopener noreferrer">Open document</a></li>
+            <% } %>
+            <% for (const doc of attachments) { %>
+              <li class="tender-download-row">
+                <span><strong><%= doc.label %></strong><small><%= doc.filename ? doc.filename.split('.').pop().toUpperCase() : 'PDF' %> · <%= formatAttachmentSize(doc.size) %></small></span>
+                <a class="button button-sm" href="/tenders/<%= tender.slug %>/documents/<%= doc._id %>" download aria-label="Download <%= doc.label %>">Download file</a>
+              </li>
+            <% } %>
           </ul>
-        <% } else { %><p class="muted">Not provided by source</p><% } %>
+        <% } else { %><p class="muted">No released documents available.</p><% } %>
       </section>
 
       <section class="detail-section">

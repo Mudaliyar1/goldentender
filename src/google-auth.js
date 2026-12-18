@@ -8,7 +8,7 @@ import { guard } from './traffic.js';
 
 const route = '/auth/google';
 const lifetime = 10 * 60_000;
-const userFields = 'name email role verifiedAt suspendedAt sessionVersion';
+const userFields = 'name email role verifiedAt suspendedAt sessionVersion mfaPersonalEnabled';
 const validSubject = (value) => typeof value === 'string' && /^[\x21-\x7e]{1,255}$/.test(value);
 
 export function googleRouter(config, client) {
@@ -88,7 +88,7 @@ export function googleRouter(config, client) {
     }
     if (!user) return failure('Use the password provided for your client account and connect Google in account settings.', 403);
     if (user.suspendedAt || !user.verifiedAt) return failure('This website account is unavailable.', 403);
-    return signIn(req, res, user, config);
+    return signIn(req, res, user);
   });
   return router;
 }

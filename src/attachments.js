@@ -1,53 +1,288 @@
 import { spawn } from 'node:child_process';
+import { createHash, randomUUID } from 'node:crypto';
+import { createReadStream, createWriteStream } from 'node:fs';
+import { open, stat, unlink } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Readable, Transform } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import { setInterval, clearInterval } from 'node:timers';
+import { setTimeout as delay } from 'node:timers/promises';
 import { Router } from 'express';
 import mongoose from 'mongoose';
 import multer from 'multer';
-import { Attachment, Audit, Tender } from './db.js';
-import { csrf, digest, objectId, permit } from './security.js';
+import sharp from 'sharp';
+import yauzl from 'yauzl';
+import { Attachment, Audit, SiteSettings, Tender } from './db.js';
+import { csrf, objectId, permit } from './security.js';
 import { guard } from './traffic.js';
 import { clean } from './tenders.js';
+import { attachmentBytes, siteDefaults } from './site-settings.js';
+import { workspaceError } from './workspace-data.js';
 
-export const maxPdfSize = 2 * 1024 * 1024;
-const intake = multer({ storage: multer.memoryStorage(), limits: { files: 1, fields: 2, fileSize: maxPdfSize, parts: 4 } });
+const mb = 1024 * 1024;
+const batchLimit = 5;
+const bucketName = 'tenderFiles';
+const bucket = () => new mongoose.mongo.GridFSBucket(mongoose.connection.db, { bucketName });
+const staging = () => mongoose.connection.collection('attachmentUploads');
+const uploads = multer.diskStorage({
+  destination: (_req, _file, callback) => callback(null, tmpdir()),
+  filename: (req, _file, callback) => {
+    const name = 'golden-tender-' + randomUUID();
+    req.attachmentTempPaths.add(join(tmpdir(), name));
+    callback(null, name);
+  },
+});
+async function removeTemp(path) {
+  for (let attempt = 0; attempt < 4; attempt++) {
+    try { await unlink(path); return; }
+    catch (error) {
+      if (error.code === 'ENOENT') return;
+      if (['EPERM', 'EBUSY', 'EACCES'].includes(error.code) && attempt < 3) await delay(100 * (attempt + 1));
+      else { console.error('Attachment temporary file cleanup failed', error.code); return; }
+    }
+  }
+}
+function parseUpload(field, multiple) {
+  return (req, res, next) => {
+    const limit = attachmentBytes(res.locals.site);
+    req.attachmentTempPaths = new Set();
+    let cleaned = false;
+    const cleanup = () => {
+      if (cleaned) return;
+      cleaned = true;
+      for (const path of req.attachmentTempPaths) void removeTemp(path);
+    };
+    res.once('finish', cleanup);
+    res.once('close', cleanup);
+    req.setTimeout(120_000);
+    const intake = multer({ storage: uploads, limits: {
+      files: multiple ? batchLimit : 1, fields: 50, fieldSize: 6000, fileSize: limit + 1, parts: 56,
+    } });
+    const parser = multiple ? intake.array(field, batchLimit) : intake.single(field);
+    parser(req, res, error => {
+      if (!error) { req.setTimeout(0); return next(); }
+      if (!(error instanceof multer.MulterError)) return next(error);
+      return feedback(res, `Upload ${multiple ? 'up to ' + batchLimit + ' files' : 'one file'} at a time, each up to ${res.locals.site.attachmentSizeLabel}. Check your selection and try again.`);
+    });
+  };
+}
+export const tenderUploads = (req, res, next) => req.is('multipart/form-data') ? parseUpload('files', true)(req, res, next) : next();
+export const attachmentFields = 'label filename mediaType size scan released';
+export function formatAttachmentSize(size) {
+  if (!Number.isFinite(size)) return '';
+  if (size >= 1024 * mb) return (size / (1024 * mb)).toFixed(1) + ' GB';
+  if (size >= mb) return (size / mb).toFixed(1) + ' MB';
+  return Math.max(1, Math.ceil(size / 1024)) + ' KB';
+}
 const unavailable = (res) => res.status(404).page('message', { title: 'Document unavailable', message: 'The requested document is unavailable.' });
 const feedback = (res, message, status = 422) => res.status(status).page('message', { title: 'Document action unavailable', message });
 const route = '/tenders/:id/documents';
 const listUrl = (id) => `/admin/tenders/${id}#documents`;
-const flags = ['scan', 'release', 'withdraw'];
+const flags = ['scan', 'scan-release', 'release', 'withdraw', 'remove'];
+const documentTypes = {
+  pdf: 'application/pdf',
+  doc: 'application/msword',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+};
+const imageTypes = { jpg: 'jpeg', jpeg: 'jpeg', png: 'png', webp: 'webp' };
 
-function isPdf(file) {
-  const buffer = file?.buffer;
-  return file?.mimetype === 'application/pdf' && /\.pdf$/i.test(file.originalname)
-    && buffer?.subarray(0, 5).toString('ascii') === '%PDF-'
-    && buffer.subarray(-1024).includes('%%EOF');
-}
-function scanPdf(executable, buffer) {
-  return new Promise((resolve, reject) => {
-    const child = spawn(executable, ['--no-summary', '-'], { shell: false, windowsHide: true, stdio: ['pipe', 'ignore', 'ignore'] });
-    const timeout = setTimeout(() => {
-      child.kill();
-      reject(new Error('Scanner timed out.'));
-    }, 20_000);
-    child.once('error', reject);
-    child.once('close', (code) => {
-      clearTimeout(timeout);
-      if (code === 0 || code === 1) resolve(code === 0 ? 'clean' : 'blocked');
-      else reject(new Error('Scanner failed.'));
+function wordArchive(path) {
+  return new Promise(resolve => yauzl.open(path, { lazyEntries: true, strictFileNames: true }, (error, zip) => {
+    if (error) return resolve(false);
+    const names = new Set();
+    const stop = () => { zip.close(); resolve(false); };
+    if (zip.entryCount > 4096) return stop();
+    zip.on('error', stop);
+    zip.on('entry', entry => {
+      names.add(entry.fileName);
+      zip.readEntry();
     });
-    child.stdin.on('error', () => {});
-    child.stdin.end(buffer);
+    zip.on('end', () => resolve(names.has('[Content_Types].xml') && names.has('word/document.xml')));
+    zip.readEntry();
+  }));
+}
+async function validDocument(extension, file) {
+  if (extension === 'docx') return wordArchive(file.path);
+  const handle = await open(file.path, 'r');
+  try {
+    const head = Buffer.alloc(Math.min(8, file.size));
+    await handle.read(head, 0, head.length, 0);
+    if (extension === 'doc') return head.equals(Buffer.from('d0cf11e0a1b11ae1', 'hex'));
+    if (extension !== 'pdf' || head.subarray(0, 5).toString('ascii') !== '%PDF-') return false;
+    const tail = Buffer.alloc(Math.min(1024, file.size));
+    await handle.read(tail, 0, tail.length, file.size - tail.length);
+    return tail.includes('%%EOF');
+  } finally { await handle.close(); }
+}
+export function uploadError(message, status = 422) {
+  return Object.assign(workspaceError(status, message), { attachmentError: true });
+}
+
+async function stageFile(path, filename) {
+  const storageId = new mongoose.Types.ObjectId();
+  await staging().insertOne({ _id: storageId, touchedAt: new Date() });
+  const upload = bucket().openUploadStreamWithId(storageId, filename);
+  const hash = createHash('sha256');
+  const stream = new Transform({ transform(chunk, _encoding, callback) { hash.update(chunk); callback(null, chunk); } });
+  const heartbeat = setInterval(() => staging().updateOne({ _id: storageId }, { $set: { touchedAt: new Date() } })
+    .catch(() => console.error('Attachment staging heartbeat failed')), 10 * 60_000);
+  heartbeat.unref();
+  try {
+    await pipeline(createReadStream(path), stream, upload);
+    return { storageId, checksum: hash.digest('hex') };
+  } catch (error) {
+    await discardAttachments([{ storageId }]);
+    throw error;
+  } finally { clearInterval(heartbeat); }
+}
+
+export async function discardAttachments(files = []) {
+  for (const { storageId } of files) {
+    if (!storageId) continue;
+    try {
+      if (await Attachment.exists({ storageId })) continue;
+      // Delete chunks even when an interrupted GridFS upload never created its files document.
+      await mongoose.connection.collection(bucketName + '.chunks').deleteMany({ files_id: storageId });
+      await mongoose.connection.collection(bucketName + '.files').deleteOne({ _id: storageId });
+      await staging().deleteOne({ _id: storageId });
+    } catch (error) { console.error('Attachment storage cleanup failed', error.code || error.name); }
+  }
+}
+
+export async function cleanupAbandonedUploads() {
+  const stale = staging().find({ touchedAt: { $lt: new Date(Date.now() - 24 * 60 * 60_000) } }, { projection: { _id: 1 } });
+  for await (const { _id } of stale) await discardAttachments([{ storageId: _id }]);
+}
+
+async function prepareFile(file, label) {
+    const dot = file.originalname.lastIndexOf('.');
+    const extension = dot > 0 ? file.originalname.slice(dot + 1).toLowerCase() : '';
+    const basename = clean(file.originalname.slice(0, dot).replace(/\p{Cc}/gu, ''), 150) || 'tender-file';
+    const filename = basename + '.' + extension;
+    let path = file.path;
+    let normalized = '';
+    let mediaType = documentTypes[extension];
+    let scan = 'quarantined';
+    if (Object.hasOwn(imageTypes, extension)) {
+      try {
+        const image = sharp(path, { limitInputPixels: 12_000_000, failOn: 'error' });
+        const info = await image.metadata();
+        if (info.format !== imageTypes[extension] || (info.pages || 1) > 1) throw new Error('Invalid image');
+        normalized = path + '.normalized';
+        await image.rotate().toFormat(imageTypes[extension]).toFile(normalized);
+        path = normalized;
+        mediaType = 'image/' + imageTypes[extension];
+        scan = 'clean';
+      } catch {
+        if (normalized) await removeTemp(normalized);
+        throw uploadError('Choose a valid static JPG, PNG or WebP photo.');
+      }
+    } else if (!Object.hasOwn(documentTypes, extension) || !await validDocument(extension, file)) {
+      throw uploadError('Choose a valid PDF, DOC, DOCX, JPG, PNG or WebP file.');
+    }
+    try {
+      const size = (await stat(path)).size;
+      const stored = await stageFile(path, filename);
+      return { label: label || clean(filename, 140), filename, mediaType, size, uploadSize: file.size, scan, ...stored };
+    } finally { if (normalized) await removeTemp(normalized); }
+}
+
+export async function prepareAttachments(files = [], label = '') {
+  const prepared = [];
+  try {
+    for (const file of files) prepared.push(await prepareFile(file, label));
+    return prepared;
+  } catch (error) {
+    await discardAttachments(prepared);
+    throw error;
+  } finally {
+    for (const file of files) await removeTemp(file.path);
+  }
+}
+
+export async function saveAttachments(actor, tender, files, session) {
+  if (!files.length) return;
+  // Serialize uploads for this tender so simultaneous saves respect the same file count.
+  const locked = await Tender.updateOne({ _id: tender, deletedAt: null }, { $inc: { attachmentRevision: 1 } }, { session, timestamps: false });
+  if (!locked.matchedCount) throw uploadError('The tender is unavailable.', 404);
+  const settings = await SiteSettings.findById('site', 'attachmentLimit attachmentMaxMb').session(session).lean();
+  const countLimit = settings?.attachmentLimit ?? siteDefaults.attachmentLimit;
+  const maxSize = attachmentBytes(settings);
+  if (files.some(file => Math.max(file.size, file.uploadSize) > maxSize)) {
+    throw uploadError('A file exceeds the current per-file upload limit.');
+  }
+  const count = await Attachment.countDocuments({ tender }).session(session);
+  if (count + files.length > countLimit) throw uploadError(`This tender allows up to ${countLimit} attached files. Remove a file or reduce the selection.`);
+  const checksums = files.map(file => file.checksum);
+  if (new Set(checksums).size !== checksums.length || await Attachment.exists({ tender, checksum: { $in: checksums } }).session(session)) {
+    throw uploadError('This file is already attached to the tender.', 409);
+  }
+  const records = await Attachment.insertMany(files.map(file => ({
+    tender, uploader: actor, label: file.label, filename: file.filename, mediaType: file.mediaType,
+    size: file.size, storageId: file.storageId, checksum: file.checksum, scan: file.scan,
+  })), { session });
+  await Audit.insertMany(records.map(record => ({
+    actor, action: 'attachment.uploaded', target: String(record._id), detail: String(tender),
+  })), { session });
+  await staging().deleteMany({ _id: { $in: files.map(file => file.storageId) } }, { session });
+}
+
+const attachmentStream = (file) => file.storageId ? bucket().openDownloadStream(file.storageId) : Readable.from([file.bytes]);
+
+async function scanFile(executable, file) {
+  const child = spawn(executable, ['--no-summary', '--alert-exceeds-max=yes', '--max-filesize=2048M', '--max-scansize=2048M', '-'],
+    { shell: false, windowsHide: true, stdio: ['pipe', 'ignore', 'ignore'] });
+  const timeout = setTimeout(() => child.kill(), 180_000);
+  const exit = new Promise((resolve, reject) => {
+    child.once('error', reject);
+    child.once('close', resolve);
   });
+  try {
+    const [code, complete] = await Promise.all([exit, pipeline(attachmentStream(file), child.stdin).then(() => true, () => false)]);
+    if (code === 1) return 'blocked';
+    if (code === 0 && complete) return 'clean';
+    throw new Error('Scanner failed or did not receive the complete file.');
+  } finally { clearTimeout(timeout); }
+}
+
+async function scanWithDefender(executable, file) {
+  const extension = (file.filename || 'document.pdf').split('.').pop().toLowerCase();
+  const safeExtension = ['pdf', 'doc', 'docx'].includes(extension) ? extension : 'bin';
+  const path = join(tmpdir(), 'golden-tender-scan-' + randomUUID() + '.' + safeExtension);
+  try {
+    await pipeline(attachmentStream(file), createWriteStream(path, { flags: 'wx' }));
+    const child = spawn(executable, ['-Scan', '-ScanType', '3', '-File', path, '-DisableRemediation'], {
+      shell: false, windowsHide: true, stdio: 'ignore',
+    });
+    const timeout = setTimeout(() => child.kill(), 180_000);
+    try {
+      const code = await new Promise((resolve, reject) => {
+        child.once('error', reject);
+        child.once('close', resolve);
+      });
+      if (code !== 0) throw new Error('Microsoft Defender did not report a clean scan.');
+      return 'clean';
+    } finally { clearTimeout(timeout); }
+  } finally { await removeTemp(path); }
 }
 
 async function recordChange(actor, tender, action, mutation) {
   return mongoose.connection.transaction(async (session) => {
     const result = await mutation(session);
-    if (result) await Audit.create([{ actor, action: `attachment.${action}`, target: String(result), detail: String(tender) }], { session });
+    if (result) await Audit.create([{ actor, action: `attachment.${action}`, target: String(result._id || result), detail: String(tender) }], { session });
     return result;
   });
 }
-export const sendPdf = (res, attachment) => res.attachment(`tender-document-${attachment._id}.pdf`).type('application/pdf')
-  .set('Content-Security-Policy', "sandbox; default-src 'none'").send(attachment.bytes);
+export async function sendAttachment(res, attachment) {
+  res.attachment(attachment.filename || `tender-document-${attachment._id}.pdf`).type(attachment.mediaType || 'application/pdf')
+    .set('Content-Security-Policy', "sandbox; default-src 'none'");
+  if (!attachment.storageId) return res.send(attachment.bytes);
+  res.set('Content-Length', String(attachment.size));
+  if (res.req.method === 'HEAD') return res.end();
+  res.req.setTimeout(0);
+  return pipeline(attachmentStream(attachment), res);
+}
 
 export function attachmentRouter(config) {
   const router = Router();
@@ -58,42 +293,51 @@ export function attachmentRouter(config) {
     if (!await Tender.exists({ _id: req.params.id, deletedAt: null })) return unavailable(res);
     next();
   });
-  router.post(route, access, guard('UPLOAD'), intake.single('file'), csrf, async (req, res) => {
+  router.post(route, access, guard('UPLOAD'), parseUpload('file', false), csrf, async (req, res) => {
     const tender = req.params.id;
     const label = clean(req.body.label, 140);
-    if (!label || !isPdf(req.file)) return feedback(res, 'Enter a label and upload a PDF of up to 2 MB.');
-    if (!await Tender.exists({ _id: tender })) return unavailable(res);
-    const file = req.file.buffer;
-    const checksum = digest(file);
+    if (!req.file) return feedback(res, 'Choose a file to attach.');
+    let files = [];
     try {
-      await recordChange(req.user._id, tender, 'uploaded', async (session) => {
-        const [attachment] = await Attachment.create([{ tender, label, checksum, bytes: file,
-          size: file.length, uploader: req.user._id }], { session });
-        return attachment._id;
-      });
+      files = await prepareAttachments([req.file], label);
+      await mongoose.connection.transaction(session => saveAttachments(req.user._id, tender, files, session));
     } catch (error) {
+      if (error.attachmentError) return feedback(res, error.publicMessage, error.status);
       if (error.code !== 11000) throw error;
       return feedback(res, 'This file is already attached to the tender.', 409);
-    }
+    } finally { await discardAttachments(files); }
     res.redirect(303, listUrl(tender));
   });
   router.get(route + '/:attachment', access, async (req, res) => {
     const attachment = await Attachment.findOne({ _id: req.params.attachment, tender: req.params.id, scan: 'clean' }).select('+bytes');
-    return attachment ? sendPdf(res, attachment) : unavailable(res);
+    return attachment ? sendAttachment(res, attachment) : unavailable(res);
   });
   router.post(route + '/:attachment', access, guard('UPLOAD'), async (req, res) => {
     const { id: tender, attachment } = req.params;
     const action = clean(req.body.action);
     if (!flags.includes(action)) return feedback(res, 'Choose a supported document action.');
     const filter = { _id: attachment, tender };
+    if (action === 'remove') {
+      const removed = await recordChange(req.user._id, tender, 'removed', async (session) => {
+        const result = await Attachment.findOneAndDelete(filter, { session }).select('storageId').lean();
+        if (result?.storageId) await staging().updateOne({ _id: result.storageId }, { $set: { touchedAt: new Date() } }, { upsert: true, session });
+        return result;
+      });
+      if (removed) await discardAttachments([removed]);
+      return removed ? res.redirect(303, listUrl(tender)) : unavailable(res);
+    }
     let values = { released: action === 'release' };
-    if (action === 'scan') {
+    if (action === 'scan' || action === 'scan-release') {
       if (!config.scanner) return feedback(res, 'A scanner is required. This document remains in quarantine.', 503);
       filter.scan = 'quarantined';
       const file = await Attachment.findOne(filter).select('+bytes');
       if (!file) return unavailable(res);
+      if (config.scannerKind !== 'defender' && file.size > 2 * 1024 * mb) return feedback(res, 'This file exceeds the document scanner’s 2 GB capacity and remains private.', 422);
       try {
-        values = { scan: await scanPdf(config.scanner, file.bytes), scannedAt: new Date(), released: false };
+        req.setTimeout(0);
+        const scan = config.scannerKind === 'defender'
+          ? await scanWithDefender(config.scanner, file) : await scanFile(config.scanner, file);
+        values = { scan, scannedAt: new Date(), released: scan === 'clean' && action === 'scan-release' };
       } catch {
         return feedback(res, 'The scanner did not complete. This document remains in quarantine.', 503);
       }

@@ -1,5 +1,6 @@
 import { argon2, createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
+import { TOTP, Secret } from 'otpauth';
 import { User } from './db.js';
 export { staffRoles } from './db.js';
 
@@ -25,6 +26,23 @@ export function can(user, permission) {
 export const isStaff = (user) => can(user, 'staff');
 export const staffProfile = (user) => isStaff(user) ? staffProfiles[user.role] : undefined;
 export const roleLabel = (role) => staffProfiles[role]?.role || 'Customer';
+export const requiresMfa = (user, site) => Boolean(site?.mfaRequired || user?.mfaPersonalEnabled);
+export const mfaUserFields = 'role verifiedAt suspendedAt sessionVersion mfaPersonalEnabled mfaStep +mfaSecret';
+
+export function verifiedAuthenticatorStep(user, secret, code) {
+  if (typeof code !== 'string' || !/^\d{6}$/.test(code)) return null;
+  const authenticator = new TOTP({ secret: Secret.fromBase32(secret), period: 30, digits: 6 });
+  const timestamp = Date.now();
+  const delta = authenticator.validate({ token: code, window: 1, timestamp });
+  if (delta === null) return null;
+  const step = Math.floor(timestamp / 30_000) + delta;
+  return step > (user.mfaStep ?? -1) ? step : null;
+}
+
+export const authenticatorFilter = (user, step) => ({
+  _id: user._id, verifiedAt: { $ne: null }, suspendedAt: null, sessionVersion: user.sessionVersion,
+  mfaSecret: user.mfaSecret ?? null, $or: [{ mfaStep: { $lt: step } }, { mfaStep: { $exists: false } }],
+});
 
 export const token = () => randomBytes(32).toString('base64url');
 export const digest = (value) => createHash('sha256').update(value).digest('hex');
@@ -65,7 +83,7 @@ export const objectId = (value) => typeof value === 'string' && /^[a-f0-9]{24}$/
 
 export async function loadUser(req, res, next) {
   if (objectId(req.session.uid)) {
-    const user = await User.findById(req.session.uid, 'name email role staffDuty alerts alertsConsentAt verifiedAt suspendedAt sessionVersion +googleSubject').lean();
+    const user = await User.findById(req.session.uid, 'name email role staffDuty alerts alertsConsentAt verifiedAt suspendedAt sessionVersion mfaPersonalEnabled +googleSubject').lean();
     if (user && !user.suspendedAt && user.verifiedAt && user.sessionVersion === req.session.version) {
       const { googleSubject, ...profile } = user;
       req.user = { ...profile, googleConnected: Boolean(googleSubject) };
@@ -90,7 +108,7 @@ export function requireUser(req, res, next) {
   next();
 }
 export const permit = (permission) => (req, res, next) => {
-  if (!can(req.user, permission) || (req.app.locals.config.production && !req.session.mfa)) {
+  if (!can(req.user, permission) || (requiresMfa(req.user, res.locals.site) && !req.session.mfa)) {
     return res.status(403).page('message', { title: 'Access denied', message: 'Your account does not have access to this page.' });
   }
   next();
@@ -99,6 +117,6 @@ export const rotateSession = (req) => new Promise((resolve, reject) => req.sessi
 export const saveSession = (session) => new Promise((resolve, reject) => session.save((error) => error ? reject(error) : resolve()));
 export const finishSession = async (req, user, mfa = false) => {
   await rotateSession(req);
-  Object.assign(req.session, { uid: String(user._id), version: user.sessionVersion, mfa });
+  Object.assign(req.session, { uid: String(user._id), version: user.sessionVersion, mfa, authenticatedAt: Date.now() });
   await saveSession(req.session);
 };

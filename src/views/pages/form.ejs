@@ -31,7 +31,7 @@
     </form>
     <% if (formKey === 'login') { %>
       <div class="form-links"><a href="/recover">Forgot password?</a></div>
-    <% } else if (formKey === 'recover' || formKey === 'resend') { %>
+    <% } else if (formKey === 'recover' || formKey === 'resend' || formKey === 'mfa') { %>
       <div class="form-links"><a href="/login">Back to sign in</a></div>
     <% } else if (formKey === 'verifyCode') { %>
       <div class="form-links"><a href="/resend">Resend verification code</a><a href="/login">Back to sign in</a></div>
