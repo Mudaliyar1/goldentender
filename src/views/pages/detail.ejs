@@ -13,7 +13,7 @@
         </div>
         <h1><%= tender.title %></h1>
         <p class="notice-authority"><span class="muted">Issuing authority</span> · <%= tender.authority || 'Not provided by source' %></p>
-        <% if (tender.reference) { %><p class="muted mono-inline">Reference <%= tender.reference %></p><% } %>
+        <% if (tender.publicReference) { %><p class="muted mono-inline">Reference <%= tender.publicReference %></p><% } %>
         <% if (browseLinks.length) { %><nav class="discovery-links" aria-label="Related tender listings">
           <% for (const entry of browseLinks) { %><a href="<%= entry.href %>"><%= entry.name %></a><% } %>
         </nav><% } %>

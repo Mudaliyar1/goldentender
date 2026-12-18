@@ -12,6 +12,7 @@ import { loadConfig } from '../src/config.js';
 import { Attachment, Audit, ClientRequest, Directory, Enquiry, ImportRun, Job, migrateAccountRoles, migrateMfaPreferences, SavedSearch, SavedTender, SiteSettings, Tender, TrafficCounter, User } from '../src/db.js';
 import { findAlertMatches, processMail, queueVerificationCode } from '../src/mail.js';
 import { hashPassword, seal } from '../src/security.js';
+import { migrateTenderReferences } from '../src/tender-references.js';
 import { csrfToken, password, testDatabase, testUser } from './harness.js';
 
 let runtime;
@@ -65,7 +66,9 @@ test('staff can preview, publish and correct an import while private records sta
   const published = await request(runtime.app).get(noticePath).expect(200).expect(/View official notice/);
   assert.doesNotMatch(published.text, /Private provenance/);
   assert.match(published.headers['content-security-policy'], /object-src 'none'/);
-  await request(runtime.app).get('/tenders?q=GT-IMPORT-001&state=Maharashtra').expect(200).expect(/District library retrofit/);
+  assert.match(draft.publicReference, /^(?:0[1-9]|1[0-2])-GT-\d{6,}$/);
+  await request(runtime.app).get('/tenders').query({ q: draft.publicReference, state: 'Maharashtra' }).expect(200).expect(/District library retrofit/);
+  await request(runtime.app).get('/tenders?q=GT-IMPORT-001').expect(200).expect(/No tenders found/);
 
   const correction = await importFile(staff, 'correction.csv');
   await staff.get(correction).expect(200).expect(/Apply correction/);
@@ -80,7 +83,10 @@ test('staff can preview, publish and correct an import while private records sta
   assert.equal(await Audit.countDocuments({ actor: adminUser._id, action: 'import.complete' }), 2);
 
   const searchApp = createApp({ ...runtime.config, searchMode: 'text', indexing: true, sitemapCacheMs: 0 }, { store: new MemoryStore() });
-  await request(searchApp).get('/tenders?q=gtimport001&sort=closing-soon').expect(200).expect(/revised date/);
+  assert.equal(corrected.publicReference, draft.publicReference);
+  await request(searchApp).get('/tenders').query({ q: draft.publicReference, sort: 'closing-soon' }).expect(200).expect(/revised date/);
+  await request(searchApp).get('/tenders?q=gtimport001').expect(200).expect(/No tenders found/);
+  await request(searchApp).get('/tenders?q=library').expect(200).expect(/revised date/);
   await request(searchApp).get('/sitemap.xml').expect(200).expect(new RegExp(draft.slug));
   const textSitemap = await request(searchApp).get('/sitemap.txt').expect(200).expect('Content-Type', /text\/plain/);
   assert.ok(textSitemap.text.split('\n').includes(runtime.config.origin + noticePath));
@@ -1239,6 +1245,96 @@ test('released files on published demo tenders can be downloaded locally and rem
   await Attachment.updateOne({ _id: doc._id }, { $set: { released: false } });
   await request(runtime.app).get(download).expect(404);
   await request(runtime.app).get(path).expect(200).expect((result) => assert.doesNotMatch(result.text, /Download Example demo PDF/));
+});
+
+test('public tender references use monthly serials, preserve prior lookups and remain fixed on edits', async () => {
+  const legacyCode = 'GT-1234567890ABCDEF-999';
+  const old = await Tender.create({ title: 'Existing reference migration', slug: 'old-reference-test',
+    reference: 'ARCHIVE-PRIVATE-572', referenceKey: 'archiveprivate572', publicReference: legacyCode,
+    dummyNumber: '1234567890', referenceSequence: 999, createdAt: new Date('2035-01-10T00:00:00Z'), publication: 'published' });
+  const january = await Tender.create({ title: 'January migration', slug: 'january-reference-test',
+    createdAt: new Date('2035-01-31T18:29:59Z'), publication: 'archived' });
+  const february = await Tender.create({ title: 'February migration', slug: 'february-reference-test',
+    createdAt: new Date('2035-01-31T18:30:00Z'), deletedAt: new Date() });
+  const nextYear = await Tender.create({ title: 'Next January migration', slug: 'next-january-reference-test',
+    createdAt: new Date('2036-01-10T00:00:00Z'), publication: 'published' });
+  await migrateTenderReferences();
+  const migrated = await Tender.findById(old._id).lean();
+  assert.equal(migrated.publicReference, '01-GT-000001');
+  assert.equal(migrated.dummyNumber, '000001');
+  assert.equal(migrated.referencePeriod, '2035-01');
+  assert.ok(migrated.publicReferenceHistory.includes(legacyCode));
+  assert.equal((await Tender.findById(january._id).lean()).publicReference, '01-GT-000002');
+  assert.equal((await Tender.findById(february._id).lean()).publicReference, '02-GT-000001');
+  assert.equal((await Tender.findById(nextYear._id).lean()).publicReference, '01-GT-000001');
+  await migrateTenderReferences();
+  assert.equal((await Tender.findById(old._id).lean()).publicReference, migrated.publicReference);
+  await request(runtime.app).get('/tenders').query({ q: legacyCode }).expect(200).expect(/Existing reference migration/);
+  await request(runtime.app).get('/tenders').query({ q: '01-GT-000001' }).expect(200)
+    .expect(/Existing reference migration/).expect(/Next January migration/);
+  const adminUser = await testUser('reference-admin@example.org', 'admin');
+  const rootUser = await testUser('reference-root@example.org', 'superadmin');
+  const staffUser = await testUser('reference-staff@example.org', 'staff');
+  const app = createApp(runtime.config, { store: new MemoryStore() });
+  const [admin, root, staff] = [request.agent(app), request.agent(app), request.agent(app)];
+  for (const [agent, user] of [[admin, adminUser], [root, rootUser], [staff, staffUser]]) {
+    assert.equal((await login(agent, user.email)).status, 303);
+  }
+  const add = '/admin/tenders/new';
+  const form = await admin.get(add).expect(200);
+  const dummy = form.text.match(/value="(\d+)" name="dummyNumber" readonly/)?.[1];
+  assert.ok(dummy);
+  const fields = { title: 'Reference demo PRIVATE-REF-901', reference: 'PRIVATE-REF-901', source: 'Reference test',
+    authority: 'Example issuing authority', officialUrl: 'https://example.org/tender', summary: 'Notice PRIVATE-REF-901' };
+  await admin.post(add).type('form').send({ _csrf: csrfToken(form.text), ...fields, dummyNumber: 'forged', publicReference: 'forged' }).expect(303);
+  const first = await Tender.findOne({ reference: fields.reference }).lean();
+  assert.equal(first.dummyNumber, dummy);
+  assert.match(first.publicReference, /^(?:0[1-9]|1[0-2])-GT-\d{6,}$/);
+  assert.equal(first.type, null);
+  const secondFields = { ...fields, title: 'Another reference demo', reference: 'PRIVATE-REF-902', summary: '' };
+  await post(admin, add, add, secondFields);
+  const second = await Tender.findOne({ reference: secondFields.reference }).lean();
+  assert.equal(second.referenceSequence, first.referenceSequence + 1);
+  assert.ok(first.publicReference.endsWith('-GT-' + first.dummyNumber));
+  assert.ok(second.publicReference.endsWith('-GT-' + second.dummyNumber));
+  const edit = '/admin/tenders/' + first._id;
+  await post(admin, edit, edit + '/publication', { action: 'publish' });
+  const publicPath = '/tenders/' + first.slug;
+  const page = await request(app).get(publicPath).expect(200);
+  assert.ok(page.text.includes(first.publicReference));
+  assert.doesNotMatch(page.text, /PRIVATE-REF-901/i);
+  for (const publicApp of [app, createApp({ ...runtime.config, searchMode: 'text' }, { store: new MemoryStore() })]) {
+    await request(publicApp).get('/tenders').query({ q: first.publicReference.toLowerCase() }).expect(200).expect(/Reference demo/);
+    await request(publicApp).get('/tenders').query({ q: first.reference }).expect(200).expect(/No tenders found/);
+  }
+  for (const agent of [admin, root, staff]) {
+    await agent.get('/admin/tenders').query({ q: first.publicReference }).expect(200).expect(/PRIVATE-REF-901/);
+  }
+  const latest = await Tender.findById(first._id).lean();
+  await post(admin, edit, edit, { ...fields, reference: 'PRIVATE-REF-903', amendment: 'Correct source reference', version: latest.updatedAt.toISOString() });
+  const edited = await Tender.findById(first._id).lean();
+  assert.equal(edited.publicReference, first.publicReference);
+  assert.equal(edited.dummyNumber, first.dummyNumber);
+  assert.equal(edited.referenceSequence, first.referenceSequence);
+  assert.equal(edited.referencePeriod, first.referencePeriod);
+  assert.deepEqual(edited.publicReferenceHistory, first.publicReferenceHistory);
+  await request(app).get(publicPath).expect(200).expect(result => assert.doesNotMatch(result.text, /PRIVATE-REF-90[13]/i));
+  await request(app).get('/tenders').query({ q: edited.publicReference }).expect(200).expect(result => assert.ok(result.text.includes(edited.publicReference)));
+  for (const agent of [admin, root, staff]) {
+    await agent.get('/admin/tenders').query({ q: edited.publicReference }).expect(200).expect(/PRIVATE-REF-903/);
+  }
+  const correction = await admin.get(edit).expect(200);
+  await admin.post(edit).type('form').send({ _csrf: csrfToken(correction.text), ...fields, reference: edited.reference,
+    amendment: 'Update title only', version: edited.updatedAt.toISOString() }).expect(303);
+  assert.equal((await Tender.findById(first._id).lean()).publicReference, edited.publicReference);
+  await post(admin, edit + '/delete', edit + '/delete', {});
+  await admin.get('/admin/tenders').query({ q: first.publicReference, view: 'trash' }).expect(200).expect(/PRIVATE-REF-903/);
+  await post(admin, add, add, { ...secondFields, title: 'Third reference demo', reference: 'PRIVATE-REF-904' });
+  const third = await Tender.findOne({ reference: 'PRIVATE-REF-904' }).lean();
+  assert.equal(third.referenceSequence, second.referenceSequence + 1);
+  const trash = '/admin/tenders?view=trash';
+  await post(admin, trash, edit + '/restore', {});
+  assert.equal((await Tender.findById(first._id).lean()).publicReference, edited.publicReference);
 });
 
 test('workspace filter panels apply scoped filters and preserve options across pages and Trash', async () => {

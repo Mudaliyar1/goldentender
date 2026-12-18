@@ -2,12 +2,14 @@ import mongoose from 'mongoose';
 import { loadConfig } from './config.js';
 import { connectDatabase, models } from './db.js';
 import { runMailWorker } from './mail-worker.js';
+import { migrateTenderReferences } from './tender-references.js';
 
 const controller = new AbortController();
 for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => controller.abort());
 try {
   const config = loadConfig();
   await connectDatabase(config);
+  await migrateTenderReferences();
   if (!config.production) await Promise.all(models.map((model) => model.init()));
   console.log('Golden Tender worker started.');
   await runMailWorker(config, controller.signal);

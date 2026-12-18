@@ -29,7 +29,7 @@
             <tbody>
               <% for (const row of records) { %>
                 <tr>
-                  <th scope="row"><%= row.title %><% if (row.reference) { %><small><%= row.reference %></small><% } %></th>
+                  <th scope="row"><%= row.title %><% if (row.reference) { %><small>Original: <%= row.reference %></small><% } %><% if (row.publicReference) { %><small>Public: <%= row.publicReference %></small><% } %></th>
                   <td><%= row.source %></td>
                   <td><% if (trash) { %><%= formatDate(row.deletedAt) %><% } else { %><span class="badge badge-<%= row.publication %>"><%= row.publication %></span><% } %></td>
                   <td><%= row.visibility %></td>

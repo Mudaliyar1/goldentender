@@ -63,6 +63,10 @@
           <% } %>
           <% if (errors[field]) { %><span id="<%= errorAttrs %>" class="field-error"><%= errors[field] %></span><% } %>
         </label>
+        <% if (field === 'reference') { %>
+          <label><span>Dummy number (monthly serial)</span><input value="<%= record.dummyNumber || '' %>" name="dummyNumber" readonly></label>
+          <label class="full-row"><span>Public reference number</span><input value="<%= record.publicReference || '' %>" placeholder="Generated when saved" readonly><% if (!record._id) { %><small class="muted">Next available number. The final number is assigned when saved.</small><% } %></label>
+        <% } %>
       <% } %>
       <div class="full-row tender-upload-box">
         <label><span>Attach documents or photos (optional)</span>

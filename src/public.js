@@ -5,7 +5,7 @@ import { contentTitles } from './admin.js';
 import { emailField, nameField } from './auth.js';
 import { objectId } from './security.js';
 import { guard } from './traffic.js';
-import { directoryKinds, findTenders, listFields, publicFields, publicTender, slugify, statuses, textFilters, urlSafe } from './tenders.js';
+import { directoryKinds, findTenders, listFields, publicFields, publicNotice, publicTender, redactReference, slugify, statuses, textFilters, urlSafe } from './tenders.js';
 import { attachmentFields, sendAttachment } from './attachments.js';
 import { createSeo, geoMeta, indexableKinds, landingLink, parentKind, seoFilter } from './seo.js';
 
@@ -26,7 +26,7 @@ const contentDefaults = {
 };
 const guides = [
   { title: 'Find a tender', text: 'Use the keyword search for a notice title or reference number. Browse by state or category, then narrow the results with the available filters.', href: '/tenders', link: 'Search published tenders' },
-  { title: 'Read the notice fields', text: 'The issuing authority and reference number identify each notice and help you locate it on the official portal. Estimated value, earnest money deposit and document fees are shown separately when the source provides them.' },
+  { title: 'Read the notice fields', text: 'Use the public reference to find a notice on Golden Tender. Open the official source for the authority’s submission instructions. Estimated value, earnest money deposit and document fees are shown separately when provided.' },
   { title: 'Check amendments and deadlines', text: 'Always verify the official notice on the issuing authority portal for corrigenda, amendments, revised closing deadlines and submission instructions before bidding. Dates include time and IST time zone when supplied by the source.', href: 'https://eprocure.gov.in/cppp/', link: 'Central Public Procurement Portal' },
   { title: 'Save a search', text: 'Sign in to save a set of filters. Enable email alerts in your account to receive matching published notices.', href: '/login', link: 'Sign in to save searches' },
 ];
@@ -89,7 +89,7 @@ export function publicRouter(config) {
       Tender.countDocuments({ ...visibility, status: 'open', closingDay: { $gte: todayIst } }).maxTimeMS(3000),
     ]);
     res.page('home', { title: 'Find tenders in India', description: 'Search Indian tender notices by keyword, reference, location or issuing authority.',
-      canonical: '/', index: true, notices, groups, stats: { totalCount, openCount, activeClosingCount }, section: 'home' });
+      canonical: '/', index: true, notices: notices.map(publicNotice), groups, stats: { totalCount, openCount, activeClosingCount }, section: 'home' });
   });
   router.get('/tenders', guard('SEARCH'), async (req, res) => {
     const [results, options] = await Promise.all([
@@ -107,11 +107,12 @@ export function publicRouter(config) {
   });
   router.get('/tenders/:slug', async (req, res) => {
     if (!/^[a-z0-9-]{1,110}$/.test(req.params.slug)) return missing(res);
-    const tender = await Tender.findOne({ ...visibility, slug: req.params.slug }, publicFields).lean();
-    if (!tender) return missing(res);
+    const record = await Tender.findOne({ ...visibility, slug: req.params.slug }, publicFields).lean();
+    if (!record) return missing(res);
+    const tender = publicNotice(record);
     const [attachments, browseLinks] = await Promise.all([
       Attachment.find({ tender: tender._id, scan: 'clean', released: true }, attachmentFields).limit(100).lean(),
-      noticeBrowseLinks(tender),
+      noticeBrowseLinks(record),
     ]);
     const canonical = `/tenders/${tender.slug}`;
     const location = [tender.city, tender.state].filter(Boolean).join(', ') || 'India';
@@ -135,8 +136,9 @@ export function publicRouter(config) {
     };
     res.page('detail', { title: tender.title, description,
       canonical, ogType: 'article', geo: geoMeta({ state: tender.state, city: tender.city }),
-      index: !tender.demo && indexed(req), section: 'tenders', tender, attachments, browseLinks,
-      breadcrumbs: [homeCrumb, tenderCrumb, { href: canonical, name: tender.reference || 'Tender notice' }],
+      index: !tender.demo && indexed(req), section: 'tenders', tender, browseLinks,
+      attachments: attachments.map(doc => ({ ...doc, label: redactReference(doc.label, record), filename: redactReference(doc.filename, record) })),
+      breadcrumbs: [homeCrumb, tenderCrumb, { href: canonical, name: tender.publicReference || 'Tender notice' }],
       jsonLd: {
         '@type': 'WebPage',
         name: tender.title,
@@ -144,7 +146,7 @@ export function publicRouter(config) {
         ...(tender.publishedAt ? { datePublished: tender.publishedAt.toISOString() } : {}),
         ...(tender.updatedAt ? { dateModified: tender.updatedAt.toISOString() } : {}),
         ...(tender.closingDate ? { expires: tender.closingDate } : {}),
-        ...(tender.reference ? { identifier: tender.reference } : {}),
+        ...(tender.publicReference ? { identifier: tender.publicReference } : {}),
         ...(tender.officialUrl && !tender.demo ? { isBasedOn: tender.officialUrl } : {}),
         spatialCoverage: service.areaServed,
         mainEntity: service,
@@ -152,10 +154,12 @@ export function publicRouter(config) {
   });
   router.get('/tenders/:slug/documents/:id', async (req, res) => {
     if (!objectId(req.params.id)) return missing(res);
-    const notice = await Tender.findOne({ ...visibility, slug: req.params.slug }, '_id').lean();
+    const notice = await Tender.findOne({ ...visibility, slug: req.params.slug }, '_id reference referenceHistory publicReference').lean();
     if (!notice) return missing(res);
     const document = await Attachment.findOne({ _id: req.params.id, tender: notice._id, scan: 'clean', released: true }).select('+bytes');
-    return document ? sendAttachment(res, document) : missing(res);
+    if (!document) return missing(res);
+    document.filename = redactReference(document.filename, notice);
+    return sendAttachment(res, document);
   });
   router.get('/browse', async (req, res) => res.page('browse', { title: 'Browse tenders', section: 'browse',
     description: 'Find notices by state, city, category, issuing authority or source.', canonical: '/browse', index: indexed(req),

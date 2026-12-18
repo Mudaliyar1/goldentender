@@ -3,8 +3,8 @@ import { z } from 'zod';
 import { Tender } from './db.js';
 
 export const publicTender = Object.freeze({ publication: 'published', visibility: 'public', deletedAt: null });
-export const publicFields = 'title slug reference authority department source officialUrl type category subcategory state city summary eligibility duration demo status publishedAt sourceCheckedAt noticeDate preBidDate clarificationDate closingDate openingDate value emd fee documents amendments';
-export const listFields = 'title slug reference authority state city category source status closingDate publishedAt demo';
+export const publicFields = 'title slug reference referenceHistory publicReference authority department source officialUrl type category subcategory state city summary eligibility duration demo status publishedAt sourceCheckedAt noticeDate preBidDate clarificationDate closingDate openingDate value emd fee documents amendments';
+export const listFields = 'title slug reference referenceHistory publicReference authority state city category source status closingDate publishedAt demo';
 export const statuses = ['open', 'closed', 'cancelled', 'awarded', 'unknown'];
 export const dateFields = ['noticeDate', 'preBidDate', 'clarificationDate', 'closingDate', 'openingDate'];
 export const directoryKinds = {
@@ -22,8 +22,8 @@ export const rangeFilters = {
 };
 export const sortOptions = { latest: 'Latest published', 'closing-soon': 'Closing date', 'highest-value': 'Highest value' };
 export const tenderInputs = {
-  title: 'Tender title', reference: 'Reference number', authority: 'Issuing authority', department: 'Department',
-  source: 'Source name', officialUrl: 'Official notice URL', type: 'Tender type', category: 'Category',
+  title: 'Tender title', reference: 'Original reference number', authority: 'Issuing authority', department: 'Department',
+  source: 'Source name', officialUrl: 'Official notice URL', type: 'Tender type (optional)', category: 'Category',
   subcategory: 'Subcategory', state: 'State', city: 'City or district', summary: 'Summary',
   eligibility: 'Eligibility', duration: 'Contract duration', provenance: 'Internal provenance',
   noticeDate: 'Publication date', preBidDate: 'Pre-bid meeting', clarificationDate: 'Clarification deadline',
@@ -127,19 +127,55 @@ export function readFilters(query) {
 }
 
 const escapePattern = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+export function redactReference(value, record) {
+  if (typeof value !== 'string') return value;
+  const references = [record.reference, ...(record.referenceHistory || [])].filter(reference => typeof reference === 'string' && reference.length >= 3)
+    .sort((a, b) => b.length - a.length);
+  for (const reference of references) {
+    value = value.replace(new RegExp(escapePattern(reference), 'gi'), () => record.publicReference || 'Reference withheld');
+  }
+  return value;
+}
+export function publicNotice(record) {
+  const safe = { ...record };
+  delete safe.reference;
+  const redact = value => redactReference(value, record);
+  for (const field of ['title', 'authority', 'department', 'source', 'summary', 'eligibility', 'duration']) {
+    if (safe[field]) safe[field] = redact(safe[field]);
+  }
+  if (safe.documents) safe.documents = safe.documents.map(document => ({ ...document, label: redact(document.label) }));
+  if (safe.amendments) safe.amendments = safe.amendments.map(amendment => ({ ...amendment, note: redact(amendment.note) }));
+  delete safe.referenceKey;
+  delete safe.referenceHistory;
+  delete safe.referenceHistoryKeys;
+  delete safe.dummyNumber;
+  delete safe.referenceSequence;
+  delete safe.referencePeriod;
+  delete safe.publicReferenceSource;
+  delete safe.publicReferenceHistory;
+  return safe;
+}
 export function tenderQuery(filters, mode = 'regex') {
   const query = { ...publicTender };
   const keyword = filters.q;
   if (keyword) {
     const normalized = referenceKey(keyword);
-    if (mode === 'text') {
+    const exactPublicReference = /^(?:(?:0[1-9]|1[0-2])-GT-\d{6,}|GT-[A-F0-9]{16}-\d+)$/i.test(keyword);
+    if (exactPublicReference) {
+      const code = keyword.toUpperCase();
+      query.$or = [{ publicReference: code }, { publicReferenceHistory: code }];
+    } else if (mode === 'text') {
       const terms = keyword.match(/[\p{L}\p{N}]+/gu)?.join(' ');
       if (terms) query.$text = { $search: [terms, normalized !== terms.toLowerCase() ? normalized : null].filter(Boolean).join(' ') };
-      else query.reference = keyword;
+      else query.publicReference = keyword;
     } else {
-      const exact = normalized ? [{ referenceKey: normalized }] : [];
       const partial = new RegExp(escapePattern(keyword), 'i');
-      query.$or = ['title', 'reference', 'authority', 'summary'].map((field) => ({ [field]: partial })).concat(exact);
+      query.$or = ['title', 'publicReference', 'authority', 'summary'].map((field) => ({ [field]: partial }));
+    }
+    if (!exactPublicReference && normalized) {
+      query.referenceKey = { $ne: normalized };
+      query.referenceHistoryKeys = { $ne: normalized };
+      query.reference = { $not: new RegExp('^' + escapePattern(keyword) + '$', 'i') };
     }
   }
   for (const name of [...Object.keys(textFilters), 'status']) if (filters[name]) query[name] = filters[name];
@@ -150,6 +186,11 @@ export function tenderQuery(filters, mode = 'regex') {
     }
   }
   return query;
+}
+
+export function rememberReference(update, existing, next) {
+  if (!existing.reference || existing.reference === next) return;
+  update.$addToSet = { referenceHistory: existing.reference, referenceHistoryKeys: referenceKey(existing.reference) };
 }
 
 const perPage = 20;
@@ -171,7 +212,7 @@ export async function findTenders(query, mode, fixed = {}, includeDemo = true) {
     records,
     Tender.countDocuments(filter).maxTimeMS(3000),
   ]);
-  return { items, total, filters, sort, page, pages: Math.min(100, Math.ceil(total / perPage)) };
+  return { items: items.map(publicNotice), total, filters, sort, page, pages: Math.min(100, Math.ceil(total / perPage)) };
 }
 
 export function searchUrl(filters = {}, extra = {}, pathname = '/tenders') {

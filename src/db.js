@@ -2,7 +2,7 @@ import dns from 'node:dns';
 import mongoose from 'mongoose';
 
 const { Schema } = mongoose;
-const model = (name, definition) => mongoose.model(name, new Schema(definition, { timestamps: true }));
+const model = (name, definition, options = {}) => mongoose.model(name, new Schema(definition, { timestamps: true, ...options }));
 const ref = (name, required = true) => ({ type: Schema.Types.ObjectId, ref: name, required });
 const money = new Schema({ minor: Number, currency: String }, { _id: false });
 
@@ -65,6 +65,9 @@ Directory.schema.index({ kind: 1, deletedAt: 1, name: 1 });
 export const Tender = model('Tender', {
   title: { type: String, required: true }, slug: { type: String, required: true, unique: true },
   reference: String, referenceKey: String, authority: String, department: String, source: String,
+  dummyNumber: String, publicReference: String, referenceSequence: Number, referencePeriod: String,
+  referenceHistory: [String], referenceHistoryKeys: [String],
+  publicReferenceHistory: [String],
   officialUrl: String, type: String, category: String, subcategory: String, state: String, city: String,
   summary: String, eligibility: String, duration: String, provenance: String,
   demo: { type: Boolean, default: false },
@@ -78,15 +81,20 @@ export const Tender = model('Tender', {
   documents: [{ label: String, url: String, _id: false }],
   attachmentRevision: { type: Number, default: 0 },
   amendments: [{ note: String, at: Date, _id: false }],
-});
+}, { autoIndex: false });
 Tender.schema.index({ source: 1, referenceKey: 1 }, {
   unique: true, partialFilterExpression: { referenceKey: { $type: 'string' } },
 });
-Tender.schema.index({ title: 'text', reference: 'text', referenceKey: 'text', authority: 'text', summary: 'text' }, {
-  weights: { referenceKey: 12, reference: 10, title: 8, authority: 3 }, default_language: 'none',
+Tender.schema.index({ title: 'text', publicReference: 'text', authority: 'text', summary: 'text' }, {
+  name: 'tender_public_search', weights: { publicReference: 10, title: 8, authority: 3 }, default_language: 'none',
 });
 Tender.schema.index({ reference: 1 });
 Tender.schema.index({ referenceKey: 1 });
+Tender.schema.index({ publicReference: 1 }, { name: 'public_reference_lookup', sparse: true });
+Tender.schema.index({ publicReferenceHistory: 1 });
+Tender.schema.index({ referencePeriod: 1, referenceSequence: 1 }, {
+  unique: true, partialFilterExpression: { referencePeriod: { $type: 'string' }, referenceSequence: { $type: 'number' } },
+});
 Tender.schema.index({ deletedAt: 1, updatedAt: -1, _id: -1 });
 Tender.schema.index({ publication: 1, visibility: 1, deletedAt: 1, demo: 1, _id: 1 });
 for (const field of ['publishedAt', 'state', 'city', 'category', 'subcategory', 'authority', 'source', 'type', 'status',

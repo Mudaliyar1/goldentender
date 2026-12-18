@@ -4,6 +4,7 @@ import { createApp } from './app.js';
 import { cleanupAbandonedUploads } from './attachments.js';
 import { loadConfig } from './config.js';
 import { configureDocumentScanner } from './document-scanner.js';
+import { migrateTenderReferences } from './tender-references.js';
 import { connectDatabase, migrateAccountRoles, migrateMfaPreferences, models } from './db.js';
 import { runMailWorker } from './mail-worker.js';
 
@@ -12,8 +13,12 @@ try {
   await connectDatabase(config);
   const migratedAccounts = await migrateAccountRoles();
   await migrateMfaPreferences();
+  await migrateTenderReferences();
   if (migratedAccounts) console.log(`Updated roles for ${migratedAccounts} existing accounts.`);
-  if (!config.production) await Promise.all(models.map((model) => model.init()));
+  if (!config.production) {
+    await Promise.all(models.map((model) => model.init()));
+    await mongoose.model('Tender').createIndexes();
+  }
   const controller = new AbortController();
   const server = createApp(config).listen(config.port, config.bindHost);
   await once(server, 'listening');

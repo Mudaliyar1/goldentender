@@ -60,7 +60,7 @@ export async function listPage({ model, filter, fields, sort, query, panel, size
 }
 
 export const tenderControls = [
-  keyword(['title', 'reference', 'authority']), choice('publication', 'Publication', ['draft', 'published', 'archived']),
+  keyword(['title', 'reference', 'referenceHistory', 'publicReference', 'publicReferenceHistory', 'authority'], 'q', 'Title, original or public reference'), choice('publication', 'Publication', ['draft', 'published', 'archived']),
   choice('status', 'Tender status', statuses), choice('visibility', 'Visibility', ['public', 'restricted']),
   exact('category', 'Category'), exact('subcategory', 'Subcategory'), exact('state', 'State'),
   exact('city', 'City or district'), exact('source', 'Source'), ...dates('updatedAt', 'Last updated'),

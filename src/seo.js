@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { Content, Directory, Tender } from './db.js';
-import { formatDate, formatMoney, publicTender, slugify } from './tenders.js';
+import { formatDate, formatMoney, publicNotice, publicTender, slugify } from './tenders.js';
 
 export const indexableKinds = ['state', 'city', 'category', 'subcategory', 'authority'];
 export const parentKind = { city: 'state', subcategory: 'category' };
@@ -258,7 +258,7 @@ async function buildLlmsDigest(origin, site, full = false) {
       { $group: { _id: '$authority', count: { $sum: 1 } } }, { $sort: { count: -1, _id: 1 } }, { $limit: 10 },
     ]).option({ maxTimeMS: 3000 }),
     full
-      ? Tender.find(sitemapNoticeFilter, 'title slug reference authority state city category status closingDate value officialUrl summary publishedAt')
+      ? Tender.find(sitemapNoticeFilter, 'title slug reference referenceHistory publicReference authority state city category status closingDate value officialUrl summary publishedAt')
         .sort({ publishedAt: -1, _id: -1 }).limit(40).maxTimeMS(4000).lean()
       : Promise.resolve([]),
   ]);
@@ -311,12 +311,12 @@ async function buildLlmsDigest(origin, site, full = false) {
 
   if (full && recentNotices.length) {
     lines.push('## Recently Published Notices');
-    for (const notice of recentNotices) {
+    for (const notice of recentNotices.map(publicNotice)) {
       const location = [notice.city, notice.state].filter(Boolean).join(', ') || 'India';
       lines.push(
         `### [${notice.title}](${origin}/tenders/${notice.slug})`,
         `- Authority: ${notice.authority || 'Not provided by source'}`,
-        `- Reference: ${notice.reference || 'Not provided'}`,
+        `- Reference: ${notice.publicReference || 'Not provided'}`,
         `- Location: ${location}`,
         `- Category: ${notice.category || 'General'} | Status: ${notice.status}`,
         `- Closing date: ${formatDate(notice.closingDate)} | Estimated value: ${formatMoney(notice.value)}`,

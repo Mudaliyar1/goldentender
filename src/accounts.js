@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { Secret } from 'otpauth';
 import { SavedSearch, SavedTender, Tender, User } from './db.js';
-import { clean, listFields, publicTender, readFilters } from './tenders.js';
+import { clean, listFields, publicNotice, publicTender, readFilters } from './tenders.js';
 import { authenticatorFilter, equalText, finishSession, mfaUserFields, objectId, requireUser, saveSession, seal, unseal,
   unsubscribeSignature, verifiedAuthenticatorStep, verifyPassword } from './security.js';
 import { guard } from './traffic.js';
@@ -76,7 +76,7 @@ export function accountRouter(config) {
       User.exists({ _id: req.user._id, passwordHash: { $type: 'string' } }),
     ]);
     const records = await Tender.find({ ...visibility, _id: { $in: saves.map((save) => save.tender) } }, listFields).lean();
-    const recordsById = new Map(records.map((record) => [String(record._id), record]));
+    const recordsById = new Map(records.map((record) => [String(record._id), publicNotice(record)]));
     res.page('account', { title: 'Your account', passwordAccount, saves: saves.map((save) => ({ id: save._id, record: recordsById.get(String(save.tender)) })),
       searches: searches.map(({ _id, label, filters }) => ({ _id, label, filters: readFilters(filters || {}) })) });
   });

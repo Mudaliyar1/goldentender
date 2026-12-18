@@ -3,7 +3,7 @@ import { createHmac, randomInt, randomUUID } from 'node:crypto';
 import mongoose from 'mongoose';
 import { Job, SavedSearch, Tender, User } from './db.js';
 import { digest, equalText, hashPassword, seal, token, unseal, unsubscribeSignature } from './security.js';
-import { publicTender, readFilters, tenderQuery } from './tenders.js';
+import { publicNotice, publicTender, readFilters, tenderQuery } from './tenders.js';
 import { readSite } from './site-settings.js';
 
 const min = 60_000;
@@ -110,7 +110,7 @@ async function messageFor(job, config) {
     if (!user.verifiedAt || !user.alerts) return null;
     const notice = await Tender.findOne({ ...publicTender, _id: job.tender, status: 'open', demo: false,
       $or: [{ closingDay: null }, { closingDay: { $gte: dayInIndia(new Date()) } }],
-    }, 'title slug').lean();
+    }, 'title slug reference referenceHistory publicReference').lean();
     if (!notice) return null;
     const searches = await SavedSearch.find({ owner: user._id }, 'filters').lean();
     let eligible = false;
@@ -122,8 +122,9 @@ async function messageFor(job, config) {
     }
     if (!eligible) return null;
     const unsubscribe = `${config.origin}/unsubscribe/${user._id}/${unsubscribeSignature(user._id, config.sessionSecret)}`;
-    return { to: user.email, subject: `Tender alert: ${notice.title}`,
-      text: `${notice.title}\n${config.origin}/tenders/${notice.slug}\n\nUnsubscribe: ${unsubscribe}`,
+    const visible = publicNotice(notice);
+    return { to: user.email, subject: `Tender alert: ${visible.title}`,
+      text: `${visible.title}\n${config.origin}/tenders/${visible.slug}\n\nUnsubscribe: ${unsubscribe}`,
       headers: { 'List-Unsubscribe': `<${unsubscribe}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } };
   }
   const value = unseal(job.payload, config.sessionSecret, 'mail-token');

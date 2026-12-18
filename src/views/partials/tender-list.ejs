@@ -5,7 +5,7 @@
         <div class="tender-card-body">
           <div class="tender-card-topline">
             <div class="tender-reference">
-              <% if (item.reference) { %><span class="mono-inline">Ref. <%= item.reference %></span><% } %>
+              <% if (item.publicReference) { %><span class="mono-inline">Ref. <%= item.publicReference %></span><% } %>
               <% if (item.demo) { %><span class="demo-label">Fictional demo</span><% } %>
             </div>
             <span class="tender-status status-<%= item.status %>"><%= item.status === 'unknown' ? 'Unknown' : item.status.charAt(0).toUpperCase() + item.status.slice(1) %></span>

@@ -2,7 +2,8 @@ import mongoose from 'mongoose';
 import { MongoMemoryReplSet } from 'mongodb-memory-server';
 import { createApp } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
-import { connectDatabase, models, User } from '../src/db.js';
+import { connectDatabase, models, Tender, User } from '../src/db.js';
+import { migrateTenderReferences } from '../src/tender-references.js';
 import { hashPassword } from '../src/security.js';
 
 export const password = 'Test passphrase with enough length';
@@ -15,7 +16,9 @@ export async function testDatabase() {
     MONGODB_URI: replica.getUri(), MONGODB_DB_NAME: 'golden_tender_test',
   });
   await connectDatabase(config);
+  await migrateTenderReferences();
   await Promise.all(models.map((model) => model.init()));
+  await Tender.createIndexes();
   return { config, app: createApp(config), shutdown: async () => {
     await mongoose.disconnect();
     await replica.stop();

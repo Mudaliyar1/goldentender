@@ -6,7 +6,8 @@ import yauzl from 'yauzl';
 import { Audit, ImportRun, Tender } from './db.js';
 import { categoryCatalog, taxonomyErrors } from './categories.js';
 import { taxonomyLock } from './workspace-data.js';
-import { createSlug, parseTender, tenderInputs } from './tenders.js';
+import { parseTender, tenderInputs } from './tenders.js';
+import { allocateTenderReference, createPublicSlug, refreshTenderReference } from './tender-references.js';
 
 export const maxUpload = 512 * 1024;
 export const maxRows = 100;
@@ -158,18 +159,23 @@ export async function commitImport(id, actor, decisions) {
           row.errors.reference = 'A possible match appeared after the preview. Review it in the tender register.';
           continue;
         }
-        const [created] = await Tender.create([{ ...data, slug: createSlug(data.title) }], { session });
+        const assigned = await allocateTenderReference(session);
+        const [created] = await Tender.create([{ ...data, ...assigned, slug: createPublicSlug(data.title, data.reference, assigned) }], { session });
         row.outcome = 'created';
         row.tender = created._id;
       } else if (row.outcome === 'correction' && decisions.has(row.number)) {
         const corrected = Object.fromEntries(row.correctionFields.map((field) => [field, data[field]]));
         const current = await Tender.findOne({ _id: row.match._id, deletedAt: null, updatedAt: row.match.updatedAt },
-          'category subcategory').session(session).lean();
+          'category subcategory reference publicReference createdAt').session(session).lean();
         if (current) Object.assign(row.errors, taxonomyErrors({ ...current, ...corrected }, categories, current));
         if (Object.keys(row.errors).length) { row.outcome = 'rejected'; continue; }
-        const result = await Tender.updateOne({ _id: row.match._id, deletedAt: null, updatedAt: row.match.updatedAt }, {
+        const update = {
           $set: corrected, $push: { amendments: { note: `Source correction from import row ${row.number}.`, at: new Date() } },
-        }, { session });
+        };
+        if (current && Object.hasOwn(corrected, 'reference')) {
+          await refreshTenderReference(update, current, corrected.reference, session);
+        }
+        const result = await Tender.updateOne({ _id: row.match._id, deletedAt: null, updatedAt: row.match.updatedAt }, update, { session });
         row.outcome = result.modifiedCount ? 'updated' : 'review';
         row.tender = row.match._id;
         if (!result.modifiedCount) row.errors.reference = 'This tender changed since preview. Review the correction manually.';
