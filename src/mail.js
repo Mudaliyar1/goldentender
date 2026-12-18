@@ -3,7 +3,7 @@ import { createHmac, randomInt, randomUUID } from 'node:crypto';
 import mongoose from 'mongoose';
 import { Job, SavedSearch, Tender, User } from './db.js';
 import { digest, equalText, hashPassword, seal, token, unseal, unsubscribeSignature } from './security.js';
-import { publicNotice, publicTender, readFilters, tenderQuery } from './tenders.js';
+import { publicNotice, publicScope, readFilters, tenderQuery } from './tenders.js';
 import { readSite } from './site-settings.js';
 
 const min = 60_000;
@@ -84,10 +84,10 @@ export async function findAlertMatches(config, now = new Date()) {
   const cursor = SavedSearch.find({}, 'owner filters').lean().cursor();
   for await (const saved of cursor) {
     if (!await User.exists({ _id: saved.owner, alerts: true, verifiedAt: { $ne: null }, suspendedAt: null })) continue;
-    const criteria = tenderQuery(readFilters(saved.filters || {}), config.searchMode);
+    const criteria = tenderQuery(readFilters(saved.filters || {}), config.searchMode, now);
     if (criteria.status && criteria.status !== 'open') continue;
     const matches = Tender.find({ ...criteria, status: 'open', demo: false,
-      publishedAt: { $gte: cutoff }, $and: [{ $or: [{ closingDay: null }, { closingDay: { $gte: dayInIndia(now) } }] }],
+      publishedAt: { $gte: cutoff },
     }, '_id').sort({ publishedAt: -1 }).maxTimeMS(5000).lean().cursor();
     for await (const notice of matches) {
       const key = `alert:${saved.owner}:${notice._id}`;
@@ -108,9 +108,8 @@ async function messageFor(job, config) {
   if (!user) return null;
   if (job.kind === 'alert') {
     if (!user.verifiedAt || !user.alerts) return null;
-    const notice = await Tender.findOne({ ...publicTender, _id: job.tender, status: 'open', demo: false,
-      $or: [{ closingDay: null }, { closingDay: { $gte: dayInIndia(new Date()) } }],
-    }, 'title slug reference referenceHistory publicReference').lean();
+    const notice = await Tender.findOne({ ...publicScope(new Date()), _id: job.tender, status: 'open', demo: false },
+      'title slug reference referenceHistory publicReference').lean();
     if (!notice) return null;
     const searches = await SavedSearch.find({ owner: user._id }, 'filters').lean();
     let eligible = false;

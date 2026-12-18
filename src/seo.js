@@ -1,13 +1,14 @@
 import { Router } from 'express';
 import { Content, Directory, Tender } from './db.js';
-import { directoryKinds, formatDate, formatMoney, publicNotice, publicTender, slugify } from './tenders.js';
+import { directoryKinds, formatDate, formatMoney, publicNotice, publicScope, publicTender, slugify } from './tenders.js';
 
 export const indexableKinds = ['state', 'city', 'dept', 'category', 'subcategory', 'authority'];
 export const parentKind = { city: 'state', subcategory: 'category' };
 export const landingLink = (record) => ({ href: `/browse/${record.kind}/${record.slug}`, name: record.name });
 export const seoFilter = { ...publicTender, demo: false };
+export const seoScope = (now = new Date()) => ({ ...publicScope(now), demo: false });
 const sitemapSize = 5000;
-const sitemapNoticeFilter = { ...seoFilter, slug: /^[a-z0-9-]{1,110}$/ };
+const sitemapNoticeFilter = (now = new Date()) => ({ ...seoScope(now), slug: /^[a-z0-9-]{1,110}$/ });
 
 const stateIsoCodes = new Map([
   ['andhra pradesh', 'IN-AP'], ['arunachal pradesh', 'IN-AR'], ['assam', 'IN-AS'], ['bihar', 'IN-BR'],
@@ -176,19 +177,20 @@ export function buildJsonLd({ origin, canonical, title, description, site, bread
 }
 
 async function sitemapPages(contentSlugs) {
-  const entries = ['/', '/tenders', '/browse', '/about', '/help'].map((path) => [path, null]);
+  const entries = ['/', '/tenders', '/browse', '/about', '/help', '/dpdp-policy'].map((path) => [path, null]);
   const content = await Content.find(
-    { publishedAt: { $ne: null }, slug: { $in: contentSlugs.filter((slug) => !['about', 'help'].includes(slug)) } },
+    { publishedAt: { $ne: null }, slug: { $in: contentSlugs.filter((slug) => !['about', 'help', 'dpdp-policy'].includes(slug)) } },
     'slug publishedAt',
   ).lean();
   entries.push(...content.map((page) => [`/${page.slug}`, page.publishedAt]));
+  const activeFilter = seoScope();
   const groups = await Promise.all(indexableKinds.map(async (kind) => {
-    const values = await Directory.find({ kind, deletedAt: null }, 'kind name slug parent').sort({ name: 1, _id: 1 }).lean();
+    const values = await Directory.find({ kind }, 'kind name slug parent').sort({ name: 1, _id: 1 }).lean();
     if (!values.length) return [];
     const field = directoryKinds[kind] || kind;
     const parent = parentKind[kind];
     const eligible = await Tender.aggregate([
-      { $match: { ...seoFilter, [field]: { $type: 'string', $ne: '' } } },
+      { $match: { ...activeFilter, [field]: { $type: 'string', $ne: '' } } },
       { $group: {
         _id: { name: `$${field}`, parent: parent ? `$${parent}` : null },
         count: { $sum: 1 },
@@ -243,29 +245,29 @@ function sitemapCache(ttl) {
 }
 
 async function buildLlmsDigest(origin, site, full = false) {
+  const activeFilter = seoScope();
   const [totalPublished, openCount, topStates, topCategories, topAuthorities, recentNotices] = await Promise.all([
-    Tender.countDocuments(seoFilter).maxTimeMS(3000),
-    Tender.countDocuments({ ...seoFilter, status: 'open' }).maxTimeMS(3000),
+    Tender.countDocuments(activeFilter).maxTimeMS(3000),
+    Tender.countDocuments({ ...activeFilter, status: 'open' }).maxTimeMS(3000),
     Tender.aggregate([
-      { $match: { ...seoFilter, state: { $type: 'string', $ne: '' } } },
+      { $match: { ...activeFilter, state: { $type: 'string', $ne: '' } } },
       { $group: { _id: '$state', count: { $sum: 1 } } }, { $sort: { count: -1, _id: 1 } }, { $limit: 12 },
     ]).option({ maxTimeMS: 3000 }),
     Tender.aggregate([
-      { $match: { ...seoFilter, category: { $type: 'string', $ne: '' } } },
+      { $match: { ...activeFilter, category: { $type: 'string', $ne: '' } } },
       { $group: { _id: '$category', count: { $sum: 1 } } }, { $sort: { count: -1, _id: 1 } }, { $limit: 12 },
     ]).option({ maxTimeMS: 3000 }),
     Tender.aggregate([
-      { $match: { ...seoFilter, authority: { $type: 'string', $ne: '' } } },
+      { $match: { ...activeFilter, authority: { $type: 'string', $ne: '' } } },
       { $group: { _id: '$authority', count: { $sum: 1 } } }, { $sort: { count: -1, _id: 1 } }, { $limit: 10 },
     ]).option({ maxTimeMS: 3000 }),
     full
-      ? Tender.find(sitemapNoticeFilter, 'title slug reference referenceHistory publicReference authority department state city category status closingDate value summary publishedAt')
+      ? Tender.find(sitemapNoticeFilter(), 'title slug reference referenceHistory publicReference authority department state city category status closingDate value summary publishedAt')
         .sort({ publishedAt: -1, _id: -1 }).limit(40).maxTimeMS(4000).lean()
       : Promise.resolve([]),
   ]);
 
   const registered = await Directory.find({
-    deletedAt: null,
     $or: [
       { kind: 'state', name: { $in: topStates.map((item) => item._id) } },
       { kind: 'category', name: { $in: topCategories.map((item) => item._id) } },
@@ -342,7 +344,7 @@ async function buildLlmsDigest(origin, site, full = false) {
 export function createSeo(config, contentSlugs) {
   const router = Router();
   const cache = sitemapCache(config.sitemapCacheMs ?? 60_000);
-  const sitemapCount = () => cache('count', () => Tender.countDocuments(sitemapNoticeFilter).maxTimeMS(5000));
+  const sitemapCount = () => cache('count', () => Tender.countDocuments(sitemapNoticeFilter()).maxTimeMS(5000));
   const pageEntries = () => cache('page-entries', () => sitemapPages(contentSlugs));
 
   const sendXml = (res, index, entries) => {
@@ -366,7 +368,7 @@ export function createSeo(config, contentSlugs) {
       const pages = (await pageEntries()).slice(0, 50_000);
       const remaining = 50_000 - pages.length;
       if (!remaining) return pages;
-      const notices = await Tender.find(sitemapNoticeFilter, 'slug publishedAt updatedAt').sort({ _id: 1 })
+      const notices = await Tender.find(sitemapNoticeFilter(), 'slug publishedAt updatedAt').sort({ _id: 1 })
         .limit(remaining).maxTimeMS(5000).lean();
       return [...pages, ...notices.map((notice) => [`/tenders/${notice.slug}`, notice.updatedAt || notice.publishedAt])];
     });
@@ -382,7 +384,7 @@ export function createSeo(config, contentSlugs) {
       const paths = (await pageEntries()).slice(0, 50_000).map(([path]) => path);
       const remaining = 50_000 - paths.length;
       if (remaining) {
-        const notices = await Tender.find(sitemapNoticeFilter, 'slug').sort({ _id: 1 }).limit(remaining).maxTimeMS(5000).lean();
+        const notices = await Tender.find(sitemapNoticeFilter(), 'slug').sort({ _id: 1 }).limit(remaining).maxTimeMS(5000).lean();
         paths.push(...notices.map((notice) => `/tenders/${notice.slug}`));
       }
       return paths.map((path) => config.origin + path).join('\n') + '\n';
@@ -403,7 +405,7 @@ export function createSeo(config, contentSlugs) {
       const offset = (Number(part) - 1) * sitemapSize;
       if (offset && offset >= await sitemapCount()) return next();
       entries = await cache(`tenders-${part}`, async () => {
-        const notices = await Tender.find(sitemapNoticeFilter, 'slug publishedAt updatedAt').sort({ _id: 1 })
+        const notices = await Tender.find(sitemapNoticeFilter(), 'slug publishedAt updatedAt').sort({ _id: 1 })
           .skip(offset).limit(sitemapSize).maxTimeMS(5000).lean();
         return notices.map((notice) => [`/tenders/${notice.slug}`, notice.updatedAt || notice.publishedAt]);
       });

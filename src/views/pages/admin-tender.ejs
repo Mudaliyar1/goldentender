@@ -40,6 +40,8 @@
         const errorAttrs = errors[field] ? field + '-error' : '';
         const input = typeof value === 'string' ? value : value instanceof Date ? value.toISOString() : value?.minor != null ? value.minor / 100 : '';
       %>
+        <% const sections = { title: 'Tender identification', department: 'Department and classification', state: 'Location and description', noticeDate: 'Schedule', value: 'Value and publication' }; %>
+        <% if (sections[field]) { %><div class="full-row form-section-title"><h2><%= sections[field] %></h2></div><% } %>
         <label class="<%= wide ? 'full-row' : '' %>"><span id="tender-field-<%= field %>"><%= label %></span>
           <% if (field === 'department') {
             const selected = depts.some((entry) => entry.name === value);
@@ -59,8 +61,11 @@
             <% if (errorAttrs) { %>aria-invalid="true" aria-describedby="<%= errorAttrs %>"<% } %>>
           <% } else if (field === 'status' || field === 'visibility') { const options = field === 'status' ? statuses : ['public','restricted']; %>
             <select name="<%= field %>"><% for (const option of options) { %><option value="<%= option %>" <%= (value || (field === 'status' ? 'unknown' : 'public')) === option ? 'selected' : '' %>><%= option %></option><% } %></select>
-          <% } else if (field === 'noticeDate' || field === 'closingDate') { %>
+          <% } else if (field === 'noticeDate' || field === 'closingDate') {
+            const minLimit = (!record._id || !value || (formatDateTimeInput(value) >= minDateTime)) ? minDateTime : '';
+          %>
             <input type="datetime-local" name="<%= field %>" value="<%= formatDateTimeInput(value) %>"
+            <% if (minLimit) { %>min="<%= minLimit %>"<% } %> <%= field === 'noticeDate' && !record._id ? 'required' : '' %>
             <% if (errorAttrs) { %>aria-invalid="true" aria-describedby="<%= errorAttrs %>"<% } %>>
           <% } else if (wide && field !== 'title') { %>
             <textarea name="<%= field %>" rows="3" maxlength="5000" <% if (errorAttrs) { %>aria-invalid="true" aria-describedby="<%= errorAttrs %>"<% } %>><%= input %></textarea>
@@ -72,7 +77,7 @@
         </label>
         <% if (field === 'reference') { %>
           <label><span>Dummy number (monthly serial)</span><input value="<%= record.dummyNumber || '' %>" name="dummyNumber" readonly></label>
-          <label class="full-row"><span>Public reference number</span><input value="<%= record.publicReference || '' %>" placeholder="Generated when saved" readonly><% if (!record._id) { %><small class="muted">Next available number. The final number is assigned when saved.</small><% } %></label>
+          <label><span>Public reference number</span><input value="<%= record.publicReference || '' %>" placeholder="Generated when saved" readonly><% if (!record._id) { %><small class="muted">Next available number. The final number is assigned when saved.</small><% } %></label>
         <% } %>
       <% } %>
       <div class="full-row tender-upload-box">

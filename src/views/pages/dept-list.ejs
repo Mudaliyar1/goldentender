@@ -1,13 +1,12 @@
 <div class="workspace-page">
   <header class="workspace-header">
-    <div><h1><%= title %></h1><p class="muted"><%= trash ? 'Restore depts to make them selectable on tenders again.' : 'Manage the departments (for example GeM, CPWD, PWD) selectable when adding tenders.' %></p></div>
+    <div><h1><%= title %></h1><p class="muted">Manage the departments (for example GeM, CPWD, PWD) selectable when adding tenders.</p></div>
     <div class="workspace-actions">
-      <a class="button secondary" href="<%= trash ? '/admin/depts' : '/admin/depts?view=trash' %>"><%= trash ? 'Back to depts' : 'View trash' %></a>
-      <% if (!trash) { %><a class="button" href="/admin/depts/new">Add dept</a><% } %>
+      <a class="button" href="/admin/depts/new">Add dept</a>
     </div>
   </header>
   <%- include('../partials/workspace-filters') %>
-  <% if (!records.length) { %><p class="empty"><%= trash ? 'Dept Trash is empty.' : 'No depts yet. Add a dept (such as GeM) to make it available on the tender form.' %></p>
+  <% if (!records.length) { %><p class="empty">No depts yet. Add a dept (such as GeM) to make it available on the tender form.</p>
   <% } else { %>
     <div class="table-card"><div class="table-wrap" tabindex="0" role="region" aria-label="Dept entries">
       <table>
@@ -16,7 +15,7 @@
           <tr>
             <th scope="row"><%= record.name %></th>
             <td class="tabular"><%= formatDate(record.updatedAt) %></td>
-            <td><%- include('../partials/entry-actions', { entryPath, editPath: entryPath + '/edit', trash }) %></td>
+            <td><%- include('../partials/entry-actions', { entryPath, editPath: entryPath + '/edit' }) %></td>
           </tr>
         <% } %></tbody>
       </table>

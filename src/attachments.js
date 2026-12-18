@@ -13,10 +13,10 @@ import mongoose from 'mongoose';
 import multer from 'multer';
 import sharp from 'sharp';
 import yauzl from 'yauzl';
-import { Attachment, Audit, SiteSettings, Tender } from './db.js';
+import { Attachment, Audit, Job, SavedTender, SiteSettings, Tender } from './db.js';
 import { csrf, objectId, permit } from './security.js';
 import { guard } from './traffic.js';
-import { clean } from './tenders.js';
+const clean = (value, limit = 120) => typeof value === 'string' ? value.trim().slice(0, limit) : '';
 import { attachmentBytes, siteDefaults } from './site-settings.js';
 import { workspaceError } from './workspace-data.js';
 
@@ -201,10 +201,27 @@ export async function prepareAttachments(files = [], label = '') {
   }
 }
 
+export async function purgeTenderData(tenderIds, session) {
+  if (!tenderIds.length) return [];
+  const attachments = await Attachment.find({ tender: { $in: tenderIds } }, 'storageId').session(session).lean();
+  const storageIds = attachments.map((doc) => doc.storageId).filter(Boolean);
+  if (storageIds.length) {
+    await staging().bulkWrite(storageIds.map((id) => ({
+      updateOne: { filter: { _id: id }, update: { $set: { touchedAt: new Date() } }, upsert: true },
+    })), { session });
+  }
+  await Promise.all([
+    Attachment.deleteMany({ tender: { $in: tenderIds } }, { session }),
+    SavedTender.deleteMany({ tender: { $in: tenderIds } }, { session }),
+    Job.deleteMany({ tender: { $in: tenderIds } }, { session }),
+  ]);
+  return attachments;
+}
+
 export async function saveAttachments(actor, tender, files, session) {
   if (!files.length) return;
   // Serialize uploads for this tender so simultaneous saves respect the same file count.
-  const locked = await Tender.updateOne({ _id: tender, deletedAt: null }, { $inc: { attachmentRevision: 1 } }, { session, timestamps: false });
+  const locked = await Tender.updateOne({ _id: tender }, { $inc: { attachmentRevision: 1 } }, { session, timestamps: false });
   if (!locked.matchedCount) throw uploadError('The tender is unavailable.', 404);
   const settings = await SiteSettings.findById('site', 'attachmentLimit attachmentMaxMb').session(session).lean();
   const countLimit = settings?.attachmentLimit ?? siteDefaults.attachmentLimit;
@@ -290,7 +307,7 @@ export function attachmentRouter(config) {
   router.param('attachment', (_req, res, next, id) => objectId(id) ? next() : unavailable(res));
   router.param('id', (_req, res, next, id) => objectId(id) ? next() : unavailable(res));
   router.use(route, access, async (req, res, next) => {
-    if (!await Tender.exists({ _id: req.params.id, deletedAt: null })) return unavailable(res);
+    if (!await Tender.exists({ _id: req.params.id })) return unavailable(res);
     next();
   });
   router.post(route, access, guard('UPLOAD'), parseUpload('file', false), csrf, async (req, res) => {

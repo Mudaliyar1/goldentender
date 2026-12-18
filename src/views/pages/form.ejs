@@ -1,5 +1,6 @@
 <% const hasContact = showCompanyContact && site.hasContact; %>
-<div class="shell page-space <%= hasContact ? 'contact-layout' : '' %>">
+<div class="shell page-space <%= formKey === 'login' ? 'auth-layout' : hasContact ? 'contact-layout' : '' %>">
+  <% if (formKey === 'login') { %><aside class="auth-intro"><div><h2>All your shortlisted tenders in one place.</h2><p>Sign in to review saved notices, manage searches and stay up to date with relevant opportunities.</p><a href="/tenders">Browse tenders <span aria-hidden="true">→</span></a></div></aside><% } %>
   <div class="reading form-page">
     <h1><%= title %></h1>
     <% if (intro) { %><p class="prose-copy"><%= intro %></p><% } %>

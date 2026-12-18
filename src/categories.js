@@ -119,30 +119,38 @@ export function registerCategoryRoutes(router) {
     return res.redirect(303, '/admin/categories?status=renamed');
   });
 
-  router.post(route + '/remove', access, async (req, res) => {
-    const kind = clean(req.body.kind);
-    const currentName = clean(req.body.currentName, 240);
-    const currentParent = clean(req.body.currentParent, 240);
-    if (!['category', 'subcategory'].includes(kind) || !currentName) {
-      return res.redirect(303, '/admin/categories?error=' + encodeURIComponent('Select a category entry to remove.'));
-    }
-    await auditable(req, 'category.removed', async (session) => {
+  async function clearEntries(req, items) {
+    return auditable(req, 'category.removed', async (session) => {
       await taxonomyLock(session);
-      if (kind === 'category') {
-        const result = await Tender.updateMany(
-          { deletedAt: null, category: currentName },
-          { $set: { category: null } },
-          { session },
-        );
-        return result.matchedCount ? `category:${currentName}` : null;
+      let count = 0;
+      for (const { kind, name, parent } of items) {
+        const scope = kind === 'category' ? { category: name } : { category: parent || null, subcategory: name };
+        const fields = kind === 'category' ? { category: null, subcategory: null } : { subcategory: null };
+        const result = await Tender.updateMany({ ...scope, deletedAt: null }, { $set: fields }, { session });
+        count += result.modifiedCount;
       }
-      const result = await Tender.updateMany(
-        { deletedAt: null, subcategory: currentName, category: currentParent || null },
-        { $set: { subcategory: null } },
-        { session },
-      );
-      return result.matchedCount ? `subcategory:${currentName}` : null;
+      return count ? `${count} tender assignments` : null;
     });
+  }
+  function entry(kind, name, parent) {
+    kind = clean(kind);
+    name = clean(name, 240);
+    return ['category', 'subcategory'].includes(kind) && name ? { kind, name, parent: clean(parent, 240) } : null;
+  }
+  router.post(route + '/remove', access, async (req, res) => {
+    const item = entry(req.body.kind, req.body.currentName, req.body.currentParent);
+    if (!item) return res.redirect(303, '/admin/categories?error=' + encodeURIComponent('Select a category entry to remove.'));
+    await clearEntries(req, [item]);
+    return res.redirect(303, '/admin/categories?status=removed');
+  });
+  router.post(route + '/bulk-remove', access, async (req, res) => {
+    const items = [req.body.items].flat().slice(0, 100).flatMap(value => {
+      try {
+        const { kind, name, parent } = JSON.parse(value);
+        return entry(kind, name, parent) || [];
+      } catch { return []; }
+    });
+    if (items.length) await clearEntries(req, items);
     return res.redirect(303, '/admin/categories?status=removed');
   });
 }

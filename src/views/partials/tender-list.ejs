@@ -1,39 +1,23 @@
 <% if (items.length) { %>
   <div class="tender-list">
-    <% for (const item of items) { const href = `/tenders/${item.slug}`; %>
+    <% for (const item of items) { const href = `/tenders/${item.slug}`; const location = [item.city, item.state].filter(Boolean).join(', '); %>
       <article class="tender-card">
-        <div class="tender-card-body">
+        <div class="tender-card-content">
           <div class="tender-card-topline">
-            <div class="tender-reference">
-              <% if (item.publicReference) { %><span class="mono-inline">Ref. <%= item.publicReference %></span><% } %>
-              <% if (item.demo) { %><span class="demo-label">Fictional demo</span><% } %>
-            </div>
+            <div class="tender-reference"><% if (item.publicReference) { %><span class="tender-ref-label">Ref. <%= item.publicReference %></span><% } %><% if (item.demo) { %><span class="demo-label">Fictional demo</span><% } %></div>
             <span class="tender-status status-<%= item.status %>"><%= item.status === 'unknown' ? 'Unknown' : item.status.charAt(0).toUpperCase() + item.status.slice(1) %></span>
           </div>
           <h3><a href="<%= href %>"><%= item.title %></a></h3>
-          <p class="tender-authority"><%= item.authority || 'Authority not provided by source' %></p>
+          <p class="tender-authority"><%= item.authority || 'Issuing authority not specified' %><% if (item.department) { %><span class="tender-dept"><%= item.department %></span><% } %></p>
+          <% if (item.category || item.type) { %><div class="tender-classification"><% if (item.category) { %><span><%= item.category %></span><% } %><% if (item.type) { %><span><%= item.type %></span><% } %></div><% } %>
         </div>
-        <footer class="tender-card-footer">
-          <dl class="tender-fact">
-            <dt>Location</dt>
-            <dd><%= [item.city, item.state].filter(Boolean).join(', ') || 'Not specified' %></dd>
-          </dl>
-          <dl class="tender-fact">
-            <dt>Category</dt>
-            <dd><%= item.category || 'Not specified' %></dd>
-          </dl>
-          <dl class="tender-fact tender-deadline">
-            <dt>Closing date</dt>
-            <dd>
-              <% if (item.closingDate) { %><time datetime="<%= item.closingDate %>"><%= formatDate(item.closingDate) %></time>
-              <% } else { %><span class="muted"><%= formatDate(item.closingDate) %></span><% } %>
-            </dd>
-          </dl>
-          <a class="button tender-details" href="<%= href %>" aria-label="View details for <%= item.title %>">View details</a>
-        </footer>
+        <dl class="tender-card-data">
+            <div class="tender-fact"><dt>Location</dt><dd><%= location || 'Not specified' %></dd></div>
+            <div class="tender-fact tender-value"><dt>Tender value</dt><dd><%= item.value != null ? formatMoney(item.value) : 'Not specified' %></dd></div>
+            <div class="tender-fact tender-deadline"><dt>Closing date</dt><dd><% if (item.closingDate) { %><time datetime="<%= item.closingDate %>"><%= formatDate(item.closingDate) %></time><% } else { %>Not specified<% } %></dd></div>
+          <div class="tender-action"><dt class="sr-only">Actions</dt><dd><a class="button tender-details" href="<%= href %>" aria-label="View details for <%= item.title %>">View details <span aria-hidden="true">→</span></a></dd></div>
+        </dl>
       </article>
     <% } %>
   </div>
-<% } else { %>
-  <div class="empty"><p><%= emptyText %></p></div>
-<% } %>
+<% } else { %><div class="empty"><p><%= emptyText %></p></div><% } %>

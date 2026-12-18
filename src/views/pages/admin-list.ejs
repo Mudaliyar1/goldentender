@@ -4,37 +4,45 @@
     <% if (kind === 'accounts') { %>
       <a href="/admin/accounts/new" class="button">Add account</a>
     <% } %>
-    <% if (kind === 'tenders' || kind === 'enquiries') { %>
+    <% if (kind === 'tenders') { %>
       <div class="workspace-actions">
-        <a href="/admin/<%= kind %><%= trash ? '' : '?view=trash' %>" class="button secondary"><%= trash ? 'Back to register' : 'View trash' %></a>
-        <% if (!trash && kind === 'tenders') { %>
-          <a href="/admin/imports" class="button secondary">Import CSV/XLSX</a>
-          <a href="/admin/tenders/new" class="button">Add tender</a>
-        <% } %>
+        <a href="<%= oldView ? '/admin/tenders' : '/admin/tenders?lifecycle=old' %>" class="button secondary"><%= oldView ? 'Active tenders' : 'Old tenders' %></a>
+        <a href="/admin/imports" class="button secondary">Import CSV/XLSX</a>
+        <a href="/admin/tenders/new" class="button">Add tender</a>
       </div>
     <% } %>
   </header>
 
   <% if (kind === 'accounts' && accountDeleted) { %><p class="settings-feedback" role="status">Account deleted.</p><% } %>
+  <% if (kind === 'tenders' && typeof statusMessage === 'string' && statusMessage === 'bulk-deleted') { %><p class="settings-feedback" role="status">Selected tenders permanently deleted.</p><% } %>
   <%- include('../partials/workspace-filters', kind === 'accounts' ? { filterTitle: 'Account filters', filtersOpen: true } : {}) %>
 
   <% if (!records.length) { %>
     <p class="empty"><%= kind === 'accounts' ? 'No accounts match these filters.' : 'No records found.' %></p>
   <% } else { %>
+    <% if (kind === 'tenders') { %>
+      <form id="bulk-tender-delete" method="post" action="/admin/tenders/bulk-delete" class="bulk-toolbar">
+        <%- include('../partials/csrf') %>
+        <input type="hidden" name="returnTo" value="<%= oldView ? 'old' : 'active' %>">
+        <button type="submit" class="button secondary button-sm danger-text" data-bulk-submit="tender-bulk">Delete selected</button>
+        <span class="muted" data-bulk-count="tender-bulk"></span>
+      </form>
+    <% } %>
     <div class="table-card">
       <div class="table-wrap" tabindex="0" role="region" aria-label="<%= title %> table">
         <table>
           <% if (kind === 'tenders') { %>
-            <thead><tr><th scope="col">Tender</th><th scope="col">Dept / Authority</th><th scope="col"><%= trash ? 'Deleted' : 'Publication' %></th><th scope="col">Visibility</th><th scope="col">Updated</th><th scope="col">Actions</th></tr></thead>
+            <thead><tr><th scope="col" class="check-col"><input type="checkbox" aria-label="Select all tenders on this page" data-select-all="tender-bulk"></th><th scope="col">Tender</th><th scope="col">Dept / Authority</th><th scope="col"><%= oldView ? 'Closed' : 'Publication' %></th><th scope="col">Visibility</th><th scope="col">Updated</th><th scope="col">Actions</th></tr></thead>
             <tbody>
               <% for (const row of records) { %>
                 <tr>
+                  <td class="check-col"><input type="checkbox" form="bulk-tender-delete" name="ids" value="<%= row._id %>" aria-label="Select <%= row.title %>" data-bulk-item="tender-bulk"></td>
                   <th scope="row"><%= row.title %><% if (row.reference) { %><small>Original: <%= row.reference %></small><% } %><% if (row.publicReference) { %><small>Public: <%= row.publicReference %></small><% } %></th>
                   <td><%= row.department || row.authority || '—' %></td>
-                  <td><% if (trash) { %><%= formatDate(row.deletedAt) %><% } else { %><span class="badge badge-<%= row.publication %>"><%= row.publication %></span><% } %></td>
+                  <td><% if (oldView) { %><%= formatDate(row.closingDate) %><% } else { %><span class="badge badge-<%= row.publication %>"><%= row.publication %></span><% } %></td>
                   <td><%= row.visibility %></td>
                   <td class="tabular"><%= formatDate(row.updatedAt) %></td>
-                  <td><%- include('../partials/entry-actions', { entryPath: '/admin/tenders/' + row._id, editPath: '/admin/tenders/' + row._id, trash }) %></td>
+                  <td><%- include('../partials/entry-actions', { entryPath: '/admin/tenders/' + row._id, editPath: '/admin/tenders/' + row._id }) %></td>
                 </tr>
               <% } %>
             </tbody>
@@ -47,7 +55,7 @@
                   <td><%= row.kind %></td>
                   <td><span class="badge badge-<%= row.status %>"><%= row.status %></span></td>
                   <td class="tabular"><%= formatDate(row.createdAt) %></td>
-                  <td><%- include('../partials/entry-actions', { entryPath: '/admin/enquiries/' + row._id, editPath: '/admin/enquiries/' + row._id, trash }) %></td>
+                  <td><%- include('../partials/entry-actions', { entryPath: '/admin/enquiries/' + row._id, editPath: '/admin/enquiries/' + row._id }) %></td>
                 </tr>
               <% } %>
             </tbody>

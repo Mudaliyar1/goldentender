@@ -1,2 +1,2 @@
-<% if (site.logoUrl) { %><img class="site-logo" src="<%= site.logoUrl %>" alt="" width="42" height="36"><% } %>
-<% if (site.siteName === 'Golden Tender') { %>Golden <span>Tender</span><% } else { %><span class="custom-site-name"><%= site.siteName %></span><% } %>
+<% if (site.logoUrl) { %><img class="site-logo" src="<%= site.logoUrl %>" alt="" width="42" height="36"><% } else if (site.siteName === 'Golden Tender') { %><span class="brand-initial" aria-hidden="true">GT</span><% } %>
+<% if (site.siteName === 'Golden Tender') { %><span class="brand-text">Golden <b>Tender</b></span><% } else { %><span class="custom-site-name"><%= site.siteName %></span><% } %>

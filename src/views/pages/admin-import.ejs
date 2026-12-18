@@ -2,20 +2,59 @@
   <header class="workspace-header">
     <h1><%= title %></h1>
     <div class="workspace-actions">
-      <% if (!run) { %><a href="/admin/imports/template.csv" class="button secondary">Download CSV template</a>
-      <% } else { %><a href="/admin/imports" class="button secondary">Back to imports</a><% } %>
+      <% if (!run) { %>
+        <a href="/admin/imports/template.xlsx" class="button secondary">Download Excel (.xlsx) template</a>
+        <a href="/admin/imports/template.csv" class="button secondary">Download CSV template</a>
+        <a href="/admin/imports/export.xlsx" class="button secondary">Export tenders (.xlsx)</a>
+        <a href="/admin/imports/export.csv" class="button secondary">Export tenders (.csv)</a>
+      <% } else { %>
+        <a href="/admin/imports" class="button secondary">Back to imports</a>
+      <% } %>
     </div>
   </header>
 
   <% if (!run) { %>
     <section class="workspace-panel">
-      <p class="prose-copy">Preview a CSV or XLSX file with up to 100 rows and a total size of 512 KB. New tenders enter the register as drafts.</p>
+      <h2>Upload Excel or CSV</h2>
+      <p class="prose-copy">Download the Excel (.xlsx) or CSV structure, fill in up to 1,000 tender rows (up to 2 MB), and upload here to preview and import them in bulk.</p>
       <form method="post" action="/admin/imports" enctype="multipart/form-data" class="stack-form reading">
         <%- include('../partials/csrf') %>
-        <label><span>Tender import file</span><input type="file" name="file" accept=".csv,.xlsx" required></label>
+        <label><span>Tender import file (.xlsx or .csv)</span><input type="file" name="file" accept=".csv,.xlsx" required></label>
         <div><button class="button" type="submit">Preview rows</button></div>
       </form>
     </section>
+
+    <section class="workspace-panel section-space">
+      <details class="management-detail" open>
+        <summary>Excel / CSV column structure</summary>
+        <div class="detail-body">
+          <% if (depts.length) { %>
+            <p class="muted">Active Depts for the <code>department</code> column: <%= depts.map((d) => d.name).join(', ') %>.</p>
+          <% } else { %>
+            <p class="muted">No Depts configured yet. Leave <code>department</code> blank or add one under <a href="/admin/depts">Depts</a> first.</p>
+          <% } %>
+          <div class="table-card">
+            <div class="table-wrap" tabindex="0" role="region" aria-label="Import column structure">
+              <table>
+                <thead><tr><th scope="col">Column name</th><th scope="col">Field</th><th scope="col">Requirement</th><th scope="col">Format / allowed values</th><th scope="col">Example</th></tr></thead>
+                <tbody>
+                  <% for (const col of columns) { %>
+                    <tr>
+                      <th scope="row"><code><%= col.key %></code></th>
+                      <td><%= col.label %></td>
+                      <td><%= col.required ? 'Required' : 'Optional' %></td>
+                      <td><%= col.format %></td>
+                      <td><%= col.key === 'department' && depts.length ? depts[0].name : col.example %></td>
+                    </tr>
+                  <% } %>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </details>
+    </section>
+
     <section class="workspace-panel section-space">
       <h2>Your import history</h2>
       <%- include('../partials/workspace-filters') %>
@@ -58,8 +97,12 @@
             </table>
           </div>
         </div>
-        <% if (run.status === 'preview') { %><div><button class="button" type="submit">Commit new rows and selected corrections</button></div><% } %>
+        <% if (run.status === 'preview') { %>
+          <label class="checkbox"><input type="checkbox" name="publish" value="yes"> Publish new valid tenders immediately</label>
+          <div><button class="button" type="submit">Commit new rows and selected corrections</button></div>
+        <% } %>
       </form>
+      <%- include('../partials/workspace-pagination') %>
     </section>
   <% } %>
 </div>

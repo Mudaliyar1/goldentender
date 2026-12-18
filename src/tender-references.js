@@ -44,7 +44,7 @@ async function prepareReferenceIndexes() {
   });
   for (const index of indexes) {
     if (index.weights?.reference || index.weights?.referenceKey ||
-        (index.unique && Object.keys(index.key).length === 1 && (index.key.referenceSequence || index.key.publicReference))) {
+      (index.unique && Object.keys(index.key).length === 1 && (index.key.referenceSequence || index.key.publicReference))) {
       await Tender.collection.dropIndex(index.name).catch(error => { if (error.code !== 27) throw error; });
     }
   }

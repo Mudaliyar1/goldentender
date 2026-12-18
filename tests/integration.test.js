@@ -11,6 +11,8 @@ import { createApp } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
 import { Attachment, Audit, ClientRequest, Directory, Enquiry, ImportRun, Job, migrateAccountRoles, migrateMfaPreferences, SavedSearch, SavedTender, SiteSettings, Tender, TrafficCounter, User } from '../src/db.js';
 import { findAlertMatches, processMail, queueVerificationCode } from '../src/mail.js';
+import { readImport } from '../src/imports.js';
+import { buildXlsx } from '../src/workbook.js';
 import { hashPassword, seal } from '../src/security.js';
 import { migrateTenderReferences } from '../src/tender-references.js';
 import { csrfToken, password, testDatabase, testUser } from './harness.js';
@@ -72,7 +74,7 @@ test('staff can preview, publish and correct an import while private records sta
 
   const correction = await importFile(staff, 'correction.csv');
   await staff.get(correction).expect(200).expect(/Apply correction/);
-  await post(staff, correction, correction + '/commit', { correction: 2 });
+  await post(staff, correction, correction + '/commit', { correction: 1 });
   await request(runtime.app).get(noticePath).expect(200).expect(/revised date/);
   const corrected = await Tender.findById(draft._id).lean();
   assert.match(corrected.amendments[0]?.note || '', /Source correction/);
@@ -129,9 +131,9 @@ test('staff can preview, publish and correct an import while private records sta
 
 test('public filter options follow published tenders and respect visibility and browse scope', async (t) => {
   const [first, second, draft, restricted, demo] = await Tender.create([
-    { slug: 'facet-first', state: 'Facet State', city: 'Facet City', category: 'Facet Category', publication: 'published' },
+    { slug: 'facet-first', state: 'Facet State', city: 'Facet City', department: 'Facet Department', category: 'Facet Category', publication: 'published' },
     { slug: 'facet-second', state: 'Facet State', city: 'Second City', category: 'Second Category', publication: 'published' },
-    { slug: 'facet-draft', state: 'New State', city: 'New City', category: 'New Category' },
+    { slug: 'facet-draft', state: 'New State', city: 'New City', category: 'New Category', department: 'New Department' },
     { slug: 'facet-restricted', state: 'Restricted State', publication: 'published', visibility: 'restricted' },
     { slug: 'facet-demo', state: 'Demo State', publication: 'published', demo: true },
   ].map((record) => ({ title: record.slug, status: 'open', ...record })));
@@ -149,6 +151,12 @@ test('public filter options follow published tenders and respect visibility and 
   assert.match(initial.text, /<option value="Demo State"/);
   assert.doesNotMatch(initial.text, /<option value="(?:New State|Restricted State)"/);
 
+  const home = await publicSite.get('/').expect(200);
+  assert.match(home.text, /<option value="Facet Department"/);
+  assert.match(home.text, /<option value="Facet Category"/);
+  assert.match(home.text, /<option value="Facet State"/);
+  assert.doesNotMatch(home.text, /<option value="(?:New State|New Department|Restricted State)"/);
+
   const production = request(createApp({ ...runtime.config, production: true }, { store: new MemoryStore() }));
   await production.get('/tenders').expect(200).expect((response) => {
     assert.match(response.text, /<option value="Facet State"/);
@@ -162,12 +170,14 @@ test('public filter options follow published tenders and respect visibility and 
   await Tender.updateOne({ _id: draft._id }, { publication: 'published' });
   await publicSite.get('/tenders').expect(200).expect(/<option value="New State"/).expect(/<option value="New City"/)
     .expect(/<option value="New Category"/);
+  await publicSite.get('/').expect(200).expect(/<option value="New Department"/);
   await Tender.updateOne({ _id: first._id }, { publication: 'archived' });
+  await publicSite.get('/').expect(200).expect(response => assert.doesNotMatch(response.text, /<option value="Facet Department"/));
   await publicSite.get('/tenders').expect(200).expect((response) => {
     assert.match(response.text, /<option value="Facet State"/);
     assert.doesNotMatch(response.text, /<option value="(?:Facet City|Facet Category)"/);
   });
-  await Tender.updateOne({ _id: second._id }, { deletedAt: new Date() });
+  await Tender.deleteOne({ _id: second._id });
   await publicSite.get('/tenders?state=Facet+State').expect(200).expect(/No tenders found/).expect((response) => {
     assert.doesNotMatch(response.text, /<option value="(?:Facet State|Second City|Second Category)"/);
   });
@@ -190,8 +200,10 @@ test('published discovery pages and sitemap use the same canonical and indexing 
     { slug: 'coverage-open', status: 'open' }, { slug: 'coverage-closed', status: 'closed' },
     { slug: 'coverage-third', status: 'open' }, { slug: 'coverage-private', visibility: 'restricted' },
     { slug: 'coverage-draft', publication: 'draft' }, { slug: 'coverage-demo', demo: true },
-  ].map((entry) => ({ title: 'Notice ' + entry.slug, publication: 'published', state, city, category, authority,
-    subcategory: 'Coverage subcategory', summary: 'A public tender summary.', closingDate: '2099-02-01', publishedAt: new Date('2025-01-01'), ...entry })));
+  ].map((entry) => ({
+    title: 'Notice ' + entry.slug, publication: 'published', state, city, category, authority,
+    subcategory: 'Coverage subcategory', summary: 'A public tender summary.', closingDate: '2099-02-01', publishedAt: new Date('2025-01-01'), ...entry
+  })));
   t.after(async () => {
     await Tender.deleteMany({ _id: { $in: rows.map((row) => row._id) } });
     await Directory.deleteMany({ _id: { $in: directory.map((row) => row._id) } });
@@ -260,9 +272,11 @@ test('published discovery pages and sitemap use the same canonical and indexing 
 });
 
 test('shared production traffic limits preserve normal browsing, isolate search and ignore forged forwarding', async () => {
-  const config = { ...runtime.config, production: true, trustProxy: ['127.0.0.1', '::1'], traffic: {
-    ...runtime.config.traffic, PAGE: { limit: 5, windowMs: 3000 }, SEARCH: { limit: 2, windowMs: 3000 },
-  } };
+  const config = {
+    ...runtime.config, production: true, trustProxy: ['127.0.0.1', '::1'], traffic: {
+      ...runtime.config.traffic, PAGE: { limit: 5, windowMs: 3000 }, SEARCH: { limit: 2, windowMs: 3000 },
+    }
+  };
   const instance = () => request(createApp(config, { store: new MemoryStore() }));
   const one = instance();
   const two = instance();
@@ -317,10 +331,12 @@ test('server errors use a request reference and traffic-store failures honour ea
 test('credential failures, destination email limits and concurrent imports use independent guards', async (t) => {
   const user = await testUser('traffic-operator@example.org', 'staff', 'tenders');
   t.after(async () => User.deleteOne({ _id: user._id }));
-  const config = { ...runtime.config, traffic: {
-    ...runtime.config.traffic, LOGIN_IP: { limit: 2, windowMs: 15_000 },
-    LOGIN_ACCOUNT: { limit: 1, windowMs: 15_000 }, MAIL_DESTINATION: { limit: 2, windowMs: 15_000 },
-  }, importConcurrency: 1 };
+  const config = {
+    ...runtime.config, traffic: {
+      ...runtime.config.traffic, LOGIN_IP: { limit: 2, windowMs: 15_000 },
+      LOGIN_ACCOUNT: { limit: 1, windowMs: 15_000 }, MAIL_DESTINATION: { limit: 2, windowMs: 15_000 },
+    }, importConcurrency: 1
+  };
   const app = createApp(config, { store: new MemoryStore() });
   const staff = request.agent(app);
   const wrong = await login(staff, user.email, 'wrong password');
@@ -430,9 +446,11 @@ test('production and localhost use the website two-factor policy', async (t) => 
   });
   await SiteSettings.updateOne({ _id: 'site' }, { $set: { mfaRequired: true } }, { upsert: true });
   const employee = await testUser('mfa-staff@example.org', 'admin');
-  const config = loadConfig({ NODE_ENV: 'production', APP_ORIGIN: 'https://tenders.example.org', TRUST_PROXY_HOPS: '1',
+  const config = loadConfig({
+    NODE_ENV: 'production', APP_ORIGIN: 'https://tenders.example.org', TRUST_PROXY_HOPS: '1',
     SESSION_SECRET: runtime.config.sessionSecret, MONGODB_URI: runtime.config.mongoUri, MONGODB_DB_NAME: runtime.config.database,
-    BREVO_API_KEY: 'test-key', BREVO_SENDER_EMAIL: 'sender@example.org' });
+    BREVO_API_KEY: 'test-key', BREVO_SENDER_EMAIL: 'sender@example.org'
+  });
   const production = request(createApp(config, { store: new MemoryStore() }));
   await production.get('/healthz').expect(200).expect({ status: 'ok' });
   let sessionCookie;
@@ -657,8 +675,10 @@ test('admins and super admins can create customer accounts directly from the acc
   await post(admin, path, path, { ...profile, email: 'direct-support@example.org', role: 'staff' }, 201);
   await root.get('/admin/accounts').query({ role: 'staff', status: 'invited' })
     .expect(200).expect(/direct-support@example.org/);
-  const salesman = await post(admin, path, path, { ...input, email: 'direct-salesman@example.org',
-    role: 'salesman', phone: '+91 55555 01000', state: 'Maharashtra', city: 'Pune' });
+  const salesman = await post(admin, path, path, {
+    ...input, email: 'direct-salesman@example.org',
+    role: 'salesman', phone: '+91 55555 01000', state: 'Maharashtra', city: 'Pune'
+  });
   await admin.get(salesman.headers.location).expect(200).expect(/Employee ID/);
   await admin.get('/admin/accounts').query({ q: 'direct-salesman', role: 'salesman', status: 'active' })
     .expect(200).expect(/direct-salesman@example.org/).expect(/value="salesman" selected>Salesman/);
@@ -713,8 +733,10 @@ test('Google sign-in requires provisioned accounts, rejects replay and links acc
   await google.get('/register').expect(404);
   await google.post('/auth/google').type('form').send({}).expect(403);
   const consent = await begin(google, '/login');
-  claims.set('create-google', { sub: 'google-first', nonce: consent.searchParams.get('nonce'), name: 'Google reader',
-    email: 'new-google@example.org', email_verified: true });
+  claims.set('create-google', {
+    sub: 'google-first', nonce: consent.searchParams.get('nonce'), name: 'Google reader',
+    email: 'new-google@example.org', email_verified: true
+  });
   await google.get('/auth/google/callback').query({ code: 'create-google', state: 'wrong' }).expect(400);
   assert.equal(exchanges.length, 0);
   await done(google, consent, 'create-google', 403);
@@ -727,8 +749,10 @@ test('Google sign-in requires provisioned accounts, rejects replay and links acc
   const existing = await testUser('existing-google@example.org');
   const legacy = request.agent(app);
   const blocked = await begin(legacy, '/login');
-  claims.set('blocked-google', { sub: 'google-existing', nonce: blocked.searchParams.get('nonce'),
-    email: existing.email, email_verified: true });
+  claims.set('blocked-google', {
+    sub: 'google-existing', nonce: blocked.searchParams.get('nonce'),
+    email: existing.email, email_verified: true
+  });
   await done(legacy, blocked, 'blocked-google', 403);
   await login(legacy, existing.email).then((response) => assert.equal(response.status, 303));
   const link = await begin(legacy, '/account', '/auth/google/link');
@@ -785,8 +809,10 @@ test('each staff role enters its private workspace and dashboard access is enfor
   const support = await testUser('workspace-support@example.org', 'staff', 'enquiries');
   const salesman = await testUser('workspace-salesman@example.org', 'salesman');
   const customer = await testUser('workspace-member@example.org');
-  await Enquiry.create({ assignedTo: support._id, status: 'in-progress', name: 'Visible support assignment', kind: 'contact',
-    message: 'Private enquiry body excluded from the dashboard' });
+  await Enquiry.create({
+    assignedTo: support._id, status: 'in-progress', name: 'Visible support assignment', kind: 'contact',
+    message: 'Private enquiry body excluded from the dashboard'
+  });
   const app = runtime.app;
   const elite = request.agent(app);
   const manager = request.agent(app);
@@ -859,8 +885,12 @@ test('admins can view account details and only super admins can delete with thei
   const managerUser = await testUser('delete-manager@example.org', 'admin');
   const staffUser = await testUser('delete-staff@example.org', 'staff', 'enquiries');
   const staffPassword = 'Different passphrase for the target account';
-  await User.updateOne({ _id: staffUser._id }, { $set: { passwordHash: await hashPassword(staffPassword),
-    phone: '+91 55555 01000', city: 'Pune', state: 'Maharashtra' } });
+  await User.updateOne({ _id: staffUser._id }, {
+    $set: {
+      passwordHash: await hashPassword(staffPassword),
+      phone: '+91 55555 01000', city: 'Pune', state: 'Maharashtra'
+    }
+  });
   const tender = await Tender.create({ title: 'Account deletion test tender', slug: 'account-deletion-test-tender' });
   await SavedTender.create({ owner: staffUser._id, tender: tender._id });
   await SavedSearch.create({ owner: staffUser._id, label: 'Saved search' });
@@ -964,7 +994,7 @@ test('managers create, activate and manage staff under their own role ceiling', 
   assert.ok(await Audit.exists({ actor: owner._id, action: 'account.invited.superadmin' }));
 });
 
-test('staff manage depts, manual categories with suggestions, and tenders with audit and trash', async () => {
+test('staff manage depts, manual categories with suggestions, and permanently delete tenders and entries', async () => {
   const app = createApp(runtime.config, { store: new MemoryStore() });
   const employee = await testUser('categories-support@example.org', 'staff', 'enquiries');
   const operator = await testUser('categories-operator@example.org', 'staff', 'tenders');
@@ -996,15 +1026,20 @@ test('staff manage depts, manual categories with suggestions, and tenders with a
   assert.match(addPage.text, /<input name="category"/);
   assert.match(addPage.text, /<input name="subcategory"/);
   assert.doesNotMatch(addPage.text, /name="(?:source|officialUrl|provenance|eligibility|preBidDate|clarificationDate|openingDate|sourceCheckedAt|emd|fee|documents|amendment)"/);
-  assert.match(addPage.text, /type="datetime-local" name="noticeDate"/);
-  assert.match(addPage.text, /type="datetime-local" name="closingDate"/);
+  assert.match(addPage.text, /type="datetime-local" name="noticeDate" value="\d{4}-\d{2}-\d{2}T\d{2}:\d{2}"\s+min="\d{4}-\d{2}-\d{2}T\d{2}:\d{2}" required/);
+  assert.match(addPage.text, /type="datetime-local" name="closingDate" value=""\s+min="\d{4}-\d{2}-\d{2}T\d{2}:\d{2}"/);
   assert.match(addPage.text, /name="type"/);
-  const fields = { title: 'Electric laboratory feature test', reference: 'CATEGORY-FLOW-1',
-    authority: 'Testing body', department: 'GeM', category: 'Electric Works', subcategory: 'Electrical Testing' };
+  const fields = {
+    title: 'Electric laboratory feature test', reference: 'CATEGORY-FLOW-1',
+    authority: 'Testing body', department: 'GeM', category: 'Electric Works', subcategory: 'Electrical Testing'
+  };
   await post(editor, addTender, addTender, { ...fields, department: 'Forged dept' }, 422);
+  await post(editor, addTender, addTender, { ...fields, noticeDate: '2020-01-01T10:00' }, 422);
+  await post(editor, addTender, addTender, { ...fields, closingDate: '2020-01-01T10:00' }, 422);
   const created = await post(editor, addTender, addTender, fields);
   const tenderPath = created.headers.location;
   const record = await Tender.findOne({ reference: fields.reference }).lean();
+  assert.ok(record.noticeDate);
   assert.equal(record.type, null);
   const publicPath = '/tenders/' + record.slug;
   await post(editor, tenderPath, tenderPath + '/publication', { action: 'publish' });
@@ -1025,40 +1060,47 @@ test('staff manage depts, manual categories with suggestions, and tenders with a
   assert.ok(register.text.includes('href="' + tenderPath + '/delete"'));
   assert.match(register.text, />Edit<\/a>/);
   await post(support, deptPath + '/delete', deptPath + '/delete', {});
+  assert.equal(await Directory.findById(existingDept._id).lean(), null);
   const withoutDept = await editor.get(addTender).expect(200);
   assert.doesNotMatch(withoutDept.text, /value="GeM Portal"/);
   await editor.get(tenderPath).expect(200).expect(/GeM Portal \(existing\)/);
-  await post(support, depts + '?view=trash', deptPath + '/restore', {});
-  await editor.get(addTender).expect(200).expect(/value="GeM Portal"/);
+  await post(support, depts, deptPath + '/restore', {}, 404);
 
-  await editor.get(tenderPath + '/delete').expect(200).expect(/Move/);
+  const demoTender = await Tender.create({
+    title: 'Demo tender permanent delete test', slug: 'demo-perm-delete', authority: 'Demo body',
+    demo: true, publication: 'published', visibility: 'public',
+  });
+  await post(editor, '/admin/tenders', '/admin/tenders/' + demoTender._id + '/delete', {});
+  assert.equal(await Tender.findById(demoTender._id).lean(), null);
+
+  await editor.get(tenderPath + '/delete').expect(200).expect(/Permanently delete/);
   await request(app).get(publicPath).expect(200);
   await post(editor, tenderPath + '/delete', tenderPath + '/delete', {});
+  assert.equal(await Tender.findById(record._id).lean(), null);
   await editor.get(tenderPath).expect(404);
   await request(app).get(publicPath).expect(404);
-  await editor.get('/admin/tenders?view=trash').expect(200).expect(/Electric laboratory feature test/);
-  await post(editor, '/admin/tenders?view=trash', tenderPath + '/restore', {});
-  await editor.get(tenderPath).expect(200);
-  await request(app).get(publicPath).expect(404);
-  assert.equal(await Audit.countDocuments({ target: String(record._id), action: { $in: ['tender.trashed', 'tender.restored'] } }), 2);
+  await post(editor, '/admin/tenders', tenderPath + '/restore', {}, 404);
+  assert.equal(await Audit.countDocuments({ target: String(record._id), action: 'tender.deleted' }), 1);
 
-  const sourceEntry = await Directory.create({ kind: 'source', name: 'Directory trash test', slug: 'directory-trash-test' });
+  const sourceEntry = await Directory.create({ kind: 'source', name: 'Directory delete test', slug: 'directory-delete-test' });
   const directoryPath = '/admin/directory/' + sourceEntry._id;
-  await editor.get('/admin/directory').expect(200).expect(/Edit Directory trash test/);
+  await editor.get('/admin/directory').expect(200).expect(/Edit Directory delete test/);
   await post(editor, directoryPath + '/delete', directoryPath + '/delete', {});
+  assert.equal(await Directory.findById(sourceEntry._id).lean(), null);
   const activeDirectory = await editor.get('/admin/directory').expect(200);
-  assert.doesNotMatch(activeDirectory.text, /Directory trash test/);
-  await post(editor, '/admin/directory?view=trash', directoryPath + '/restore', {});
-  await editor.get('/admin/directory').expect(200).expect(/Edit Directory trash test/);
+  assert.doesNotMatch(activeDirectory.text, /Directory delete test/);
+  await post(editor, '/admin/directory', directoryPath + '/restore', {}, 404);
 
-  const enquiry = await Enquiry.create({ name: 'Enquiry trash test', email: 'enquiry-trash@example.org', kind: 'contact',
-    message: 'A test enquiry to restore', assignedTo: employee._id });
+  const enquiry = await Enquiry.create({
+    name: 'Enquiry delete test', email: 'enquiry-delete@example.org', kind: 'contact',
+    message: 'A test enquiry to delete permanently', assignedTo: employee._id
+  });
   const enquiryPath = '/admin/enquiries/' + enquiry._id;
   await post(support, enquiryPath, enquiryPath, { status: 'in-progress', assignee: String(employee._id) });
   await post(support, enquiryPath + '/delete', enquiryPath + '/delete', {});
+  assert.equal(await Enquiry.findById(enquiry._id).lean(), null);
   await support.get(enquiryPath).expect(404);
-  await post(support, '/admin/enquiries?view=trash', enquiryPath + '/restore', {});
-  await support.get(enquiryPath).expect(200).expect(/A test enquiry to restore/);
+  await post(support, '/admin/enquiries', enquiryPath + '/restore', {}, 404);
 
   const workspaceRoutes = ['/admin', '/admin/tenders', '/admin/imports', '/admin/directory', '/admin/depts', '/admin/depts/new',
     '/admin/categories', '/admin/enquiries', '/admin/accounts', '/admin/team', '/admin/content', '/admin/audit'];
@@ -1068,7 +1110,7 @@ test('staff manage depts, manual categories with suggestions, and tenders with a
   }
   for (const path of ['/', '/tenders', '/browse', '/browse/state', '/browse/city', '/browse/category', '/browse/authority', '/about',
     '/help', '/contact', '/callback', '/login', '/recover', '/verify-code', '/privacy', '/terms', '/disclaimer',
-    '/refund-policy', '/robots.txt', '/sitemap.xml']) await request(app).get(path).expect(200);
+    '/refund-policy', '/dpdp-policy', '/robots.txt', '/sitemap.xml']) await request(app).get(path).expect(200);
 });
 
 test('website settings update shared contact and branding, protect maintenance controls and validate logos', async () => {
@@ -1083,11 +1125,13 @@ test('website settings update shared contact and branding, protect maintenance c
   await operator.get(path).expect(403);
   await request(app).get(path).expect(302);
   await manager.get(path).expect(200).expect(/Website settings/);
-  const fields = { siteName: 'Meridian Tenders', legalName: 'Meridian Procurement Private Limited', address: '45 Example Road\nPune, India',
+  const fields = {
+    siteName: 'Meridian Tenders', legalName: 'Meridian Procurement Private Limited', address: '45 Example Road\nPune, India',
     contactEmail: 'help@example.org', phone: '+91 90000 00000', gstin: '29ABCDE1234F1Z5', tagline: 'Research procurement notices',
     instagram: '@meridiantenders', facebook: 'https://www.facebook.com/meridiantenders',
     twitter: '@meridiantenders', linkedin: 'https://www.linkedin.com/company/meridian', mapUrl: 'https://maps.example.org/office',
-    maintenanceMessage: 'Back after the maintenance window.' };
+    maintenanceMessage: 'Back after the maintenance window.'
+  };
   await post(manager, path, path, { ...fields, revision: 0, facebook: 'https://facebook.com.example.org/stolen' }, 422);
   assert.equal(await SiteSettings.countDocuments(), 0);
   await post(manager, path, path, { ...fields, revision: 0 });
@@ -1231,20 +1275,26 @@ test('tender attachments support optional uploads, configurable limits and relea
   assert.deepEqual(downloaded.body, large);
   assert.equal(await db.collection('attachmentUploads').countDocuments(), 0);
   const legacyBytes = Buffer.from('%PDF-1.4\n%%EOF\n');
-  const legacy = await Attachment.create({ tender: tender._id, uploader: adminUser._id, label: 'Legacy PDF',
-    checksum: 'legacy-inline-pdf', size: legacyBytes.length, bytes: legacyBytes, scan: 'clean', released: true });
+  const legacy = await Attachment.create({
+    tender: tender._id, uploader: adminUser._id, label: 'Legacy PDF',
+    checksum: 'legacy-inline-pdf', size: legacyBytes.length, bytes: legacyBytes, scan: 'clean', released: true
+  });
   const legacyDownload = await request(app).get(publicPage + '/documents/' + legacy._id).expect(200).expect('Content-Type', 'application/pdf');
   assert.deepEqual(legacyDownload.body, legacyBytes);
 });
 
 test('released files on published demo tenders can be downloaded locally and remain hidden in production', async () => {
-  const tender = await Tender.create({ title: 'Document download demonstration', slug: 'attachment-download-demo',
-    publication: 'published', visibility: 'public', demo: true });
+  const tender = await Tender.create({
+    title: 'Document download demonstration', slug: 'attachment-download-demo',
+    publication: 'published', visibility: 'public', demo: true
+  });
   const owner = await testUser('demo-file-owner@example.org', 'admin');
   const bytes = Buffer.from('%PDF-1.4\n%%EOF\n');
-  const doc = await Attachment.create({ tender: tender._id, uploader: owner._id, label: 'Example demo PDF',
+  const doc = await Attachment.create({
+    tender: tender._id, uploader: owner._id, label: 'Example demo PDF',
     filename: 'demo.pdf', mediaType: 'application/pdf', checksum: 'demo-download-test', size: bytes.length,
-    bytes, scan: 'clean', released: true });
+    bytes, scan: 'clean', released: true
+  });
   const path = '/tenders/' + tender.slug;
   const download = path + '/documents/' + doc._id;
   await request(runtime.app).get(path).expect(200).expect(/Download file/).expect(/Download Example demo PDF/);
@@ -1260,15 +1310,23 @@ test('released files on published demo tenders can be downloaded locally and rem
 
 test('public tender references use monthly serials, preserve prior lookups and remain fixed on edits', async () => {
   const legacyCode = 'GT-1234567890ABCDEF-999';
-  const old = await Tender.create({ title: 'Existing reference migration', slug: 'old-reference-test',
+  const old = await Tender.create({
+    title: 'Existing reference migration', slug: 'old-reference-test',
     reference: 'ARCHIVE-PRIVATE-572', referenceKey: 'archiveprivate572', publicReference: legacyCode,
-    dummyNumber: '1234567890', referenceSequence: 999, createdAt: new Date('2035-01-10T00:00:00Z'), publication: 'published' });
-  const january = await Tender.create({ title: 'January migration', slug: 'january-reference-test',
-    createdAt: new Date('2035-01-31T18:29:59Z'), publication: 'archived' });
-  const february = await Tender.create({ title: 'February migration', slug: 'february-reference-test',
-    createdAt: new Date('2035-01-31T18:30:00Z'), deletedAt: new Date() });
-  const nextYear = await Tender.create({ title: 'Next January migration', slug: 'next-january-reference-test',
-    createdAt: new Date('2036-01-10T00:00:00Z'), publication: 'published' });
+    dummyNumber: '1234567890', referenceSequence: 999, createdAt: new Date('2035-01-10T00:00:00Z'), publication: 'published'
+  });
+  const january = await Tender.create({
+    title: 'January migration', slug: 'january-reference-test',
+    createdAt: new Date('2035-01-31T18:29:59Z'), publication: 'archived'
+  });
+  const february = await Tender.create({
+    title: 'February migration', slug: 'february-reference-test',
+    createdAt: new Date('2035-01-31T18:30:00Z'), deletedAt: new Date()
+  });
+  const nextYear = await Tender.create({
+    title: 'Next January migration', slug: 'next-january-reference-test',
+    createdAt: new Date('2036-01-10T00:00:00Z'), publication: 'published'
+  });
   await migrateTenderReferences();
   const migrated = await Tender.findById(old._id).lean();
   assert.equal(migrated.publicReference, '01-GT-000001');
@@ -1295,8 +1353,10 @@ test('public tender references use monthly serials, preserve prior lookups and r
   const form = await admin.get(add).expect(200);
   const dummy = form.text.match(/value="(\d+)" name="dummyNumber" readonly/)?.[1];
   assert.ok(dummy);
-  const fields = { title: 'Reference demo PRIVATE-REF-901', reference: 'PRIVATE-REF-901',
-    authority: 'Example issuing authority', summary: 'Notice PRIVATE-REF-901' };
+  const fields = {
+    title: 'Reference demo PRIVATE-REF-901', reference: 'PRIVATE-REF-901',
+    authority: 'Example issuing authority', summary: 'Notice PRIVATE-REF-901'
+  };
   await admin.post(add).type('form').send({ _csrf: csrfToken(form.text), ...fields, dummyNumber: 'forged', publicReference: 'forged' }).expect(303);
   const first = await Tender.findOne({ reference: fields.reference }).lean();
   assert.equal(first.dummyNumber, dummy);
@@ -1336,45 +1396,78 @@ test('public tender references use monthly serials, preserve prior lookups and r
   }
   const correction = await admin.get(edit).expect(200);
   assert.doesNotMatch(correction.text, /name="amendment"/);
-  await admin.post(edit).type('form').send({ _csrf: csrfToken(correction.text), ...fields, reference: edited.reference,
-    version: edited.updatedAt.toISOString() }).expect(303);
+  await admin.post(edit).type('form').send({
+    _csrf: csrfToken(correction.text), ...fields, reference: edited.reference,
+    version: edited.updatedAt.toISOString()
+  }).expect(303);
   assert.equal((await Tender.findById(first._id).lean()).publicReference, edited.publicReference);
-  await post(admin, edit + '/delete', edit + '/delete', {});
-  await admin.get('/admin/tenders').query({ q: first.publicReference, view: 'trash' }).expect(200).expect(/PRIVATE-REF-903/);
   await post(admin, add, add, { ...secondFields, title: 'Third reference demo', reference: 'PRIVATE-REF-904' });
   const third = await Tender.findOne({ reference: 'PRIVATE-REF-904' }).lean();
   assert.equal(third.referenceSequence, second.referenceSequence + 1);
-  const trash = '/admin/tenders?view=trash';
-  await post(admin, trash, edit + '/restore', {});
-  assert.equal((await Tender.findById(first._id).lean()).publicReference, edited.publicReference);
+  await post(admin, edit + '/delete', edit + '/delete', {});
+  assert.equal(await Tender.findById(first._id).lean(), null);
+  await post(admin, '/admin/tenders', edit + '/restore', {}, 404);
 });
 
-test('workspace filter panels apply scoped filters and preserve options across pages and Trash', async () => {
+test('workspace filter panels apply scoped filters and expired tenders follow 1-month retention lifecycle', async () => {
   const app = createApp(runtime.config, { store: new MemoryStore() });
   const manager = request.agent(app);
   const member = request.agent(app);
+  const superAgent = request.agent(app);
+  const customer = request.agent(app);
   const worker = await testUser('filter-worker@example.org', 'staff', 'tenders');
   await testUser('filter-admin@example.org', 'admin');
+  await testUser('filter-super@example.org', 'superadmin');
   const ordinary = await testUser('filter-customer@example.org');
   assert.equal((await login(manager, 'filter-admin@example.org')).status, 303);
   assert.equal((await login(member, worker.email)).status, 303);
+  assert.equal((await login(superAgent, 'filter-super@example.org')).status, 303);
+  assert.equal((await login(customer, ordinary.email)).status, 303);
   await Tender.insertMany(Array.from({ length: 31 }, (_, id) => ({
     title: `Filter exercise match ${String(id).padStart(2, '0')}`, slug: `filter-exercise-${id}`,
     category: 'Research', publication: 'draft', status: 'open', visibility: 'public',
   })));
   await Tender.create({ title: 'Filter exercise excluded status', slug: 'filter-exercise-closed', category: 'Research', publication: 'draft', status: 'closed' });
-  await Tender.create({ title: 'Filter exercise deleted', slug: 'filter-exercise-deleted', category: 'Research', publication: 'draft', status: 'open', deletedAt: new Date() });
+  const now = Date.now();
+  const recentExpired = await Tender.create({
+    title: 'Recently closed retained tender', slug: 'recent-closed-tender',
+    authority: 'Test Authority', category: 'Electrical Works', subcategory: 'Electrical Testing',
+    publication: 'published', status: 'open', visibility: 'public',
+    closingDate: new Date(now - 10 * 86_400_000).toISOString(),
+  });
+  const expiredBeyondMonth = await Tender.create({
+    title: 'Older than one month tender', slug: 'over-month-closed-tender',
+    authority: 'Test Authority', category: 'Research',
+    publication: 'published', status: 'open', visibility: 'public',
+    closingDate: new Date(now - 40 * 86_400_000).toISOString(),
+  });
+  await SavedTender.create({ owner: ordinary._id, tender: recentExpired._id });
+
+  await request(app).get('/tenders/' + recentExpired.slug).expect(404);
+  await request(app).get('/tenders').query({ q: 'Recently closed retained tender' }).expect(200).expect(/No tenders found/);
+  const accountPage = await customer.get('/account').expect(200);
+  assert.doesNotMatch(accountPage.text, /Recently closed retained tender/);
+  assert.equal(await SavedTender.countDocuments({ owner: ordinary._id, tender: recentExpired._id }), 0);
+
   const scoped = await manager.get('/admin/tenders').query({ q: 'Filter exercise', status: 'open', category: 'Research', publication: 'draft', sort: 'title' }).expect(200);
   assert.match(scoped.text, /First|Filter exercise match 00/);
-  assert.doesNotMatch(scoped.text, /Filter exercise excluded status|Filter exercise deleted|Filter exercise match 30/);
+  assert.doesNotMatch(scoped.text, /Filter exercise excluded status|Recently closed retained tender|Older than one month tender|Filter exercise match 30/);
   const next = scoped.text.match(/href="([^"]+page=2)"[^>]*>Next/)[1].replaceAll('&amp;', '&');
   assert.match(next, /status=open/);
   const second = await manager.get(next).expect(200);
   assert.match(second.text, /Filter exercise match 30/);
   assert.doesNotMatch(second.text, /Filter exercise match 00/);
-  const trash = await manager.get('/admin/tenders').query({ view: 'trash', q: 'Filter exercise' }).expect(200);
-  assert.match(trash.text, /Filter exercise deleted/);
-  assert.match(trash.text, /href="\/admin\/tenders\?view=trash"[^>]*>Clear filters/);
+
+  const oldList = await manager.get('/admin/tenders').query({ lifecycle: 'old' }).expect(200);
+  assert.match(oldList.text, /Recently closed retained tender/);
+  assert.doesNotMatch(oldList.text, /Older than one month tender/);
+  assert.equal(await Tender.findById(expiredBeyondMonth._id).lean(), null);
+  for (const dashboardAgent of [manager, member, superAgent]) {
+    const path = dashboardAgent === superAgent ? '/super-admin' : dashboardAgent === member ? '/staff' : '/admin';
+    const dash = await dashboardAgent.get(path).expect(200);
+    assert.match(dash.text, /Old tenders \(1 mo\)/);
+    assert.doesNotMatch(dash.text, /Older than one month tender/);
+  }
 
   for (const url of ['/admin', '/admin/tenders', '/admin/enquiries', '/admin/accounts', '/admin/team', '/admin/depts',
     '/admin/categories', '/admin/directory', '/admin/imports', '/admin/content', '/admin/audit']) {
@@ -1391,8 +1484,105 @@ test('workspace filter panels apply scoped filters and preserve options across p
   assert.doesNotMatch(categories.text, /Electrical Testing/);
   const audit = await manager.get('/admin/audit').query({ action: 'site.logo.removed' }).expect(200);
   assert.match(audit.text, /site.logo.removed/);
-  assert.doesNotMatch(audit.text, /tender.trashed/);
+  assert.doesNotMatch(audit.text, /tender\.deleted/);
   const activity = await manager.get('/admin').query({ from: '2099-01-01' }).expect(200);
   assert.match(activity.text, /Filter dashboard activity/);
   assert.doesNotMatch(activity.text, /Filter exercise match/);
+
+  const pageBatch = await Tender.insertMany(Array.from({ length: 12 }, (_, index) => ({
+    title: `Paged public tender ${String(index).padStart(2, '0')}`, slug: `paged-public-${index}`,
+    authority: 'Paged Authority', state: `Paged State ${String(index).padStart(2, '0')}`,
+    publication: 'published', status: 'open', visibility: 'public',
+    publishedAt: new Date(Date.now() - index * 1000),
+  })));
+  await SavedTender.insertMany(pageBatch.map((item) => ({ owner: ordinary._id, tender: item._id })));
+  await request(app).get('/').expect(200).expect(/Home tender pages/).expect(/href="\/\?page=2"/);
+  await request(app).get('/?page=2').expect(200).expect(/Page 2 of/);
+  await request(app).get('/browse/state?page=2').expect(200).expect(/Page 2/);
+  const pagedSaves = await customer.get('/account').expect(200);
+  assert.match(pagedSaves.text, /Saved tender pages/);
+  assert.match(pagedSaves.text, /savedPage=2#saved-tenders/);
+  await customer.get('/account?savedPage=2').expect(200).expect(/Page 2 of 2/);
+
+  await manager.get('/admin/imports').expect(200).expect(/Excel \/ CSV column structure/).expect(/Download Excel \(\.xlsx\) template/);
+  const tplXlsx = await manager.get('/admin/imports/template.xlsx').buffer(true).parse((res, fn) => {
+    const chunks = [];
+    res.on('data', (c) => chunks.push(c));
+    res.on('end', () => fn(null, Buffer.concat(chunks)));
+  }).expect(200);
+  const tplRows = await readImport('template.xlsx', tplXlsx.body);
+  assert.equal(tplRows.length, 1);
+  assert.deepEqual(tplRows[0].errors, {});
+  const bulkBuf = buildXlsx([
+    ['title', 'authority', 'category', 'closingDate', 'value'],
+    ['Excel Bulk Notice A', 'Bulk Authority', 'Civil Works', '2099-05-01T17:00', '500000'],
+    ['Excel Bulk Notice B', 'Bulk Authority', 'Electrical Works', '2099-05-02T17:00', '750000'],
+  ]);
+  const importsPage = await manager.get('/admin/imports').expect(200);
+  const bulkPreview = await manager.post('/admin/imports').field('_csrf', csrfToken(importsPage.text))
+    .attach('file', bulkBuf, { filename: 'bulk-tenders.xlsx', contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
+    .expect(303);
+  await post(manager, bulkPreview.headers.location, bulkPreview.headers.location + '/commit', { publish: 'yes' });
+  await request(app).get('/tenders').query({ q: 'Excel Bulk Notice A' }).expect(200).expect(/Excel Bulk Notice A/);
+  const exportedXlsx = await manager.get('/admin/imports/export.xlsx').buffer(true).parse((res, fn) => {
+    const chunks = [];
+    res.on('data', (c) => chunks.push(c));
+    res.on('end', () => fn(null, Buffer.concat(chunks)));
+  }).expect(200);
+  const exportedRows = await readImport('export.xlsx', exportedXlsx.body);
+  assert.ok(exportedRows.some((row) => row.data.title === 'Excel Bulk Notice A'));
+
+  const bulkDelA = await Tender.create({ title: 'Bulk delete tender 1', slug: 'bulk-del-1', authority: 'Bulk Auth', category: 'BulkCat', subcategory: 'BulkSub' });
+  const bulkDelB = await Tender.create({ title: 'Bulk delete tender 2', slug: 'bulk-del-2', authority: 'Bulk Auth', category: 'BulkCat', subcategory: 'BulkSub' });
+  const bulkDelOld = await Tender.create({ title: 'Bulk delete old tender', slug: 'bulk-del-old', authority: 'Bulk Auth', closingDate: new Date(now - 5 * 86_400_000).toISOString() });
+  const catHost = await Tender.create({ title: 'Category bulk clear host', slug: 'cat-bulk-host', authority: 'Bulk Auth', category: 'BulkCat', subcategory: 'BulkSub' });
+
+  await post(manager, '/admin/categories', '/admin/categories/bulk-remove', {
+    items: [
+      JSON.stringify({ kind: 'category', name: 'BulkCat', parent: '' }),
+      JSON.stringify({ kind: 'subcategory', name: 'BulkSub', parent: 'BulkCat' }),
+    ],
+  });
+  const clearedHost = await Tender.findById(catHost._id).lean();
+  assert.equal(clearedHost.category, null);
+  assert.equal(clearedHost.subcategory, null);
+
+  await post(manager, '/admin/tenders', '/admin/tenders/bulk-delete', {
+    returnTo: 'active',
+    ids: [String(bulkDelA._id), String(bulkDelB._id)],
+  });
+  assert.equal(await Tender.countDocuments({ _id: { $in: [bulkDelA._id, bulkDelB._id] } }), 0);
+
+  const oldDelRes = await post(manager, '/admin/tenders?lifecycle=old', '/admin/tenders/bulk-delete', {
+    returnTo: 'old',
+    ids: [String(bulkDelOld._id)],
+  });
+  assert.match(oldDelRes.headers.location, /\/admin\/tenders\?lifecycle=old&status=bulk-deleted/);
+  assert.equal(await Tender.findById(bulkDelOld._id).lean(), null);
+});
+
+test('redesigned homepage, expanded about us, and dpdp act policy page render cleanly', async () => {
+  const app = createApp({ ...runtime.config, indexing: true, sitemapCacheMs: 0 }, { store: new MemoryStore() });
+  const home = await request(app).get('/').expect(200);
+  assert.match(home.text, /Find tenders in India/);
+  assert.match(home.text, /Recently published tenders/);
+  assert.match(home.text, /Departments and portals/);
+  assert.doesNotMatch(home.text, /Privacy standard|DPDP Act, 2023 Compliance/);
+  assert.match(home.text, /href="\/dpdp-policy"/);
+  assert.match(home.text, /DPDP Act policy/);
+
+  const about = await request(app).get('/about').expect(200);
+  assert.match(about.text, /Structured Indian tender discovery/);
+  assert.match(about.text, /Clear financial and deadline summaries/);
+  assert.match(about.text, /Editorial independence and compliance/);
+
+  const dpdp = await request(app).get('/dpdp-policy').expect(200);
+  assert.match(dpdp.text, /DPDP Act policy/);
+  assert.match(dpdp.text, /Digital Personal Data Protection Act, 2023/);
+  assert.match(dpdp.text, /1\. Data Fiduciary and applicability/);
+  assert.match(dpdp.text, /4\. Rights of Data Principals/);
+  assert.match(dpdp.text, /6\. Grievance redressal and contact/);
+
+  const sitemap = await request(app).get('/sitemap.xml').expect(200);
+  assert.match(sitemap.text, /\/dpdp-policy<\/loc>/);
 });

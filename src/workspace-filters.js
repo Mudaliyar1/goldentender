@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { clean, statuses } from './tenders.js';
+import { activeWindow, clean, oldWindow, statuses } from './tenders.js';
 import { objectId, roleLabel } from './security.js';
 
 const isoDay = z.iso.date();
@@ -60,7 +60,9 @@ export async function listPage({ model, filter, fields, sort, query, panel, size
 }
 
 export const tenderControls = [
-  keyword(['title', 'reference', 'referenceHistory', 'publicReference', 'publicReferenceHistory', 'authority'], 'q', 'Title, original or public reference'), choice('publication', 'Publication', ['draft', 'published', 'archived']),
+  keyword(['title', 'reference', 'referenceHistory', 'publicReference', 'publicReferenceHistory', 'authority'], 'q', 'Title, original or public reference'),
+  choice('lifecycle', 'Tender period', { active: 'Active tenders', old: 'Old tenders (closed ≤ 1 month)' }, (value) => value === 'old' ? oldWindow() : activeWindow()),
+  choice('publication', 'Publication', ['draft', 'published', 'archived']),
   choice('status', 'Tender status', statuses), choice('visibility', 'Visibility', ['public', 'restricted']),
   exact('department', 'Dept'), exact('category', 'Category'), exact('subcategory', 'Subcategory'), exact('state', 'State'),
   exact('city', 'City or district'), ...dates('updatedAt', 'Last updated'),

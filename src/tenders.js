@@ -1,10 +1,23 @@
 import { randomBytes } from 'node:crypto';
+import mongoose from 'mongoose';
 import { z } from 'zod';
-import { Tender } from './db.js';
+import { closingEndFor, Job, SavedTender, Tender } from './db.js';
+import { discardAttachments, purgeTenderData } from './attachments.js';
 
-export const publicTender = Object.freeze({ publication: 'published', visibility: 'public', deletedAt: null });
+export const publicTender = Object.freeze({ publication: 'published', visibility: 'public' });
+export function monthCutoff(now = new Date()) {
+  const cutoff = new Date(now);
+  const day = cutoff.getUTCDate();
+  cutoff.setUTCMonth(cutoff.getUTCMonth() - 1);
+  if (cutoff.getUTCDate() !== day) cutoff.setUTCDate(0);
+  return cutoff;
+}
+export const activeWindow = (now = new Date()) => ({ closingAt: { $not: { $lte: now } } });
+export const retainedWindow = (now = new Date()) => ({ closingAt: { $not: { $lte: monthCutoff(now) } } });
+export const oldWindow = (now = new Date()) => ({ closingAt: { $lte: now, $gt: monthCutoff(now) } });
+export const publicScope = (now = new Date()) => ({ ...publicTender, ...activeWindow(now) });
 export const publicFields = 'title slug reference referenceHistory publicReference authority department type category subcategory state city summary duration demo status publishedAt noticeDate closingDate value';
-export const listFields = 'title slug reference referenceHistory publicReference authority department state city category status closingDate publishedAt demo';
+export const listFields = 'title slug reference referenceHistory publicReference authority department state city category type value status closingDate publishedAt demo';
 export const statuses = ['open', 'closed', 'cancelled', 'awarded', 'unknown'];
 export const dateFields = ['noticeDate', 'closingDate'];
 export const directoryKinds = {
@@ -84,12 +97,38 @@ export function parseTender(body) {
   if (!Object.keys(errors).length) {
     data.noticeDay = data.noticeDate && localDay(data.noticeDate);
     data.closingDay = data.closingDate && localDay(data.closingDate);
+    data.closingAt = closingEndFor(data.closingDate);
   }
   return { data, errors };
 }
 
+export async function migrateClosingTimestamps() {
+  const cursor = Tender.find({ closingDate: { $type: 'string', $ne: '' }, closingAt: null }, '_id closingDate').lean().cursor();
+  for await (const { _id, closingDate } of cursor) {
+    await Tender.updateOne({ _id }, { $set: { closingAt: closingEndFor(closingDate) } }, { timestamps: false });
+  }
+}
+
+export async function cleanupExpiredTenders(now = new Date()) {
+  const cutoff = monthCutoff(now);
+  const expired = await Tender.find({ closingAt: { $lte: now } }, '_id closingAt').lean();
+  if (!expired.length) return { removedSaved: 0, purged: 0 };
+  const expiredIds = expired.map((item) => item._id);
+  const savedResult = await SavedTender.deleteMany({ tender: { $in: expiredIds } });
+  await Job.deleteMany({ tender: { $in: expiredIds }, kind: 'alert' });
+  const purgeIds = expired.filter((item) => item.closingAt <= cutoff).map((item) => item._id);
+  if (!purgeIds.length) return { removedSaved: savedResult.deletedCount, purged: 0 };
+  let removedAttachments = [];
+  await mongoose.connection.transaction(async (session) => {
+    removedAttachments = await purgeTenderData(purgeIds, session);
+    await Tender.deleteMany({ _id: { $in: purgeIds } }, { session });
+  });
+  await discardAttachments(removedAttachments);
+  return { removedSaved: savedResult.deletedCount, purged: purgeIds.length };
+}
+
 const localDayFormat = new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit', timeZone: 'Asia/Kolkata' });
-function localDay(value) {
+export function localDay(value) {
   if (value.length === 10) return value;
   const parts = Object.fromEntries(localDayFormat.formatToParts(new Date(value)).map(({ type, value }) => [type, value]));
   return [parts.year, parts.month, parts.day].join('-');
@@ -162,8 +201,8 @@ export function publicNotice(record) {
   delete safe.publicReferenceHistory;
   return safe;
 }
-export function tenderQuery(filters, mode = 'regex') {
-  const query = { ...publicTender };
+export function tenderQuery(filters, mode = 'regex', now = new Date()) {
+  const query = { ...publicScope(now) };
   const keyword = filters.q;
   if (keyword) {
     const normalized = referenceKey(keyword);
@@ -206,7 +245,7 @@ export async function findTenders(query, mode, fixed = {}, includeDemo = true) {
   const sort = Object.hasOwn(sortOptions, query.sort) ? query.sort : 'latest';
   const rawPage = typeof query.page === 'string' && /^\d+$/.test(query.page) ? Number(query.page) : 1;
   const page = Math.max(1, Math.min(100, rawPage));
-  const filter = tenderQuery(filters, mode);
+  const filter = tenderQuery(filters, mode, new Date());
   if (!includeDemo) filter.demo = false;
   const sorting = sort === 'highest-value' ? { 'value.minor': -1, _id: -1 } : { publishedAt: -1, _id: -1 };
   const records = sort === 'closing-soon'

@@ -1,9 +1,12 @@
 import { once } from 'node:events';
+import { clearInterval, setInterval } from 'node:timers';
 import mongoose from 'mongoose';
 import { createApp } from './app.js';
 import { cleanupAbandonedUploads } from './attachments.js';
 import { loadConfig } from './config.js';
 import { configureDocumentScanner } from './document-scanner.js';
+import { cleanupExpiredTenders, migrateClosingTimestamps } from './tenders.js';
+import { migrateImportIndexes } from './imports.js';
 import { migrateTenderReferences } from './tender-references.js';
 import { connectDatabase, migrateAccountRoles, migrateMfaPreferences, models } from './db.js';
 import { runMailWorker } from './mail-worker.js';
@@ -14,12 +17,19 @@ try {
   const migratedAccounts = await migrateAccountRoles();
   await migrateMfaPreferences();
   await migrateTenderReferences();
+  await migrateImportIndexes();
+  await migrateClosingTimestamps();
   if (migratedAccounts) console.log(`Updated roles for ${migratedAccounts} existing accounts.`);
   if (!config.production) {
     await Promise.all(models.map((model) => model.init()));
     await mongoose.model('Tender').createIndexes();
   }
+  await cleanupExpiredTenders().catch((error) => console.error('Expired tender cleanup failed', error.code || error.name));
   const controller = new AbortController();
+  const cleanupTimer = setInterval(() => {
+    void cleanupExpiredTenders().catch((error) => console.error('Expired tender cleanup failed', error.code || error.name));
+  }, 5 * 60_000);
+  cleanupTimer.unref();
   const server = createApp(config).listen(config.port, config.bindHost);
   await once(server, 'listening');
   console.log(`Golden Tender listening on port ${config.port}`);
@@ -48,6 +58,7 @@ try {
   void cleanupAbandonedUploads().catch(error => console.error('Attachment cleanup failed', error.code || error.name));
   for (const signal of ['SIGINT', 'SIGTERM']) {
     process.once(signal, () => {
+      clearInterval(cleanupTimer);
       controller.abort();
       server.close(async () => {
         await mail;

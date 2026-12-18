@@ -111,7 +111,7 @@ export function createApp(config, options = {}) {
         site, showCompanyContact: false, workspaceFilters: null, pager: null,
         canonical: undefined, ogType: 'website', geo: geoMeta(), structuredData,
         breadcrumbs: [], browseLinks: [], landing: null, error: undefined, values: {}, formKey: '', setup: '', intro: '', noCsrf: false,
-        link: undefined, code: undefined, q: '', attachments: [], team: false, trash: false, path, profile, formatDate, formatDateTimeInput, formatMoney, searchUrl, textFilters, rangeFilters,
+        link: undefined, code: undefined, q: '', attachments: [], team: false, oldView: false, path, profile, formatDate, formatDateTimeInput, formatMoney, searchUrl, textFilters, rangeFilters,
         sortOptions, statuses, clean, ...res.locals, ...data, index, view, workspace, statusCode: res.statusCode,
         formToken: () => req.session.csrf ||= token(),
       }, res.statusCode >= 400 ? (error, html) => {

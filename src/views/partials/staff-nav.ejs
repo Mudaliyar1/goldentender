@@ -7,7 +7,7 @@
   <% link('Dashboard', profile.home, path === profile.home); %>
   <div class="workspace-nav-group">
     <p>Operations</p>
-    <% if (can('tenders')) { link('Tenders', '/admin/tenders'); link('Imports', '/admin/imports'); link('Directory', '/admin/directory'); } %>
+    <% if (can('tenders')) { link('Tenders', '/admin/tenders', (path === '/admin/tenders' && !oldView) || path.startsWith('/admin/tenders/')); link('Old tenders', '/admin/tenders?lifecycle=old', oldView); link('Imports', '/admin/imports'); link('Directory', '/admin/directory'); } %>
     <% if (can('depts')) { link('Depts', '/admin/depts'); } %>
     <% if (can('categories')) { link('Categories', '/admin/categories'); } %>
     <% if (can('enquiries')) { link('Enquiries', '/admin/enquiries'); } %>

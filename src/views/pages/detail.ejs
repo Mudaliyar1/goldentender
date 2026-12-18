@@ -1,90 +1,72 @@
-<div class="shell page-space">
+<% const location = [tender.city, tender.state].filter(Boolean).join(', '); %>
+<div class="shell page-space tender-detail-page">
   <div class="detail-top">
     <%- include('../partials/breadcrumbs') %>
-    <%- include('../partials/quick-search', { searchId: 'detail-search', term: '', buttonText: 'Search' }) %>
+    <a href="/tenders" class="detail-back">← Back to tenders</a>
   </div>
-
-  <div class="detail-grid">
-    <article class="detail-sheet">
-      <header class="notice-header">
+  <header class="notice-header">
+    <div class="notice-heading-row">
+      <div class="notice-heading-copy">
         <div class="notice-tags">
+          <% if (tender.publicReference) { %><span class="notice-reference">Ref. <%= tender.publicReference %></span><% } %>
           <span class="tender-status status-<%= tender.status %>"><%= tender.status %></span>
           <% if (tender.demo) { %><span class="demo-label">Fictional demo</span><% } %>
         </div>
         <h1><%= tender.title %></h1>
-        <p class="notice-authority"><span class="muted">Issuing authority</span> · <%= tender.authority || 'Not specified' %></p>
-        <% if (tender.publicReference) { %><p class="muted mono-inline">Reference <%= tender.publicReference %></p><% } %>
-        <% if (browseLinks.length) { %><nav class="discovery-links" aria-label="Related tender listings">
-          <% for (const entry of browseLinks) { %><a href="<%= entry.href %>"><%= entry.name %></a><% } %>
-        </nav><% } %>
-      </header>
-
-      <div class="mobile-facts">
-        <strong>Closing date</strong><span><%= formatDate(tender.closingDate) %></span>
-        <% if (tender.department) { %><span class="muted">Dept · <%= tender.department %></span><% } %>
-        <div class="publication-actions">
-          <%- include('../partials/save-tender') %>
-        </div>
+        <p class="notice-authority"><%= tender.authority || 'Issuing authority not specified' %><% if (location) { %><span class="notice-location"><%= location %></span><% } %></p>
+        <% if (tender.department || tender.category || tender.type) { %><ul class="notice-classification" aria-label="Tender classification"><% for (const value of [tender.department, tender.category, tender.type].filter(Boolean)) { %><li><%= value %></li><% } %></ul><% } %>
       </div>
-
-      <section class="detail-section">
-        <h2>Notice overview</h2>
-        <p class="preserve"><%= tender.summary || 'Not provided' %></p>
-        <dl class="facts">
-          <% for (const [label, value] of [
-            ['Location', [tender.city, tender.state].filter(Boolean).join(', ')],
-            ['Dept', tender.department],
-            ['Category', [tender.category, tender.subcategory].filter(Boolean).join(' / ')],
-            ['Tender type', tender.type],
-            ['Contract duration', tender.duration]
-          ]) { %>
+      <div class="notice-header-actions"><%- include('../partials/save-tender') %><a class="button" href="#documents">Documents (<%= attachments.length %>)</a></div>
+    </div>
+    <dl class="notice-summary-strip">
+      <div><dt>Estimated tender value</dt><dd><%= tender.value != null ? formatMoney(tender.value) : 'Not provided' %></dd></div>
+      <div><dt>Closing date (IST)</dt><dd><% if (tender.closingDate) { %><time datetime="<%= tender.closingDate %>"><%= formatDate(tender.closingDate) %></time><% } else { %>Not specified<% } %></dd></div>
+      <div><dt>Publication date</dt><dd><% if (tender.noticeDate) { %><time datetime="<%= tender.noticeDate %>"><%= formatDate(tender.noticeDate) %></time><% } else { %>Not specified<% } %></dd></div>
+    </dl>
+  </header>
+  <nav class="notice-section-nav" aria-label="Tender notice sections">
+    <a href="#overview">Overview</a><a href="#information">Tender information</a><a href="#dates">Dates &amp; value</a><a href="#documents">Documents <span><%= attachments.length %></span></a>
+  </nav>
+  <div class="detail-grid">
+    <article class="detail-sheet">
+      <section class="detail-section" id="overview">
+        <header><h2>Notice overview</h2></header>
+        <p class="preserve notice-description"><%= tender.summary || 'Not provided' %></p>
+      </section>
+      <section class="detail-section" id="information">
+        <header><h2>Tender information</h2></header>
+        <dl class="notice-data-table">
+          <% for (const [label, value] of [['Public reference', tender.publicReference], ['Issuing authority', tender.authority], ['Department', tender.department], ['Location', location], ['Category', tender.category], ['Subcategory', tender.subcategory], ['Tender type', tender.type], ['Contract duration', tender.duration]]) { %>
             <div><dt><%= label %></dt><dd class="<%= value ? '' : 'muted' %>"><%= value || 'Not specified' %></dd></div>
           <% } %>
         </dl>
       </section>
-
-      <section class="detail-section">
-        <h2>Key dates</h2>
-        <dl class="facts">
-          <% for (const [label, field] of [
-            ['Publication date', 'noticeDate'],
-            ['Closing date', 'closingDate']
-          ]) { %>
-            <div><dt><%= label %></dt><dd class="<%= tender[field] ? '' : 'muted' %>"><% if (tender[field]) { %><time datetime="<%= tender[field] %>"><%= formatDate(tender[field]) %></time><% } else { %><%= formatDate(tender[field]) %><% } %></dd></div>
+      <section class="detail-section" id="dates">
+        <header><h2>Dates and financial details</h2></header>
+        <dl class="notice-data-table">
+          <% for (const [label, field] of [['Publication date', 'noticeDate'], ['Closing date (IST)', 'closingDate']]) { %>
+            <div><dt><%= label %></dt><dd><% if (tender[field]) { %><time datetime="<%= tender[field] %>"><%= formatDate(tender[field]) %></time><% } else { %>Not specified<% } %></dd></div>
           <% } %>
+          <div><dt>Estimated value (INR)</dt><dd><%= formatMoney(tender.value) %></dd></div>
         </dl>
       </section>
-
-      <section class="detail-section">
-        <h2>Financial details</h2>
-        <dl class="facts">
-          <div><dt>Estimated value</dt><dd class="<%= tender.value != null ? '' : 'muted' %>"><%= formatMoney(tender.value) %></dd></div>
-        </dl>
-      </section>
-
-      <section class="detail-section">
-        <h2>Tender documents and photos</h2>
-        <% if (attachments.length) { %>
-          <ul class="text-list">
-            <% for (const doc of attachments) { %>
-              <li class="tender-download-row">
-                <span><strong><%= doc.label %></strong><small><%= doc.filename ? doc.filename.split('.').pop().toUpperCase() : 'PDF' %> · <%= formatAttachmentSize(doc.size) %></small></span>
-                <a class="button button-sm" href="/tenders/<%= tender.slug %>/documents/<%= doc._id %>" download aria-label="Download <%= doc.label %>">Download file</a>
-              </li>
-            <% } %>
-          </ul>
-        <% } else { %><p class="muted">No released documents available.</p><% } %>
+      <section class="detail-section" id="documents">
+        <header class="notice-section-heading"><h2>Tender documents and photos</h2><span class="muted"><%= attachments.length %> available</span></header>
+        <% if (attachments.length) { %><ul class="notice-document-list">
+          <% for (const doc of attachments) { const type = doc.filename ? doc.filename.split('.').pop().toUpperCase() : 'PDF'; %>
+            <li class="tender-download-row"><span class="notice-file-type"><%= type %></span><span class="notice-file-info"><strong><%= doc.label %></strong><small><%= type %> · <%= formatAttachmentSize(doc.size) %></small></span><a class="button button-sm" href="/tenders/<%= tender.slug %>/documents/<%= doc._id %>" download aria-label="Download <%= doc.label %>">Download file ↓</a></li>
+          <% } %>
+        </ul><% } else { %><p class="empty">No released documents available.</p><% } %>
       </section>
     </article>
-
-    <aside class="notice-sidebar" aria-label="Closing deadline and details">
-      <div class="sidebar-deadline"><span class="small-label">Closing date</span><strong><% if (tender.closingDate) { %><time datetime="<%= tender.closingDate %>"><%= formatDate(tender.closingDate) %></time><% } else { %><%= formatDate(tender.closingDate) %><% } %></strong></div>
+    <aside class="notice-sidebar" aria-label="Tender summary and related listings">
+      <h2>Tender summary</h2>
       <dl class="sidebar-facts">
-        <div><dt>Dept</dt><dd class="<%= tender.department ? '' : 'muted' %>"><%= tender.department || 'Not specified' %></dd></div>
-        <div><dt>Category</dt><dd class="<%= tender.category ? '' : 'muted' %>"><%= [tender.category, tender.subcategory].filter(Boolean).join(' / ') || 'Not specified' %></dd></div>
-        <div><dt>Published on <%= site.siteName %></dt><dd class="<%= tender.publishedAt ? '' : 'muted' %>"><% if (tender.publishedAt) { %><time datetime="<%= tender.publishedAt.toISOString() %>"><%= formatDate(tender.publishedAt) %></time><% } else { %><%= formatDate(tender.publishedAt) %><% } %></dd></div>
+        <div><dt>Public reference</dt><dd><%= tender.publicReference || 'Not specified' %></dd></div>
+        <div><dt>Status</dt><dd><span class="tender-status status-<%= tender.status %>"><%= tender.status %></span></dd></div>
+        <div><dt>Published on <%= site.siteName %></dt><dd><% if (tender.publishedAt) { %><time datetime="<%= tender.publishedAt.toISOString() %>"><%= formatDate(tender.publishedAt) %></time><% } else { %>Not specified<% } %></dd></div>
       </dl>
-      <div class="desktop-save"><%- include('../partials/save-tender') %></div>
+      <% if (browseLinks.length) { %><div class="notice-related"><h3>Browse related tenders</h3><nav aria-label="Related tender listings"><% for (const entry of browseLinks) { %><a href="<%= entry.href %>"><%= entry.name %> <span aria-hidden="true">→</span></a><% } %></nav></div><% } %>
     </aside>
   </div>
 </div>

@@ -14,17 +14,18 @@
         <% if (site.tagline) { %><p><%= site.tagline %></p><% } %>
         <%- include('partials/company-contact') %>
       </div>
-      <% if (view !== 'maintenance') { %><nav aria-label="Support">
+      <% if (view !== 'maintenance') { %><nav aria-label="Support"><h2>Company &amp; support</h2>
         <a href="/about">About</a>
         <a href="/help">Help</a>
         <a href="/contact">Contact</a>
         <a href="/callback">Request a callback</a>
       </nav>
-      <nav aria-label="Policies">
+      <nav aria-label="Policies"><h2>Policies</h2>
         <a href="/privacy">Privacy</a>
         <a href="/terms">Terms</a>
         <a href="/disclaimer">Disclaimer</a>
         <a href="/refund-policy">Refund policy</a>
+        <a href="/dpdp-policy">DPDP Act policy</a>
       </nav><% } %>
     </div>
   </footer>

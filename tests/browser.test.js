@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import test from 'node:test';
 import { chromium } from 'playwright-core';
-import { Tender } from '../src/db.js';
+import { Attachment, Tender } from '../src/db.js';
+import { migrateTenderReferences } from '../src/tender-references.js';
 import { createApp } from '../src/app.js';
 import { demoData } from '../scripts/demo-data.js';
 import { csrfToken, password, testDatabase, testUser } from './harness.js';
@@ -13,11 +14,19 @@ test('desktop and mobile discovery, responsive navigation, saving and dashboard'
   let browser;
   let server;
   try {
-    await Tender.insertMany(demoData());
-    await Tender.create({ title: 'Browser test official notice', slug: 'test-official', reference: 'BROWSER-1',
-      authority: 'Browser test authority', source: 'Test source', officialUrl: 'https://example.org/official/',
-      closingDate: '2099-02-17', closingDay: '2099-02-17', publishedAt: new Date(), publication: 'published', status: 'open' });
+    await Tender.insertMany(demoData().map((notice, index) => ({ ...notice, value: { minor: 32_500_000 + index * 14_500_000, currency: 'INR' } })));
+    const sampleTitle = 'Supply and installation of rooftop solar power equipment';
+    const official = await Tender.create({ title: sampleTitle, slug: 'test-official', reference: 'BROWSER-1',
+      authority: 'Example Civic Works Office (fictional)', department: 'GeM', category: 'Solar Energy', type: 'Open tender',
+      state: 'Maharashtra', city: 'Pune', value: { minor: 187_500_000, currency: 'INR' },
+      noticeDate: new Date().toISOString(), closingDate: new Date(Date.now() + 21 * 86400_000).toISOString(),
+      summary: 'This test notice covers the supply, installation and commissioning of rooftop solar equipment, including associated electrical work and documentation.',
+      publishedAt: new Date(), publication: 'published', status: 'open' });
+    await migrateTenderReferences();
     const user = await testUser('browser@example.org');
+    const bytes = Buffer.from('%PDF-1.4\n%%EOF\n');
+    await Attachment.create({ tender: official._id, uploader: user._id, label: 'Sample tender schedule', filename: 'tender-schedule.pdf',
+      mediaType: 'application/pdf', checksum: 'browser-fixture', size: bytes.length, bytes, scan: 'clean', released: true });
     server = app.listen(0, '127.0.0.1');
     await new Promise((resolve, reject) => server.once('listening', resolve).once('error', reject));
     const origin = `http://127.0.0.1:${server.address().port}`;
@@ -35,6 +44,19 @@ test('desktop and mobile discovery, responsive navigation, saving and dashboard'
       await page.goto(origin);
       await page.getByRole('heading', { name: 'Find tenders in India' }).waitFor();
       await page.getByText('Fictional demo').first().waitFor();
+      assert.equal(await page.locator('body').evaluate(element => window.getComputedStyle(element).backgroundColor), 'rgb(255, 255, 255)');
+      assert.equal(await page.getByRole('button', { name: 'Search tenders' }).evaluate(element => window.getComputedStyle(element).backgroundColor), 'rgb(245, 160, 0)');
+      assert.equal(await page.locator('.tender-card').first().evaluate(element => window.getComputedStyle(element).backgroundColor), 'rgb(242, 243, 245)');
+      assert.equal(await page.locator('.home-hero img').count(), 0);
+      assert.equal(await page.locator('.home-search-console select').count(), 3);
+      const refinements = page.locator('.home-refinements');
+      assert.equal(await refinements.evaluate(element => element.open), width === 1280);
+      if (width === 320) {
+        await refinements.getByText('Refine your search').click();
+        await refinements.getByLabel('State', { exact: true }).selectOption('Maharashtra');
+        await refinements.getByLabel('State', { exact: true }).selectOption('');
+        await refinements.getByText('Refine your search').click();
+      }
       await snapshot('home');
       if (width === 320) {
         const menu = page.locator('.mobile-nav > summary');
@@ -73,8 +95,12 @@ test('desktop and mobile discovery, responsive navigation, saving and dashboard'
       await page.waitForURL(origin + tenderPath);
       await page.goto(origin + '/tenders/test-official');
       await page.getByRole('heading', { name: 'Notice overview' }).waitFor();
-      await page.getByText('Not provided by source').first().waitFor();
+      await page.getByText('Not specified').first().waitFor();
+      assert.ok(await page.locator('.notice-summary-strip').getByText('₹18,75,000.00').isVisible());
       await snapshot('detail');
+      await page.getByRole('navigation', { name: 'Tender notice sections' }).getByRole('link', { name: 'Documents' }).click();
+      await page.getByRole('link', { name: 'Download Sample tender schedule' }).waitFor();
+      await snapshot('detail-documents');
       await page.goto(origin + '/login');
       await page.getByRole('button', { name: 'Continue with Google' }).waitFor();
       assert.equal(await page.locator('.google-button img').evaluate((element) => element.complete && element.naturalWidth > 0), true);
@@ -91,7 +117,7 @@ test('desktop and mobile discovery, responsive navigation, saving and dashboard'
       await page.getByRole('heading', { name: 'Your account' }).waitFor();
       await page.goto(origin + '/tenders/test-official');
       await page.getByRole('button', { name: 'Save tender' }).click();
-      await page.getByRole('link', { name: 'Browser test official notice' }).waitFor();
+      await page.getByRole('link', { name: sampleTitle }).waitFor();
       await page.goto(origin + '/account');
       await snapshot('account');
       if (width === 320) {
@@ -152,6 +178,8 @@ test('desktop and mobile discovery, responsive navigation, saving and dashboard'
       await workspace.getByRole('heading', { name: heading }).waitFor();
       assert.equal(await workspace.locator('.workspace-sidebar').isVisible(), true);
       assert.equal(await workspace.locator('.site-footer').count(), 0);
+      assert.equal(await workspace.locator('.workspace-sidebar').evaluate(element => window.getComputedStyle(element).backgroundColor), 'rgb(242, 243, 245)');
+      assert.equal(await workspace.locator('body').evaluate(element => window.getComputedStyle(element).color), 'rgb(37, 37, 37)');
       const filename = destination.slice(1);
       await workspace.screenshot({ path: `var/screens/workspace-${filename}-1280.png` });
       if (destination !== '/staff') {

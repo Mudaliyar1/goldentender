@@ -62,7 +62,7 @@ export const Directory = model('Directory', {
 Directory.schema.index({ kind: 1, slug: 1 }, { unique: true });
 Directory.schema.index({ kind: 1, deletedAt: 1, name: 1 });
 
-export const Tender = model('Tender', {
+const tenderSchema = new Schema({
   title: { type: String, required: true }, slug: { type: String, required: true, unique: true },
   reference: String, referenceKey: String, authority: String, department: String, source: String,
   dummyNumber: String, publicReference: String, referenceSequence: Number, referencePeriod: String,
@@ -76,31 +76,39 @@ export const Tender = model('Tender', {
   status: { type: String, enum: ['open', 'closed', 'cancelled', 'awarded', 'unknown'], default: 'unknown' },
   publishedAt: Date, sourceCheckedAt: Date, deletedAt: Date,
   noticeDate: String, preBidDate: String, clarificationDate: String, closingDate: String, openingDate: String,
-  noticeDay: String, closingDay: String,
+  noticeDay: String, closingDay: String, closingAt: Date,
   value: money, emd: money, fee: money,
   documents: [{ label: String, url: String, _id: false }],
   attachmentRevision: { type: Number, default: 0 },
   amendments: [{ note: String, at: Date, _id: false }],
-}, { autoIndex: false });
-Tender.schema.index({ authority: 1, referenceKey: 1 }, {
+}, { timestamps: true, autoIndex: false });
+tenderSchema.index({ authority: 1, referenceKey: 1 }, {
   unique: true, partialFilterExpression: { referenceKey: { $type: 'string' } },
 });
-Tender.schema.index({ title: 'text', publicReference: 'text', authority: 'text', summary: 'text' }, {
+tenderSchema.index({ title: 'text', publicReference: 'text', authority: 'text', summary: 'text' }, {
   name: 'tender_public_search', weights: { publicReference: 10, title: 8, authority: 3 }, default_language: 'none',
 });
-Tender.schema.index({ reference: 1 });
-Tender.schema.index({ referenceKey: 1 });
-Tender.schema.index({ publicReference: 1 }, { name: 'public_reference_lookup', sparse: true });
-Tender.schema.index({ publicReferenceHistory: 1 });
-Tender.schema.index({ referencePeriod: 1, referenceSequence: 1 }, {
+tenderSchema.index({ reference: 1 });
+tenderSchema.index({ referenceKey: 1 });
+tenderSchema.index({ publicReference: 1 }, { name: 'public_reference_lookup', sparse: true });
+tenderSchema.index({ publicReferenceHistory: 1 });
+tenderSchema.index({ referencePeriod: 1, referenceSequence: 1 }, {
   unique: true, partialFilterExpression: { referencePeriod: { $type: 'string' }, referenceSequence: { $type: 'number' } },
 });
-Tender.schema.index({ deletedAt: 1, updatedAt: -1, _id: -1 });
-Tender.schema.index({ publication: 1, visibility: 1, deletedAt: 1, demo: 1, _id: 1 });
-for (const field of ['publishedAt', 'state', 'city', 'department', 'category', 'subcategory', 'authority', 'source', 'type', 'status',
+tenderSchema.index({ deletedAt: 1, updatedAt: -1, _id: -1 });
+tenderSchema.index({ publication: 1, visibility: 1, deletedAt: 1, demo: 1, _id: 1 });
+for (const field of ['publishedAt', 'closingAt', 'state', 'city', 'department', 'category', 'subcategory', 'authority', 'source', 'type', 'status',
   'noticeDay', 'closingDay', 'value.minor', 'emd.minor']) {
-  Tender.schema.index({ publication: 1, visibility: 1, [field]: 1, _id: 1 });
+  tenderSchema.index({ publication: 1, visibility: 1, [field]: 1, _id: 1 });
 }
+tenderSchema.index({ closingAt: 1 }, { sparse: true });
+tenderSchema.pre('validate', function syncClosingAt() {
+  this.closingAt = this.closingDate ? closingEndFor(this.closingDate) : null;
+});
+tenderSchema.pre('insertMany', function syncClosingMany(docs) {
+  for (const doc of docs) doc.closingAt = doc.closingDate ? closingEndFor(doc.closingDate) : null;
+});
+export const Tender = mongoose.model('Tender', tenderSchema);
 
 export const Attachment = model('Attachment', {
   tender: ref('Tender'), uploader: ref('User'), label: String, checksum: String, bytes: { type: Buffer, select: false }, size: Number,
@@ -146,8 +154,10 @@ TrafficCounter.schema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 export const ImportRun = model('ImportRun', {
   actor: ref('User'), checksum: String, name: String, rows: [Schema.Types.Mixed],
   status: { type: String, enum: ['preview', 'complete'], default: 'preview' },
+}, { minimize: false });
+ImportRun.schema.index({ actor: 1, checksum: 1 }, {
+  unique: true, partialFilterExpression: { status: 'preview' },
 });
-ImportRun.schema.index({ actor: 1, checksum: 1 }, { unique: true });
 
 export const Job = model('Job', {
   key: { type: String, unique: true }, kind: String, user: ref('User'), tender: ref('Tender', false),
@@ -176,3 +186,10 @@ export async function connectDatabase(config) {
 }
 
 export const models = [User, ClientRequest, Directory, Tender, Attachment, SavedTender, SavedSearch, Enquiry, Content, SiteSettings, Audit, AccessLock, ImportRun, Job, TrafficCounter];
+
+export function closingEndFor(value) {
+  if (!value) return null;
+  if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)) return new Date(`${value}T23:59:59.999+05:30`);
+  const parsed = value instanceof Date ? value : new Date(value);
+  return Number.isFinite(parsed.getTime()) ? parsed : null;
+}

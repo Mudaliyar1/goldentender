@@ -1,22 +1,22 @@
 import { Router } from 'express';
 import multer from 'multer';
 import { accountRoles, Attachment, Audit, Content, Directory, Enquiry, ImportRun, Tender, User } from './db.js';
-import { commitImport, importTemplate, maxUpload, previewImport } from './imports.js';
+import { buildExportFile, buildTemplateFile, commitImport, importColumns, maxUpload, previewImport } from './imports.js';
 import { csrf, objectId, permit, requireUser } from './security.js';
 import { guard, runImport } from './traffic.js';
 import { staffAccessRouter } from './staff-access.js';
-import { clean, directoryKinds, parseTender, slugify, tenderInputs, urlSafe } from './tenders.js';
-import { attachmentFields, attachmentRouter, discardAttachments, prepareAttachments, saveAttachments, tenderUploads } from './attachments.js';
+import { activeWindow, clean, cleanupExpiredTenders, directoryKinds, formatDateTimeInput, localDay, oldWindow, parseTender, slugify, tenderInputs, urlSafe } from './tenders.js';
+import { attachmentFields, attachmentRouter, discardAttachments, prepareAttachments, purgeTenderData, saveAttachments, tenderUploads } from './attachments.js';
 import { registerCategoryRoutes, tenderCategorySuggestions } from './categories.js';
 import { deptCatalog, deptErrors, deptKind, registerDeptRoutes } from './depts.js';
-import { auditable, registerTrashRoutes, taxonomyLock, trashFilter } from './workspace-data.js';
+import { auditable, registerDeleteRoutes, taxonomyLock } from './workspace-data.js';
 import { registerSiteSettings } from './site-settings.js';
 import { allocateTenderReference, createPublicSlug, previewTenderReference, refreshTenderReference } from './tender-references.js';
 import { accountControls, auditControls, byName, byTime, contentControls, directoryControls, enquiryControls,
   importControls, importRowControls, listPage, tenderControls, workspaceFilter } from './workspace-filters.js';
 
 export const contentTitles = { about: 'About', help: 'Help and FAQ', privacy: 'Privacy', terms: 'Terms', disclaimer: 'Disclaimer',
-  'refund-policy': 'Refund policy' };
+  'refund-policy': 'Refund policy', 'dpdp-policy': 'DPDP Act policy' };
 const enquiriesStates = ['new', 'in-progress', 'resolved'];
 const tendersStates = { publish: 'published', unpublish: 'draft', archive: 'archived' };
 const directoryTypes = Object.keys(directoryKinds).filter((kind) => ![deptKind, 'category', 'subcategory'].includes(kind));
@@ -39,50 +39,93 @@ export function adminRouter(config) {
   registerDeptRoutes(router);
   registerCategoryRoutes(router);
   registerSiteSettings(router);
-  registerTrashRoutes(router, { path: '/tenders', model: Tender, permission: tenderAccess, name: 'tender', action: 'tender',
-    label: 'title', values: { publication: 'draft', publishedAt: null } });
-  registerTrashRoutes(router, { path: '/directory', model: Directory, permission: tenderAccess, name: 'directory entry',
+  registerDeleteRoutes(router, {
+    path: '/tenders', model: Tender, permission: tenderAccess, name: 'tender', action: 'tender', label: 'title',
+    async onDelete(record, session) {
+      await taxonomyLock(session);
+      const removedAttachments = await purgeTenderData([record._id], session);
+      return () => discardAttachments(removedAttachments);
+    },
+  });
+  registerDeleteRoutes(router, { path: '/directory', model: Directory, permission: tenderAccess, name: 'directory entry',
     action: 'directory', base: directoryOnly });
-  registerTrashRoutes(router, { path: '/enquiries', model: Enquiry, permission: enquiryAccess, name: 'enquiry', action: 'enquiry' });
+  registerDeleteRoutes(router, { path: '/enquiries', model: Enquiry, permission: enquiryAccess, name: 'enquiry', action: 'enquiry' });
   router.get('/tenders', tenderAccess, async (req, res) => {
-    const trash = req.query.view === 'trash';
-    const { panel, filter, values } = workspaceFilter(req.query, '/admin/tenders', tenderControls, trashFilter(trash), trash ? { view: 'trash' } : {});
-    const results = await listPage({ model: Tender, filter, fields: 'title authority department reference publicReference publication visibility updatedAt deletedAt',
+    await cleanupExpiredTenders();
+    const oldView = clean(req.query.lifecycle) === 'old';
+    const base = oldView ? oldWindow() : activeWindow();
+    const { panel, filter, values } = workspaceFilter(req.query, '/admin/tenders', tenderControls, base);
+    const results = await listPage({ model: Tender, filter, fields: 'title authority department reference publicReference publication visibility closingDate updatedAt',
       sort: values.sort === 'title' ? byName('title') : byTime('updatedAt', values.sort), query: req.query, panel });
-    res.page('admin-list', { title: trash ? 'Tender trash' : 'Tender register', kind: 'tenders',
-      ...results, workspaceFilters: panel, trash });
+    res.page('admin-list', { title: oldView ? 'Old tenders' : 'Tender register', kind: 'tenders',
+      ...results, workspaceFilters: panel, oldView, statusMessage: clean(req.query.status, 40) });
+  });
+  router.post('/tenders/bulk-delete', tenderAccess, guard('STAFF_WRITE'), async (req, res) => {
+    const ids = [...new Set([req.body.ids].flat().filter((id) => objectId(id)))].slice(0, 100);
+    const targetPath = clean(req.body.returnTo) === 'old' ? '/admin/tenders?lifecycle=old' : '/admin/tenders';
+    if (!ids.length) return res.redirect(303, targetPath);
+    let removedAttachments = [];
+    await auditable(req, 'tender.bulk.deleted', async (session) => {
+      await taxonomyLock(session);
+      const found = await Tender.find({ _id: { $in: ids } }, '_id').session(session).lean();
+      if (!found.length) return null;
+      const foundIds = found.map((item) => item._id);
+      removedAttachments = await purgeTenderData(foundIds, session);
+      await Tender.deleteMany({ _id: { $in: foundIds } }, { session });
+      return `${foundIds.length} tenders`;
+    });
+    await discardAttachments(removedAttachments);
+    res.redirect(303, targetPath + (targetPath.includes('?') ? '&' : '?') + 'status=bulk-deleted');
   });
   router.get('/tenders/new', tenderAccess, async (req, res) => {
-    const [record, depts, suggestions] = await Promise.all([
-      previewTenderReference(), deptCatalog(), tenderCategorySuggestions(),
+    const now = new Date();
+    const [preview, depts, suggestions] = await Promise.all([
+      previewTenderReference(now), deptCatalog(), tenderCategorySuggestions(),
     ]);
     res.page('admin-tender', {
-      title: 'Add a tender', record, errors: {}, duplicates: [], fields: tenderInputs, depts, suggestions,
+      title: 'Add a tender', record: { ...preview, noticeDate: now.toISOString() },
+      errors: {}, duplicates: [], fields: tenderInputs, depts, suggestions, minDateTime: formatDateTimeInput(now),
     });
   });
   router.get('/tenders/:id', tenderAccess, async (req, res) => {
-    const record = await Tender.findOne({ _id: req.params.id, deletedAt: null }, Object.keys(tenderInputs).join(' ') + ' publication amendments demo updatedAt dummyNumber publicReference').lean();
+    const record = await Tender.findOne({ _id: req.params.id }, Object.keys(tenderInputs).join(' ') + ' publication amendments demo updatedAt dummyNumber publicReference').lean();
     if (!record) return missing(res);
     const [duplicates, attachments, depts, suggestions] = await Promise.all([
-      Tender.find({ _id: { $ne: record._id }, deletedAt: null, $or: [
+      Tender.find({ _id: { $ne: record._id }, $or: [
         { title: record.title, authority: record.authority }, ...(record.reference ? [{ reference: record.reference }] : []),
       ] }, 'title authority department reference').limit(10).lean(),
       Attachment.find({ tender: record._id }, attachmentFields).sort({ createdAt: -1 }).limit(100).lean(),
       deptCatalog(),
       tenderCategorySuggestions(),
     ]);
-    res.page('admin-tender', { title: 'Edit tender', record, errors: {}, duplicates, fields: tenderInputs, attachments, depts, suggestions });
+    res.page('admin-tender', { title: 'Edit tender', record, errors: {}, duplicates, fields: tenderInputs, attachments, depts, suggestions, minDateTime: formatDateTimeInput(new Date()) });
   });
   const edit = async (req, res) => {
     const { data, errors } = parseTender(req.body);
     const id = req.params.id;
-    const existing = id && await Tender.findOne({ _id: id, deletedAt: null }, 'reference publication demo updatedAt department dummyNumber publicReference referenceSequence createdAt').lean();
+    const now = new Date();
+    const existing = id && await Tender.findOne({ _id: id }, 'reference publication demo updatedAt department dummyNumber publicReference referenceSequence createdAt noticeDate closingDate').lean();
     if (id && !existing) return missing(res);
     if (existing && req.body.version !== existing.updatedAt.toISOString()) {
       return res.status(409).page('message', { title: 'Tender changed', message: 'Reload the tender and review the latest details before saving.' });
     }
     if (config.production && existing?.demo) return invalid(res, 'Demo records can only be edited outside production.');
-    const candidates = { deletedAt: null, $or: [
+    const graceCutoff = new Date(now.getTime() - 15 * 60_000);
+    const todayIst = localDay(now.toISOString());
+    if (!id && !data.noticeDate && !errors.noticeDate) {
+      data.noticeDate = now.toISOString();
+      data.noticeDay = todayIst;
+    }
+    if (!errors.noticeDate && data.noticeDate && (!id || data.noticeDate !== existing.noticeDate)) {
+      const noticeEnd = data.noticeDate.length === 10 ? new Date(`${data.noticeDate}T23:59:59.999+05:30`) : new Date(data.noticeDate);
+      if (noticeEnd < graceCutoff || localDay(data.noticeDate) < todayIst) {
+        errors.noticeDate = 'Select today with the current or a future date and time.';
+      }
+    }
+    if (!errors.closingDate && data.closingAt && (!id || data.closingDate !== existing.closingDate) && data.closingAt <= graceCutoff) {
+      errors.closingDate = 'Closing date and time cannot be in the past.';
+    }
+    const candidates = { $or: [
       { title: data.title, authority: data.authority }, ...(data.referenceKey ? [{ referenceKey: data.referenceKey }] : []),
     ] };
     if (id) candidates._id = { $ne: id };
@@ -101,7 +144,7 @@ export function adminRouter(config) {
       ]);
       res.status(422).page('admin-tender', { title: id ? 'Edit tender' : 'Add a tender',
         record: { ...(existing || await previewTenderReference()), ...Object.fromEntries(Object.keys(tenderInputs).map((key) => [key, typeof req.body[key] === 'string' ? req.body[key].slice(0, 5000) : ''])) },
-        errors, duplicates, fields: tenderInputs, depts, suggestions, attachments });
+        errors, duplicates, fields: tenderInputs, depts, suggestions, attachments, minDateTime: formatDateTimeInput(new Date()) });
     }
     if (Object.keys(errors).length) return retry();
     let files;
@@ -126,7 +169,7 @@ export function adminRouter(config) {
         }
         const update = { $set: data };
         await refreshTenderReference(update, existing, data.reference, session);
-        const saved = await Tender.updateOne({ _id: id, deletedAt: null, updatedAt: existing.updatedAt }, update, { session });
+        const saved = await Tender.updateOne({ _id: id, updatedAt: existing.updatedAt }, update, { session });
         if (saved.matchedCount) await saveAttachments(req.user._id, id, files, session);
         return saved.matchedCount ? id : null;
       });
@@ -134,7 +177,7 @@ export function adminRouter(config) {
       if (error.attachmentError) {
         errors.attachments = error.publicMessage;
       } else if (error.code === 11000) {
-        errors.reference = 'This authority and reference identify an existing tender. Check both the register and Trash.';
+        errors.reference = 'This authority and reference identify an existing tender. Check the register.';
       } else throw error;
     } finally { await discardAttachments(files); }
     if (Object.keys(errors).length) return retry();
@@ -148,7 +191,7 @@ export function adminRouter(config) {
     if (!Object.hasOwn(tendersStates, action)) return invalid(res, 'Choose a publication action.');
     const id = req.params.id;
     const target = await auditable(req, `tender.${action}`, async (session) => {
-      const condition = { _id: id, deletedAt: null };
+      const condition = { _id: id };
       if (action === 'publish') {
         condition.publication = { $ne: 'published' };
         if (config.production) condition.demo = false;
@@ -164,11 +207,31 @@ export function adminRouter(config) {
 
   router.get('/imports', tenderAccess, async (req, res) => {
     const { panel, filter, values } = workspaceFilter(req.query, '/admin/imports', importControls, { actor: req.user._id });
-    const results = await listPage({ model: ImportRun, filter, fields: 'name status createdAt',
-      sort: values.sort === 'name' ? byName('name') : byTime('createdAt', values.sort), query: req.query, panel });
-    res.page('admin-import', { title: 'Tender imports', run: null, ...results, workspaceFilters: panel });
+    const [results, depts] = await Promise.all([
+      listPage({ model: ImportRun, filter, fields: 'name status createdAt',
+        sort: values.sort === 'name' ? byName('name') : byTime('createdAt', values.sort), query: req.query, panel }),
+      deptCatalog(),
+    ]);
+    res.page('admin-import', { title: 'Tender imports', run: null, columns: importColumns, depts, ...results, workspaceFilters: panel });
   });
-  router.get('/imports/template.csv', tenderAccess, (_req, res) => res.attachment('golden-tender-import.csv').type('text/csv').send(importTemplate));
+  router.get('/imports/template.csv', tenderAccess, async (_req, res) => {
+    const depts = await deptCatalog();
+    res.attachment('golden-tender-template.csv').type('text/csv; charset=utf-8').send(await buildTemplateFile('csv', depts[0]?.name || ''));
+  });
+  router.get('/imports/template.xlsx', tenderAccess, async (_req, res) => {
+    const depts = await deptCatalog();
+    res.attachment('golden-tender-template.xlsx')
+      .type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+      .send(await buildTemplateFile('xlsx', depts[0]?.name || ''));
+  });
+  router.get('/imports/export.csv', tenderAccess, async (_req, res) => {
+    res.attachment('golden-tenders-export.csv').type('text/csv; charset=utf-8').send(await buildExportFile('csv'));
+  });
+  router.get('/imports/export.xlsx', tenderAccess, async (_req, res) => {
+    res.attachment('golden-tenders-export.xlsx')
+      .type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+      .send(await buildExportFile('xlsx'));
+  });
   router.post('/imports', tenderAccess, guard('IMPORT'), upload.single('file'), csrf, async (req, res) => runImport(req, res, async () => {
     const run = await previewImport(req.user._id, req.file);
     res.redirect(303, `/admin/imports/${run._id}`);
@@ -182,22 +245,37 @@ export function adminRouter(config) {
       number, outcome, title: data.title, reference: data.reference, errors: Object.values(errors || {}), match: match?._id,
     })).filter((row) => (!values.outcome || values.outcome === row.outcome)
       && (!query || [String(row.number), row.title, row.reference].some((value) => value?.toLowerCase().includes(query))));
-    res.page('admin-import', { title: run.name, run: { _id: run._id, status: run.status, rows }, records: [], workspaceFilters: panel });
+    const requested = clean(req.query.page, 12);
+    const page = /^\d{1,4}$/.test(requested) ? Math.min(200, Math.max(1, Number(requested))) : 1;
+    const rowSize = 25;
+    const start = (page - 1) * rowSize;
+    const link = (number) => {
+      const params = new URLSearchParams({ ...panel.preserve, ...panel.values, ...(number > 1 ? { page: String(number) } : {}) });
+      return params.toString() ? `${panel.path}?${params}` : panel.path;
+    };
+    const pager = {
+      page,
+      previous: page > 1 ? link(page - 1) : '',
+      next: rows.length > start + rowSize && page < 200 ? link(page + 1) : '',
+    };
+    res.page('admin-import', {
+      title: run.name, run: { _id: run._id, status: run.status, rows: rows.slice(start, start + rowSize) },
+      records: [], pager, workspaceFilters: panel,
+    });
   });
   router.post('/imports/:id/commit', tenderAccess, guard('IMPORT'), async (req, res) => runImport(req, res, async () => {
-    const selected = [req.body.correction].flat().filter((value) => typeof value === 'string' && /^\d{1,3}$/.test(value));
-    const run = await commitImport(req.params.id, req.user._id, new Set(selected.map(Number)));
+    const selected = [req.body.correction].flat().filter((value) => typeof value === 'string' && /^\d{1,4}$/.test(value));
+    const publish = req.body.publish === 'yes';
+    const run = await commitImport(req.params.id, req.user._id, new Set(selected.map(Number)), { publish });
     if (!run) return missing(res);
     res.redirect(303, `/admin/imports/${req.params.id}`);
   }));
 
   router.get('/directory', tenderAccess, async (req, res) => {
-    const trash = req.query.view === 'trash';
-    const base = { ...directoryOnly, ...trashFilter(trash) };
-    const { panel, filter, values } = workspaceFilter(req.query, '/admin/directory', directoryControls(directoryTypes), base, trash ? { view: 'trash' } : {});
+    const { panel, filter, values } = workspaceFilter(req.query, '/admin/directory', directoryControls(directoryTypes), directoryOnly);
     const results = await listPage({ model: Directory, filter, fields: 'kind name parent url',
       sort: !values.sort || values.sort === 'name' ? { kind: 1, ...byName('name') } : byTime('updatedAt', values.sort), query: req.query, panel });
-    res.page('admin-directory', { title: trash ? 'Directory trash' : 'Tender directory', trash,
+    res.page('admin-directory', { title: 'Tender directory',
       ...results, workspaceFilters: panel, kinds: directoryTypes });
   });
   router.post('/directory', tenderAccess, async (req, res) => {
@@ -211,30 +289,27 @@ export function adminRouter(config) {
     try {
       const target = await auditable(req, 'directory.saved', async (session) => {
         const data = { kind, name, slug, parent, url };
-        const filter = id ? { ...directoryOnly, _id: id, deletedAt: null } : { kind, slug, deletedAt: null };
+        const filter = id ? { ...directoryOnly, _id: id } : { kind, slug };
         const record = await Directory.findOneAndUpdate(filter, { $set: data }, { upsert: !id, returnDocument: 'after', session });
         return record?._id;
       });
       if (!target) return missing(res);
     } catch (error) {
       if (error.code !== 11000) throw error;
-      return invalid(res, 'This directory name already exists for the selected type. Check the directory and Trash.');
+      return invalid(res, 'This directory name already exists for the selected type.');
     }
     res.redirect(303, '/admin/directory');
   });
 
   router.get('/enquiries', enquiryAccess, async (req, res) => {
-    const trash = req.query.view === 'trash';
     const staff = await User.find(enquiryStaff, 'name').sort({ name: 1 }).limit(150).lean();
-    const { panel, filter, values } = workspaceFilter(req.query, '/admin/enquiries', enquiryControls(staff, req.user._id),
-      trashFilter(trash), trash ? { view: 'trash' } : {});
+    const { panel, filter, values } = workspaceFilter(req.query, '/admin/enquiries', enquiryControls(staff, req.user._id));
     const results = await listPage({ model: Enquiry, filter, fields: 'name email kind status createdAt',
       sort: byTime('createdAt', values.sort), query: req.query, panel });
-    res.page('admin-list', { title: trash ? 'Enquiry trash' : 'Enquiries', kind: 'enquiries', trash,
-      ...results, workspaceFilters: panel });
+    res.page('admin-list', { title: 'Enquiries', kind: 'enquiries', ...results, workspaceFilters: panel });
   });
   router.get('/enquiries/:id', enquiryAccess, async (req, res) => {
-    const record = await Enquiry.findOne({ _id: req.params.id, deletedAt: null }, 'name email phone message kind status assignedTo createdAt').lean();
+    const record = await Enquiry.findOne({ _id: req.params.id }, 'name email phone message kind status assignedTo createdAt').lean();
     if (!record) return missing(res);
     const staff = await User.find({ ...enquiryStaff, suspendedAt: null }, 'name').sort({ name: 1 }).limit(100).lean();
     res.page('admin-enquiry', { title: 'Enquiry', record, staff, states: enquiriesStates });
@@ -245,7 +320,7 @@ export function adminRouter(config) {
       || !await User.exists({ ...enquiryStaff, _id: assignee, suspendedAt: null })))) return invalid(res, 'Choose a valid status and assignee.');
     const id = req.params.id;
     if (!await auditable(req, 'enquiry.updated', async (session) => {
-      const result = await Enquiry.updateOne({ _id: id, deletedAt: null }, { $set: { status, assignedTo: assignee || null } }, { session });
+      const result = await Enquiry.updateOne({ _id: id }, { $set: { status, assignedTo: assignee || null } }, { session });
       return result.matchedCount && id;
     })) return missing(res);
     res.redirect(303, `/admin/enquiries/${id}`);

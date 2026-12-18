@@ -6,16 +6,43 @@ import yauzl from 'yauzl';
 import { Audit, ImportRun, Tender } from './db.js';
 import { deptCatalog, deptErrors } from './depts.js';
 import { taxonomyLock } from './workspace-data.js';
-import { parseTender, tenderInputs } from './tenders.js';
+import { activeWindow, formatDateTimeInput, localDay, parseTender, tenderInputs } from './tenders.js';
+import { buildCsv, buildXlsx } from './workbook.js';
 import { allocateTenderReference, createPublicSlug, refreshTenderReference } from './tender-references.js';
 
-export const maxUpload = 512 * 1024;
-export const maxRows = 100;
+export const maxUpload = 2 * 1024 * 1024;
+export const maxRows = 1000;
 const headers = Object.keys(tenderInputs);
 const validHeader = new Set(headers);
-export const importTemplate = headers.join(',') + '\r\n';
+const requiredHeaders = new Set(['title', 'authority']);
+const columnMeta = {
+  title: { format: 'Text (1–240 chars)', example: 'Upgradation of Water Supply Pipeline' },
+  reference: { format: 'Text (optional internal ref)', example: 'PWD/WSP/2026/104' },
+  authority: { format: 'Text (1–240 chars)', example: 'Public Works Department, Maharashtra' },
+  department: { format: 'Active Dept name from Depts', example: 'GeM' },
+  type: { format: 'Optional text', example: 'Open Tender' },
+  category: { format: 'Text (manual or existing)', example: 'Civil Works' },
+  subcategory: { format: 'Text (manual or existing)', example: 'Water Supply' },
+  state: { format: 'State name', example: 'Maharashtra' },
+  city: { format: 'City or district', example: 'Pune' },
+  summary: { format: 'Text (up to 5,000 chars)', example: 'Supply, laying and testing of DI pipes.' },
+  duration: { format: 'Text (optional)', example: '12 months' },
+  noticeDate: { format: 'YYYY-MM-DD or YYYY-MM-DDTHH:mm (IST)', example: '2026-12-20T10:00' },
+  closingDate: { format: 'YYYY-MM-DD or YYYY-MM-DDTHH:mm (IST)', example: '2027-01-15T17:00' },
+  value: { format: 'Number in INR (up to 2 decimals)', example: '2500000.00' },
+  status: { format: 'open | closed | cancelled | awarded | unknown', example: 'open' },
+  visibility: { format: 'public | restricted', example: 'public' },
+};
+export const importColumns = headers.map((key) => ({
+  key, label: tenderInputs[key], required: requiredHeaders.has(key), ...columnMeta[key],
+}));
+export function templateRows(sampleDept = '') {
+  const sample = headers.map((key) => key === 'department' && sampleDept ? sampleDept : columnMeta[key]?.example || '');
+  return [headers, sample];
+}
+export const importTemplate = buildCsv(templateRows());
 const invalid = (message) => Object.assign(new Error(message), { status: 422, publicMessage: message });
-const archiveLimit = 8 * 1024 * 1024;
+const archiveLimit = 16 * 1024 * 1024;
 
 async function checkWorkbook(buffer) {
   await new Promise((resolve, reject) => yauzl.fromBuffer(buffer, { lazyEntries: true, strictFileNames: true }, (error, zip) => {
@@ -48,7 +75,10 @@ async function checkWorkbook(buffer) {
 
 function cellText(value) {
   if (value == null) return '';
-  if (value instanceof Date) return value.toISOString().slice(0, 10);
+  if (value instanceof Date) {
+    const iso = value.toISOString();
+    return iso.endsWith('T00:00:00.000Z') ? iso.slice(0, 10) : iso.slice(0, 16);
+  }
   if (['number', 'boolean', 'string'].includes(typeof value)) return String(value);
   throw invalid('The workbook contains an unsupported cell type.');
 }
@@ -56,12 +86,12 @@ async function readWorkbook(buffer) {
   await checkWorkbook(buffer);
   return new Promise((resolve, reject) => {
     const worker = new Worker(new URL('./spreadsheet-worker.js', import.meta.url), {
-      workerData: buffer, resourceLimits: { maxOldGenerationSizeMb: 96 },
+      workerData: buffer, resourceLimits: { maxOldGenerationSizeMb: 128 },
     });
     const timeout = setTimeout(() => {
       void worker.terminate();
       reject(invalid('The workbook exceeded the processing time limit.'));
-    }, 4000);
+    }, 12_000);
     worker.once('message', ({ rows, failed }) => failed ? reject(invalid('The workbook could not be read.')) : resolve(rows));
     worker.once('error', reject);
     worker.once('exit', () => {
@@ -71,7 +101,7 @@ async function readWorkbook(buffer) {
   });
 }
 export async function readImport(name, buffer) {
-  if (!Buffer.isBuffer(buffer) || !buffer.length || buffer.length > maxUpload) throw invalid('Upload a file of up to 512 KB.');
+  if (!Buffer.isBuffer(buffer) || !buffer.length || buffer.length > maxUpload) throw invalid('Upload a file of up to 2 MB.');
   let sheet;
   try {
     if (/\.csv$/i.test(name)) {
@@ -98,7 +128,7 @@ export async function readImport(name, buffer) {
     for (const [field, related] of [['reference', 'referenceKey'], ['noticeDate', 'noticeDay'], ['closingDate', 'closingDay']]) {
       if (columns.includes(field)) correctionFields.push(related);
     }
-    return { number: index + 2, correctionFields, ...parseTender(raw) };
+    return { number: index + 1, correctionFields, ...parseTender(raw) };
   });
 }
 
@@ -107,11 +137,37 @@ function duplicateQuery(data) {
   return { $or: [{ referenceKey: data.referenceKey }, { title: data.title, authority: data.authority }] };
 }
 
+export async function migrateImportIndexes() {
+  const indexes = await ImportRun.collection.indexes().catch((error) => {
+    if (error.code === 26) return [];
+    throw error;
+  });
+  let dropped = false;
+  for (const index of indexes) {
+    if (index.unique && index.key?.actor && index.key?.checksum && !index.partialFilterExpression) {
+      await ImportRun.collection.dropIndex(index.name).catch((error) => { if (error.code !== 27) throw error; });
+      dropped = true;
+    }
+  }
+  if (dropped) await ImportRun.createIndexes();
+}
+
+async function createFreshPreview(actor, checksum, name, rows) {
+  try {
+    return (await ImportRun.create({ actor, checksum, name, rows, status: 'preview' })).toObject();
+  } catch (error) {
+    if (error.code !== 11000) throw error;
+    const existingPreview = await ImportRun.findOne({ actor, checksum, status: 'preview' }).lean();
+    if (existingPreview) return existingPreview;
+    // Drop legacy unique { actor, checksum } index so completed files can be re-imported after deletion.
+    await migrateImportIndexes();
+    return (await ImportRun.create({ actor, checksum, name, rows, status: 'preview' })).toObject();
+  }
+}
+
 export async function previewImport(actor, file) {
   if (!file) throw invalid('Choose a file to import.');
   const checksum = createHash('sha256').update(file.buffer).digest('hex');
-  const existing = await ImportRun.findOne({ actor, checksum }).lean();
-  if (existing) return existing;
   const rows = await readImport(file.originalname, file.buffer);
   const depts = await deptCatalog();
   const seen = new Set();
@@ -122,13 +178,8 @@ export async function previewImport(actor, file) {
     if (seen.has(identity)) { row.outcome = 'rejected'; row.errors.reference = 'Repeated identity within this file.'; continue; }
     seen.add(identity);
     const exact = data.referenceKey && await Tender.findOne({ authority: data.authority, referenceKey: data.referenceKey },
-      '_id updatedAt deletedAt department').lean();
+      '_id updatedAt department').lean();
     const possible = !exact && await Tender.findOne(duplicateQuery(data), '_id').lean();
-    if (exact?.deletedAt) {
-      row.outcome = 'review';
-      row.errors.reference = 'This reference belongs to a tender in Trash. Restore it before applying a correction.';
-      continue;
-    }
     const proposed = exact ? {
       department: row.correctionFields.includes('department') ? data.department : exact.department,
     } : data;
@@ -136,19 +187,52 @@ export async function previewImport(actor, file) {
     row.outcome = Object.keys(errors).length ? 'rejected' : exact ? 'correction' : possible ? 'review' : 'new';
     row.match = exact || possible || undefined;
   }
-  await ImportRun.updateOne({ actor, checksum }, {
-    $setOnInsert: { actor, checksum, name: file.originalname.slice(0, 200), rows, status: 'preview' },
-  }, { upsert: true }).catch((error) => { if (error.code !== 11000) throw error; });
-  return ImportRun.findOne({ actor, checksum }).lean();
+  const safeName = file.originalname.slice(0, 200);
+  const existingPreview = await ImportRun.findOneAndUpdate(
+    { actor, checksum, status: 'preview' },
+    { $set: { name: safeName, rows } },
+    { returnDocument: 'after' },
+  ).lean();
+  if (existingPreview) return existingPreview;
+  return createFreshPreview(actor, checksum, safeName, rows);
 }
 
-export async function commitImport(id, actor, decisions) {
+export async function exportTenderRows() {
+  const records = await Tender.find(activeWindow(), headers.join(' ')).sort({ updatedAt: -1, _id: -1 }).limit(maxRows).lean();
+  return [
+    headers,
+    ...records.map((record) => headers.map((field) => {
+      if (field === 'value') return record.value?.minor != null ? (record.value.minor / 100).toFixed(2) : '';
+      if (field === 'noticeDate' || field === 'closingDate') {
+        const val = record[field];
+        if (!val) return '';
+        return typeof val === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(val) ? val : formatDateTimeInput(val);
+      }
+      return record[field] ?? '';
+    })),
+  ];
+}
+
+export async function buildTemplateFile(format, sampleDept = '') {
+  const rows = templateRows(sampleDept);
+  return format === 'xlsx' ? buildXlsx(rows) : buildCsv(rows);
+}
+
+export async function buildExportFile(format) {
+  const rows = await exportTenderRows();
+  return format === 'xlsx' ? buildXlsx(rows) : buildCsv(rows);
+}
+
+export async function commitImport(id, actor, decisions, { publish = false } = {}) {
   return mongoose.connection.transaction(async (session) => {
     await taxonomyLock(session);
     const run = await ImportRun.findOne({ _id: id, actor }).session(session).lean();
     if (!run || run.status === 'complete') return run;
     const depts = await deptCatalog(session);
+    const now = new Date();
+    const todayIst = localDay(now.toISOString());
     for (const row of run.rows) {
+      row.errors ||= {};
       const { data } = row;
       if (row.outcome === 'new') {
         Object.assign(row.errors, deptErrors(data, depts));
@@ -159,12 +243,18 @@ export async function commitImport(id, actor, decisions) {
           continue;
         }
         const assigned = await allocateTenderReference(session);
-        const [created] = await Tender.create([{ ...data, ...assigned, slug: createPublicSlug(data.title, data.reference, assigned) }], { session });
+        const noticeDate = data.noticeDate || now.toISOString();
+        const noticeDay = data.noticeDay || todayIst;
+        const publicationFields = publish ? { publication: 'published', publishedAt: now } : {};
+        const [created] = await Tender.create([{
+          ...data, ...assigned, noticeDate, noticeDay, ...publicationFields,
+          slug: createPublicSlug(data.title, data.reference, assigned),
+        }], { session });
         row.outcome = 'created';
         row.tender = created._id;
       } else if (row.outcome === 'correction' && decisions.has(row.number)) {
         const corrected = Object.fromEntries(row.correctionFields.map((field) => [field, data[field]]));
-        const current = await Tender.findOne({ _id: row.match._id, deletedAt: null, updatedAt: row.match.updatedAt },
+        const current = await Tender.findOne({ _id: row.match._id, updatedAt: row.match.updatedAt },
           'department reference publicReference createdAt').session(session).lean();
         if (current) Object.assign(row.errors, deptErrors({ ...current, ...corrected }, depts, current));
         if (Object.keys(row.errors).length) { row.outcome = 'rejected'; continue; }
@@ -174,7 +264,7 @@ export async function commitImport(id, actor, decisions) {
         if (current && Object.hasOwn(corrected, 'reference')) {
           await refreshTenderReference(update, current, corrected.reference, session);
         }
-        const result = await Tender.updateOne({ _id: row.match._id, deletedAt: null, updatedAt: row.match.updatedAt }, update, { session });
+        const result = await Tender.updateOne({ _id: row.match._id, updatedAt: row.match.updatedAt }, update, { session });
         row.outcome = result.modifiedCount ? 'updated' : 'review';
         row.tender = row.match._id;
         if (!result.modifiedCount) row.errors.reference = 'This tender changed since preview. Review the correction manually.';

@@ -1,4 +1,4 @@
-<div class="shell page-space">
+<div class="shell page-space customer-account">
   <header class="page-heading">
     <h1>Your account</h1>
     <p><%= user.email %></p>
@@ -11,7 +11,7 @@
       <a href="/account/two-factor">Two-factor authentication</a>
       <form action="/logout" method="post"><%- include('../partials/csrf') %><button class="text-button" type="submit">Sign out</button></form>
     </nav>
-    <div>
+    <div class="account-content">
       <section id="saved-tenders" class="account-section">
         <h2>Saved tenders</h2>
         <% if (!saves.length) { %><p class="empty">You haven’t saved any tenders. <a href="/tenders">Find tenders</a></p><% } %>
@@ -26,6 +26,13 @@
             </li>
           <% } %>
         </ul>
+        <% if (savedPager) { %>
+          <nav class="pagination" aria-label="Saved tender pages">
+            <% if (savedPager.previous) { %><a class="button secondary" href="<%= savedPager.previous %>">Previous</a><% } %>
+            <span class="muted tabular">Page <%= savedPager.page %> of <%= savedPager.pages %></span>
+            <% if (savedPager.next) { %><a class="button secondary" href="<%= savedPager.next %>">Next</a><% } %>
+          </nav>
+        <% } %>
       </section>
       <section id="saved-searches" class="account-section">
         <h2>Saved searches</h2>
@@ -38,6 +45,13 @@
             </li>
           <% } %>
         </ul>
+        <% if (searchPager) { %>
+          <nav class="pagination" aria-label="Saved search pages">
+            <% if (searchPager.previous) { %><a class="button secondary" href="<%= searchPager.previous %>">Previous</a><% } %>
+            <span class="muted tabular">Page <%= searchPager.page %> of <%= searchPager.pages %></span>
+            <% if (searchPager.next) { %><a class="button secondary" href="<%= searchPager.next %>">Next</a><% } %>
+          </nav>
+        <% } %>
       </section>
       <section id="settings" class="account-section">
         <h2>Settings</h2>

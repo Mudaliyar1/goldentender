@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { Secret } from 'otpauth';
 import { SavedSearch, SavedTender, Tender, User } from './db.js';
-import { clean, listFields, publicNotice, publicTender, readFilters } from './tenders.js';
+import { clean, listFields, publicNotice, publicScope, readFilters } from './tenders.js';
 import { authenticatorFilter, equalText, finishSession, mfaUserFields, objectId, requireUser, saveSession, seal, unseal,
   unsubscribeSignature, verifiedAuthenticatorStep, verifyPassword } from './security.js';
 import { guard } from './traffic.js';
@@ -9,7 +9,7 @@ import { nameField } from './auth.js';
 
 export function accountRouter(config) {
   const router = Router();
-  const visibility = config.production ? { ...publicTender, demo: false } : publicTender;
+  const visibility = (now = new Date()) => config.production ? { ...publicScope(now), demo: false } : publicScope(now);
   router.use(requireUser);
   const securityPath = '/account/two-factor';
   const currentAccount = (req) => User.findOne({
@@ -69,16 +69,50 @@ export function accountRouter(config) {
     await finishSession(req, { ...account, sessionVersion: account.sessionVersion + 1 }, enabled || res.locals.site.mfaRequired);
     return res.redirect(303, securityPath);
   });
+  const pageNumber = (value) => typeof value === 'string' && /^[1-9]\d{0,2}$/.test(value) ? Math.min(100, Number(value)) : 1;
+  const accountPageSize = 10;
   router.get('/', async (req, res) => {
-    const [saves, searches, passwordAccount] = await Promise.all([
-      SavedTender.find({ owner: req.user._id }, 'tender').sort({ createdAt: -1 }).limit(101).lean(),
-      SavedSearch.find({ owner: req.user._id }, 'label filters').sort({ createdAt: -1 }).limit(51).lean(),
+    const scope = visibility();
+    const expiredIds = await Tender.find({ closingAt: { $lte: new Date() } }, '_id').lean();
+    if (expiredIds.length) {
+      await SavedTender.deleteMany({ owner: req.user._id, tender: { $in: expiredIds.map((item) => item._id) } });
+    }
+    const savedPage = pageNumber(req.query.savedPage);
+    const searchPage = pageNumber(req.query.searchPage);
+    const [saves, savedTotal, searches, searchTotal, passwordAccount] = await Promise.all([
+      SavedTender.find({ owner: req.user._id }, 'tender').sort({ createdAt: -1 }).skip((savedPage - 1) * accountPageSize).limit(accountPageSize).lean(),
+      SavedTender.countDocuments({ owner: req.user._id }),
+      SavedSearch.find({ owner: req.user._id }, 'label filters').sort({ createdAt: -1 }).skip((searchPage - 1) * accountPageSize).limit(accountPageSize).lean(),
+      SavedSearch.countDocuments({ owner: req.user._id }),
       User.exists({ _id: req.user._id, passwordHash: { $type: 'string' } }),
     ]);
-    const records = await Tender.find({ ...visibility, _id: { $in: saves.map((save) => save.tender) } }, listFields).lean();
+    const records = await Tender.find({ ...scope, _id: { $in: saves.map((save) => save.tender) } }, listFields).lean();
     const recordsById = new Map(records.map((record) => [String(record._id), publicNotice(record)]));
-    res.page('account', { title: 'Your account', passwordAccount, saves: saves.map((save) => ({ id: save._id, record: recordsById.get(String(save.tender)) })),
-      searches: searches.map(({ _id, label, filters }) => ({ _id, label, filters: readFilters(filters || {}) })) });
+    const activeSaves = saves.filter((save) => recordsById.has(String(save.tender)))
+      .map((save) => ({ id: save._id, record: recordsById.get(String(save.tender)) }));
+    const accountUrl = (nextSaved, nextSearch, hash) => {
+      const params = new URLSearchParams();
+      if (nextSaved > 1) params.set('savedPage', String(nextSaved));
+      if (nextSearch > 1) params.set('searchPage', String(nextSearch));
+      const query = params.toString();
+      return `/account${query ? '?' + query : ''}#${hash}`;
+    };
+    const savedPages = Math.max(1, Math.ceil(savedTotal / accountPageSize));
+    const searchPages = Math.max(1, Math.ceil(searchTotal / accountPageSize));
+    res.page('account', {
+      title: 'Your account', passwordAccount, saves: activeSaves,
+      savedPager: savedPages > 1 || savedPage > 1 ? {
+        page: savedPage, pages: savedPages,
+        previous: savedPage > 1 ? accountUrl(savedPage - 1, searchPage, 'saved-tenders') : '',
+        next: savedPage < savedPages ? accountUrl(savedPage + 1, searchPage, 'saved-tenders') : '',
+      } : null,
+      searchPager: searchPages > 1 || searchPage > 1 ? {
+        page: searchPage, pages: searchPages,
+        previous: searchPage > 1 ? accountUrl(savedPage, searchPage - 1, 'saved-searches') : '',
+        next: searchPage < searchPages ? accountUrl(savedPage, searchPage + 1, 'saved-searches') : '',
+      } : null,
+      searches: searches.map(({ _id, label, filters }) => ({ _id, label, filters: readFilters(filters || {}) })),
+    });
   });
   router.post('/settings', guard('ACCOUNT_WRITE'), async (req, res) => {
     const name = nameField.safeParse(req.body.name);
@@ -91,7 +125,7 @@ export function accountRouter(config) {
   });
   router.post('/tenders/save', guard('ACCOUNT_WRITE'), async (req, res) => {
     const slug = clean(req.body.slug, 110);
-    const record = await Tender.findOne({ ...visibility, slug }, '_id').lean();
+    const record = await Tender.findOne({ ...visibility(), slug }, '_id').lean();
     if (!record) return res.status(404).page('message', { title: 'Tender unavailable', message: 'This tender is no longer available.' });
     if (await SavedTender.countDocuments({ owner: req.user._id }) < 100) {
       await SavedTender.updateOne({ owner: req.user._id, tender: record._id }, { $setOnInsert: { tender: record._id } }, { upsert: true })

@@ -3,9 +3,10 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { loadConfig } from '../src/config.js';
 import { readImport } from '../src/imports.js';
+import { buildCsv, buildXlsx } from '../src/workbook.js';
 import { geoMeta, safeJsonLd } from '../src/seo.js';
 import { equalText, hashPassword, seal, unseal, verifyPassword } from '../src/security.js';
-import { clean, formatDate, formatDateTimeInput, parseTender, readFilters, searchUrl, tenderQuery } from '../src/tenders.js';
+import { clean, formatDate, formatDateTimeInput, monthCutoff, parseTender, readFilters, searchUrl, tenderQuery } from '../src/tenders.js';
 
 const data = { title: 'Test works', authority: 'Test department' };
 test('normalizes money, preserves date-only values and handles IST datetime-local inputs', () => {
@@ -27,6 +28,8 @@ test('normalizes money, preserves date-only values and handles IST datetime-loca
   assert.equal(local.data.closingDay, '2026-12-23');
   const bad = parseTender({ ...data, closingDate: '2026-02-30T11:00', noticeDate: '2026-02-30', value: '1.004' });
   assert.deepEqual(Object.keys(bad.errors).sort(), ['closingDate', 'noticeDate', 'value']);
+  assert.equal(monthCutoff(new Date('2026-12-18T12:00:00Z')).toISOString(), '2026-11-18T12:00:00.000Z');
+  assert.equal(monthCutoff(new Date('2026-03-31T12:00:00Z')).toISOString(), '2026-02-28T12:00:00.000Z');
 });
 
 test('search accepts bounded fields and quotes literal pattern characters', () => {
@@ -45,17 +48,27 @@ test('validates bounded import files and provides row errors', async () => {
   const csv = Buffer.from('title,authority,value,closingDate\nRepair,Test works,100.50,2026-12-10\nInvalid,Test works,bad-value,2026-02-30\n');
   const rows = await readImport('test.csv', csv);
   assert.equal(rows[0].data.closingDate, '2026-12-10');
-  assert.equal(rows[1].number, 3);
+  assert.equal(rows[1].number, 2);
   assert.equal(Object.keys(rows[1].errors).length, 2);
   await assert.rejects(readImport('test.xls', csv), /CSV or XLSX/);
   await assert.rejects(readImport('test.xlsx', csv), /could not be opened/);
-  await assert.rejects(readImport('test.csv', Buffer.alloc(600_000)), /512 KB/);
+  await assert.rejects(readImport('test.csv', Buffer.alloc(2_200_000)), /2 MB/);
   const repeat = await readFile(new URL('./fixtures/correction.csv', import.meta.url));
   assert.equal((await readImport('correction.csv', repeat))[0].data.referenceKey, 'gtimport001');
   const workbook = await readFile(new URL('./fixtures/tenders.xlsx', import.meta.url));
   const [xlsx] = await readImport('tenders.xlsx', workbook);
   assert.equal(xlsx.data.referenceKey, 'xlsx1');
   assert.deepEqual(xlsx.errors, {});
+  const bulkRows = [
+    ['title', 'authority', 'category', 'closingDate', 'value'],
+    ...Array.from({ length: 120 }, (_, idx) => [`Bulk Road Work ${idx + 1}`, 'PWD Bulk', 'Civil Works', '2099-03-01T17:00', '150000']),
+  ];
+  const parsedBulk = await readImport('bulk.xlsx', buildXlsx(bulkRows));
+  assert.equal(parsedBulk.length, 120);
+  assert.equal(parsedBulk[0].data.closingDate, '2099-03-01T11:30:00.000Z');
+  assert.equal(parsedBulk[119].errors.title, undefined);
+  const csvSample = Buffer.from(buildCsv([['title', 'authority'], ['Formula =1+1', 'Auth']]), 'utf8');
+  assert.match(csvSample.toString('utf8'), /'=1\+1|Formula =1\+1/);
 });
 
 test('stores hashes and authenticates encrypted payloads', async () => {

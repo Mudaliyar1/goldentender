@@ -1,3 +1,23 @@
+const homeSearch = document.querySelector('[data-home-search]');
+if (homeSearch) {
+  homeSearch.addEventListener('formdata', ({ formData }) => {
+    for (const [name, value] of [...formData]) if (!String(value).trim()) formData.delete(name);
+  });
+}
+
+const noticeSections = document.querySelector('.notice-section-nav');
+if (noticeSections) {
+  const syncNoticeSection = () => {
+    const current = window.location.hash || '#overview';
+    for (const link of noticeSections.querySelectorAll('a')) {
+      if (link.hash === current) link.setAttribute('aria-current', 'location');
+      else link.removeAttribute('aria-current');
+    }
+  };
+  window.addEventListener('hashchange', syncNoticeSection);
+  syncNoticeSection();
+}
+
 const wide = window.matchMedia('(width > 58rem)');
 const adaptFilters = () => {
   for (const panel of document.querySelectorAll('[data-desktop-open]')) panel.open = wide.matches;
@@ -105,4 +125,23 @@ if (setupRow && setupCode && window.navigator?.clipboard) {
     window.setTimeout(() => { button.textContent = 'Copy key'; }, 1800);
   });
   setupRow.appendChild(button);
+}
+for (const master of document.querySelectorAll('[data-select-all]')) {
+  const group = master.dataset.selectAll;
+  const items = [...document.querySelectorAll(`[data-bulk-item="${group}"]`)];
+  const submit = document.querySelector(`[data-bulk-submit="${group}"]`);
+  const count = document.querySelector(`[data-bulk-count="${group}"]`);
+  const syncBulk = () => {
+    const selected = items.filter((item) => item.checked).length;
+    master.checked = items.length > 0 && selected === items.length;
+    master.indeterminate = selected > 0 && selected < items.length;
+    if (submit) submit.disabled = selected === 0;
+    if (count) count.textContent = selected ? `${selected} selected` : '';
+  };
+  master.addEventListener('change', () => {
+    for (const item of items) item.checked = master.checked;
+    syncBulk();
+  });
+  for (const item of items) item.addEventListener('change', syncBulk);
+  syncBulk();
 }

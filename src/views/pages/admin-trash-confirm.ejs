@@ -1,10 +1,10 @@
 <div class="workspace-page">
   <header class="workspace-header"><h1><%= title %></h1></header>
   <section class="workspace-panel reading">
-    <p>Move <strong><%= label %></strong> to Trash? You can restore it from there.</p>
+    <p>Permanently delete <strong><%= label %></strong>? This action cannot be undone.</p>
     <form method="post" action="<%= entry %>/delete" class="workspace-actions">
       <%- include('../partials/csrf') %>
-      <button class="button danger" type="submit">Delete <%= name %></button>
+      <button class="button danger" type="submit">Delete permanently</button>
       <a class="button secondary" href="<%= returnPath %>">Cancel</a>
     </form>
   </section>

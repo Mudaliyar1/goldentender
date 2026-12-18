@@ -1,7 +1,7 @@
 import { Directory, SavedSearch, Tender } from './db.js';
 import { permit } from './security.js';
 import { clean, slugify } from './tenders.js';
-import { auditable, missingEntry, registerTrashRoutes, taxonomyLock, trashFilter, workspaceError } from './workspace-data.js';
+import { auditable, missingEntry, registerDeleteRoutes, taxonomyLock, workspaceError } from './workspace-data.js';
 import { byName, byTime, deptControls, listPage, workspaceFilter } from './workspace-filters.js';
 
 export const deptKind = 'dept';
@@ -9,7 +9,7 @@ const deptFilter = { kind: deptKind };
 const route = '/depts';
 
 export async function deptCatalog(session = null) {
-  return Directory.find({ ...deptFilter, deletedAt: null }, 'name slug').session(session).sort({ name: 1 }).lean();
+  return Directory.find(deptFilter, 'name slug').session(session).sort({ name: 1 }).lean();
 }
 
 export function deptErrors(input, entries, existing = {}) {
@@ -34,19 +34,17 @@ export function registerDeptRoutes(router) {
     res.status(status).page('dept-form', { title: record._id ? 'Edit dept' : 'Create dept', record, error });
   }
   router.get(route, access, async (req, res) => {
-    const trash = req.query.view === 'trash';
-    const base = { ...deptFilter, ...trashFilter(trash) };
-    const { panel, filter, values } = workspaceFilter(req.query, '/admin/depts', deptControls, base, trash ? { view: 'trash' } : {});
+    const { panel, filter, values } = workspaceFilter(req.query, '/admin/depts', deptControls, deptFilter);
     const results = await listPage({
       model: Directory, filter, fields: 'name slug updatedAt',
       sort: !values.sort || values.sort === 'name' ? byName('name') : byTime('updatedAt', values.sort),
       query: req.query, panel,
     });
-    res.page('dept-list', { title: trash ? 'Dept trash' : 'Depts', ...results, workspaceFilters: panel, trash });
+    res.page('dept-list', { title: 'Depts', ...results, workspaceFilters: panel });
   });
   router.get(route + '/new', access, (_req, res) => form(res));
   router.get(route + '/:id/edit', access, async (req, res) => {
-    const record = await Directory.findOne({ ...deptFilter, _id: req.params.id, deletedAt: null }, 'name').lean();
+    const record = await Directory.findOne({ ...deptFilter, _id: req.params.id }, 'name').lean();
     if (!record) throw missingEntry();
     return form(res, record);
   });
@@ -59,11 +57,11 @@ export function registerDeptRoutes(router) {
     try {
       await auditable(req, id ? 'dept.updated' : 'dept.created', async (session) => {
         await taxonomyLock(session);
-        const current = id && await Directory.findOne({ ...deptFilter, _id: id, deletedAt: null }).session(session).lean();
+        const current = id && await Directory.findOne({ ...deptFilter, _id: id }).session(session).lean();
         if (id && !current) throw missingEntry();
         if (await Directory.exists({ ...deptFilter, name, ...(id ? { _id: { $ne: id } } : {}) })
           .collation({ locale: 'en', strength: 2 }).session(session)) {
-          throw workspaceError(409, 'This dept already exists. If it is in Trash, restore it there.');
+          throw workspaceError(409, 'This dept already exists.');
         }
         if (!current) return (await Directory.create([{ kind: deptKind, slug, name }], { session }))[0]._id;
         await Directory.updateOne({ _id: id }, { $set: { name } }, { session });
@@ -79,7 +77,7 @@ export function registerDeptRoutes(router) {
   }
   router.post(route + '/new', access, save);
   router.post(route + '/:id/edit', access, save);
-  registerTrashRoutes(router, {
+  registerDeleteRoutes(router, {
     path: route, model: Directory, permission: access, name: 'dept', action: 'dept', base: deptFilter,
   });
 }
