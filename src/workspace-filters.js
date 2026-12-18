@@ -62,8 +62,8 @@ export async function listPage({ model, filter, fields, sort, query, panel, size
 export const tenderControls = [
   keyword(['title', 'reference', 'referenceHistory', 'publicReference', 'publicReferenceHistory', 'authority'], 'q', 'Title, original or public reference'), choice('publication', 'Publication', ['draft', 'published', 'archived']),
   choice('status', 'Tender status', statuses), choice('visibility', 'Visibility', ['public', 'restricted']),
-  exact('category', 'Category'), exact('subcategory', 'Subcategory'), exact('state', 'State'),
-  exact('city', 'City or district'), exact('source', 'Source'), ...dates('updatedAt', 'Last updated'),
+  exact('department', 'Dept'), exact('category', 'Category'), exact('subcategory', 'Subcategory'), exact('state', 'State'),
+  exact('city', 'City or district'), ...dates('updatedAt', 'Last updated'),
   sortControl({ ...sortModes, title: 'Title A–Z' }),
 ];
 export function enquiryControls(staff, actor) {
@@ -99,6 +99,14 @@ export function accountControls(roles, staffOnly = false) {
 export const directoryControls = (types) => [
   keyword(['name', 'parent']), choice('kind', 'Entry type', types), exact('parent', 'Parent name'),
   ...dates('updatedAt', 'Last updated'), sortControl({ name: 'Name A–Z', ...sortModes }),
+];
+export const deptControls = [
+  keyword(['name']), ...dates('updatedAt', 'Last updated'), sortControl({ name: 'Name A–Z', ...sortModes }),
+];
+export const tenderCategoryControls = [
+  textFilter('q', 'Category or subcategory', () => null),
+  choice('kind', 'Entry type', { category: 'Category', subcategory: 'Subcategory' }, () => null),
+  sortControl({ count: 'Most used', name: 'Name A–Z' }),
 ];
 export const importControls = [
   keyword(['name'], 'q', 'Filename'), choice('status', 'Import status', { preview: 'Preview', complete: 'Complete' }),

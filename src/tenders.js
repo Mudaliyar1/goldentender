@@ -3,16 +3,16 @@ import { z } from 'zod';
 import { Tender } from './db.js';
 
 export const publicTender = Object.freeze({ publication: 'published', visibility: 'public', deletedAt: null });
-export const publicFields = 'title slug reference referenceHistory publicReference authority department source officialUrl type category subcategory state city summary eligibility duration demo status publishedAt sourceCheckedAt noticeDate preBidDate clarificationDate closingDate openingDate value emd fee documents amendments';
-export const listFields = 'title slug reference referenceHistory publicReference authority state city category source status closingDate publishedAt demo';
+export const publicFields = 'title slug reference referenceHistory publicReference authority department type category subcategory state city summary duration demo status publishedAt noticeDate closingDate value';
+export const listFields = 'title slug reference referenceHistory publicReference authority department state city category status closingDate publishedAt demo';
 export const statuses = ['open', 'closed', 'cancelled', 'awarded', 'unknown'];
-export const dateFields = ['noticeDate', 'preBidDate', 'clarificationDate', 'closingDate', 'openingDate'];
+export const dateFields = ['noticeDate', 'closingDate'];
 export const directoryKinds = {
-  state: 'state', city: 'city', category: 'category', subcategory: 'subcategory', authority: 'authority', source: 'source',
+  state: 'state', city: 'city', dept: 'department', category: 'category', subcategory: 'subcategory', authority: 'authority', source: 'source',
 };
 export const textFilters = {
-  state: 'State', city: 'City or district', category: 'Category', subcategory: 'Subcategory',
-  authority: 'Issuing authority', source: 'Source', type: 'Tender type',
+  state: 'State', city: 'City or district', department: 'Dept', category: 'Category', subcategory: 'Subcategory',
+  authority: 'Issuing authority', type: 'Tender type',
 };
 export const rangeFilters = {
   valueMin: ['value.minor', '$gte', 'Minimum value (₹)'], valueMax: ['value.minor', '$lte', 'Maximum value (₹)'],
@@ -22,21 +22,20 @@ export const rangeFilters = {
 };
 export const sortOptions = { latest: 'Latest published', 'closing-soon': 'Closing date', 'highest-value': 'Highest value' };
 export const tenderInputs = {
-  title: 'Tender title', reference: 'Original reference number', authority: 'Issuing authority', department: 'Department',
-  source: 'Source name', officialUrl: 'Official notice URL', type: 'Tender type (optional)', category: 'Category',
+  title: 'Tender title', reference: 'Original reference number', authority: 'Issuing authority', department: 'Dept',
+  type: 'Tender type (optional)', category: 'Category',
   subcategory: 'Subcategory', state: 'State', city: 'City or district', summary: 'Summary',
-  eligibility: 'Eligibility', duration: 'Contract duration', provenance: 'Internal provenance',
-  noticeDate: 'Publication date', preBidDate: 'Pre-bid meeting', clarificationDate: 'Clarification deadline',
-  closingDate: 'Closing date', openingDate: 'Bid opening', sourceCheckedAt: 'Source checked at (ISO timestamp)',
-  value: 'Estimated value (INR)', emd: 'Earnest money deposit (INR)', fee: 'Document fee (INR)',
-  documents: 'Official documents (one Label | URL per line)', status: 'Tender status', visibility: 'Visibility',
+  duration: 'Contract duration',
+  noticeDate: 'Publication date and time (IST)', closingDate: 'Closing date and time (IST)',
+  value: 'Estimated value (INR)', status: 'Tender status', visibility: 'Visibility',
 };
 
 const dateOnly = z.iso.date();
+const localDateTime = z.iso.datetime({ local: true });
 const timestamp = z.iso.datetime({ offset: true });
 const numeric = /^\d{1,12}(?:\.\d{1,2})?$/;
-const longFields = new Set(['summary', 'eligibility', 'provenance', 'documents']);
-const required = new Set(['title', 'source', 'authority', 'officialUrl']);
+const longFields = new Set(['summary']);
+const required = new Set(['title', 'authority']);
 export const clean = (value, limit = 120) => typeof value === 'string' ? value.trim().slice(0, limit) : '';
 export const urlSafe = (value) => {
   try {
@@ -56,38 +55,31 @@ export function parseTender(body) {
   const data = {};
   for (const field of Object.keys(tenderInputs)) {
     const raw = typeof body[field] === 'string' ? body[field].trim() : '';
-    const max = longFields.has(field) ? 5000 : field === 'officialUrl' ? 1000 : 240;
+    const max = longFields.has(field) ? 5000 : 240;
     if (raw.length > max || (required.has(field) && !raw)) errors[field] = `Enter a value of 1 to ${max} characters.`;
     data[field] = raw || null;
   }
-  if (data.officialUrl && !urlSafe(data.officialUrl)) errors.officialUrl = 'Enter a valid HTTP(S) address.';
   for (const field of dateFields) {
     const raw = data[field];
     if (!raw) continue;
     if (dateOnly.safeParse(raw).success) continue;
-    if (!timestamp.safeParse(raw).success || !Number.isFinite(Date.parse(raw))) errors[field] = 'Use YYYY-MM-DD or a timestamp with an explicit timezone.';
-    else data[field] = new Date(raw).toISOString();
+    if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?$/.test(raw) && localDateTime.safeParse(raw).success) {
+      const normalized = raw.length === 16 ? `${raw}:00` : raw;
+      data[field] = new Date(`${normalized}+05:30`).toISOString();
+    } else if (!timestamp.safeParse(raw).success || !Number.isFinite(Date.parse(raw))) {
+      errors[field] = 'Use the date and time picker, YYYY-MM-DD, or a timestamp with an explicit timezone.';
+    } else {
+      data[field] = new Date(raw).toISOString();
+    }
   }
-  if (data.sourceCheckedAt && (!timestamp.safeParse(data.sourceCheckedAt).success || !Number.isFinite(Date.parse(data.sourceCheckedAt)))) {
-    errors.sourceCheckedAt = 'Use a timestamp with an explicit timezone.';
-  }
-  for (const field of ['value', 'emd', 'fee']) {
-    const raw = data[field];
-    if (!raw) continue;
-    if (!numeric.test(raw)) errors[field] = 'Enter a non-negative INR amount with up to two decimal places.';
-    else data[field] = { minor: toMinor(raw), currency: 'INR' };
+  if (data.value) {
+    if (!numeric.test(data.value)) errors.value = 'Enter a non-negative INR amount with up to two decimal places.';
+    else data.value = { minor: toMinor(data.value), currency: 'INR' };
   }
   data.status ||= 'unknown';
   data.visibility ||= 'public';
   if (!statuses.includes(data.status)) errors.status = 'Select a tender status.';
   if (!['public', 'restricted'].includes(data.visibility)) errors.visibility = 'Select a visibility.';
-  data.documents = (data.documents || '').split(/\r?\n/).filter(Boolean).map((line) => {
-    const [label, ...urlParts] = line.split('|');
-    return { label: label.trim(), url: urlParts.join('|').trim() };
-  });
-  if (data.documents.length > 20 || data.documents.some(({ label, url }) => !label || label.length > 200 || url.length > 1000 || !urlSafe(url))) {
-    errors.documents = 'Provide up to 20 document labels and valid HTTP(S) URLs.';
-  }
   data.referenceKey = referenceKey(data.reference);
   if (!Object.keys(errors).length) {
     data.noticeDay = data.noticeDate && localDay(data.noticeDate);
@@ -104,6 +96,21 @@ function localDay(value) {
 }
 const dateLabel = new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeZone: 'Asia/Kolkata' });
 const timeLabel = new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata' });
+const istInputFormat = new Intl.DateTimeFormat('en-CA', {
+  year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
+  hourCycle: 'h23', timeZone: 'Asia/Kolkata',
+});
+export function formatDateTimeInput(value) {
+  if (!value) return '';
+  if (typeof value === 'string') {
+    if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(value) && !/[zZ]|[+-]\d{2}:\d{2}$/.test(value)) return value.slice(0, 16);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return `${value}T00:00`;
+  }
+  const parsed = value instanceof Date ? value : new Date(value);
+  if (!Number.isFinite(parsed.getTime())) return '';
+  const parts = Object.fromEntries(istInputFormat.formatToParts(parsed).map(({ type, value: val }) => [type, val]));
+  return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`;
+}
 export function formatDate(value) {
   if (!value) return 'Not provided by source';
   const dateOnly = typeof value === 'string' && value.length === 10;

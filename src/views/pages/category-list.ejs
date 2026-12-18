@@ -1,23 +1,60 @@
 <div class="workspace-page">
   <header class="workspace-header">
-    <div><h1><%= title %></h1><p class="muted"><%= trash ? 'Restore entries to make them selectable on tenders again.' : 'Manage the categories and subcategories used when entering tenders.' %></p></div>
+    <div>
+      <h1><%= title %></h1>
+      <p class="muted">Manage categories and subcategories added across tenders. New categories entered on tenders appear here automatically.</p>
+    </div>
     <div class="workspace-actions">
-      <a class="button secondary" href="<%= trash ? '/admin/categories' : '/admin/categories?view=trash' %>"><%= trash ? 'Back to categories' : 'View trash' %></a>
-      <% if (!trash) { %><a class="button" href="/admin/categories/new">Add category</a><% } %>
+      <a class="button secondary" href="/admin/depts">Manage depts</a>
+      <a class="button" href="/admin/tenders/new">Add tender</a>
     </div>
   </header>
   <%- include('../partials/workspace-filters') %>
-  <% if (!records.length) { %><p class="empty"><%= trash ? 'Category Trash is empty.' : 'No categories yet. Add a category to make it available on the tender form.' %></p>
+  <% if (statusMessage === 'renamed') { %><p class="settings-feedback" role="status">Category updated across matching tenders.</p><% } %>
+  <% if (statusMessage === 'removed') { %><p class="settings-feedback" role="status">Category cleared from matching tenders.</p><% } %>
+  <% if (error) { %><p class="form-error" role="alert"><%= error %></p><% } %>
+  <% if (!records.length) { %><p class="empty">No categories or subcategories added to tenders yet. Enter a category when adding or editing a tender.</p>
   <% } else { %>
-    <div class="table-card"><div class="table-wrap" tabindex="0" role="region" aria-label="Category entries">
+    <div class="table-card"><div class="table-wrap" tabindex="0" role="region" aria-label="Tender categories">
       <table>
-        <thead><tr><th scope="col">Name</th><th scope="col">Type</th><th scope="col">Parent category</th><th scope="col">Actions</th></tr></thead>
-        <tbody><% for (const record of records) { const entryPath = '/admin/categories/' + record._id; %>
+        <thead><tr><th scope="col">Name</th><th scope="col">Type</th><th scope="col">Category</th><th scope="col">Tenders</th><th scope="col">Actions</th></tr></thead>
+        <tbody><% for (const record of records) {
+          const tenderQuery = record.kind === 'category'
+            ? '/admin/tenders?category=' + encodeURIComponent(record.name)
+            : '/admin/tenders?subcategory=' + encodeURIComponent(record.name) + (record.parent ? '&category=' + encodeURIComponent(record.parent) : '');
+        %>
           <tr>
             <th scope="row"><%= record.name %></th>
             <td><%= record.kind === 'category' ? 'Category' : 'Subcategory' %></td>
-            <td><%= record.parent || '—' %></td>
-            <td><%- include('../partials/entry-actions', { entryPath, editPath: entryPath + '/edit', trash }) %></td>
+            <td><%= record.kind === 'subcategory' ? (record.parent || '—') : '—' %></td>
+            <td class="tabular"><a href="<%= tenderQuery %>"><%= record.count %></a></td>
+            <td>
+              <div class="workspace-row-actions">
+                <details class="management-detail">
+                  <summary>Rename</summary>
+                  <div class="detail-body">
+                    <form method="post" action="/admin/categories/rename" class="stack-form">
+                      <%- include('../partials/csrf') %>
+                      <input type="hidden" name="kind" value="<%= record.kind %>">
+                      <input type="hidden" name="currentName" value="<%= record.name %>">
+                      <input type="hidden" name="currentParent" value="<%= record.parent %>">
+                      <label><span>New name</span><input name="name" required maxlength="240" value="<%= record.name %>"></label>
+                      <% if (record.kind === 'subcategory') { %>
+                        <label><span>Category</span><input name="parent" maxlength="240" value="<%= record.parent %>"></label>
+                      <% } %>
+                      <button type="submit" class="button button-sm">Save changes</button>
+                    </form>
+                  </div>
+                </details>
+                <form method="post" action="/admin/categories/remove" class="inline-form">
+                  <%- include('../partials/csrf') %>
+                  <input type="hidden" name="kind" value="<%= record.kind %>">
+                  <input type="hidden" name="currentName" value="<%= record.name %>">
+                  <input type="hidden" name="currentParent" value="<%= record.parent %>">
+                  <button type="submit" class="button secondary button-sm danger-text">Clear</button>
+                </form>
+              </div>
+            </td>
           </tr>
         <% } %></tbody>
       </table>

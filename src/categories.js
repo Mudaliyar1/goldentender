@@ -1,115 +1,148 @@
 import { Directory, SavedSearch, Tender } from './db.js';
 import { permit } from './security.js';
-import { clean, slugify } from './tenders.js';
-import { auditable, missingEntry, registerTrashRoutes, taxonomyLock, trashFilter, workspaceError } from './workspace-data.js';
-import { byName, byTime, directoryControls, listPage, workspaceFilter } from './workspace-filters.js';
+import { clean } from './tenders.js';
+import { auditable, taxonomyLock, workspaceError } from './workspace-data.js';
+import { tenderCategoryControls, workspaceFilter } from './workspace-filters.js';
 
-export const taxonomyKinds = ['category', 'subcategory'];
-const taxonomy = { kind: { $in: taxonomyKinds } };
 const route = '/categories';
+const collator = new Intl.Collator('en-IN', { sensitivity: 'base', numeric: true });
+const pageSize = 30;
 
-export async function categoryCatalog(session = null) {
-  return Directory.find({ ...taxonomy, deletedAt: null }, 'kind name parent').session(session).sort({ name: 1 }).lean();
+export async function tenderCategorySuggestions() {
+  const [catRows, subRows] = await Promise.all([
+    Tender.aggregate([
+      { $match: { deletedAt: null, category: { $type: 'string', $ne: '' } } },
+      { $group: { _id: '$category', count: { $sum: 1 } } },
+      { $sort: { count: -1, _id: 1 } },
+    ]).option({ maxTimeMS: 5000 }),
+    Tender.aggregate([
+      { $match: { deletedAt: null, subcategory: { $type: 'string', $ne: '' } } },
+      { $group: { _id: { category: '$category', subcategory: '$subcategory' }, count: { $sum: 1 } } },
+      { $sort: { count: -1, '_id.subcategory': 1 } },
+    ]).option({ maxTimeMS: 5000 }),
+  ]);
+  return {
+    categories: catRows.map((row) => row._id),
+    pairs: subRows.map((row) => ({ category: row._id.category || '', subcategory: row._id.subcategory })),
+  };
 }
 
-export function taxonomyErrors(input, entries, existing = {}) {
-  const { category, subcategory } = input;
-  const errors = {};
-  const unc = (value) => value || null;
-  if (category && unc(existing.category) !== category
-    && !entries.some((entry) => entry.kind === 'category' && entry.name === category)) {
-    errors.category = 'Choose an active category from Categories.';
-  }
-  if (subcategory && (unc(existing.category) !== unc(category) || unc(existing.subcategory) !== subcategory)
-    && !entries.some((entry) => entry.kind === 'subcategory' && entry.name === subcategory && entry.parent === category)) {
-    errors.subcategory = 'Choose an active subcategory that belongs to this category.';
-  }
-  return errors;
+async function listTenderCategories() {
+  const [categories, subcategories] = await Promise.all([
+    Tender.aggregate([
+      { $match: { deletedAt: null, category: { $type: 'string', $ne: '' } } },
+      { $group: { _id: '$category', count: { $sum: 1 } } },
+    ]).option({ maxTimeMS: 5000 }),
+    Tender.aggregate([
+      { $match: { deletedAt: null, subcategory: { $type: 'string', $ne: '' } } },
+      { $group: { _id: { category: '$category', subcategory: '$subcategory' }, count: { $sum: 1 } } },
+    ]).option({ maxTimeMS: 5000 }),
+  ]);
+  return [
+    ...categories.map((row) => ({ kind: 'category', name: row._id, parent: '', count: row.count })),
+    ...subcategories.map((row) => ({ kind: 'subcategory', name: row._id.subcategory, parent: row._id.category || '', count: row.count })),
+  ];
 }
 
-async function activeParent(name, session) {
-  return Directory.exists({ kind: 'category', name, deletedAt: null }).session(session);
-}
-
-async function updateAssignments(record, name, parent, session) {
-  if (record.kind === 'category' && record.name !== name) {
-    await Directory.updateMany({ kind: 'subcategory', parent: record.name }, { $set: { parent: name } }, { session });
-    await Tender.updateMany({ category: record.name }, { $set: { category: name } }, { session });
-    await SavedSearch.updateMany({ 'filters.category': record.name }, { $set: { 'filters.category': name } }, { session });
-  } else if (record.kind === 'subcategory' && (record.name !== name || record.parent !== parent)) {
-    await Tender.updateMany({ category: record.parent, subcategory: record.name }, { $set: { category: parent, subcategory: name } }, { session });
-    await SavedSearch.updateMany({ 'filters.category': record.parent, 'filters.subcategory': record.name }, {
-      $set: { 'filters.category': parent, 'filters.subcategory': name },
-    }, { session });
-    await SavedSearch.updateMany({ 'filters.category': null, 'filters.subcategory': record.name }, { $set: { 'filters.subcategory': name } }, { session });
-  }
+function pageLink(panel, number) {
+  const params = new URLSearchParams({ ...panel.preserve, ...panel.values, ...(number > 1 ? { page: String(number) } : {}) });
+  const query = params.toString();
+  return query ? `${panel.path}?${query}` : panel.path;
 }
 
 export function registerCategoryRoutes(router) {
   const access = permit('categories');
-  async function form(res, record = {}, error, status = 200) {
-    res.status(status).page('category-form', { title: record._id ? 'Edit category entry' : 'Create category entry',
-      record, entries: await categoryCatalog(), error });
-  }
+
   router.get(route, access, async (req, res) => {
-    const trash = req.query.view === 'trash';
-    const base = { ...taxonomy, ...trashFilter(trash) };
-    const { panel, filter, values } = workspaceFilter(req.query, '/admin/categories', directoryControls(taxonomyKinds), base,
-      trash ? { view: 'trash' } : {});
-    const results = await listPage({ model: Directory, filter, fields: 'kind name parent',
-      sort: !values.sort || values.sort === 'name' ? { kind: 1, ...byName('name') } : byTime('updatedAt', values.sort), query: req.query, panel });
-    res.page('category-list', { title: trash ? 'Category trash' : 'Categories', ...results, workspaceFilters: panel, trash });
+    const { panel, values } = workspaceFilter(req.query, '/admin/categories', tenderCategoryControls);
+    const all = await listTenderCategories();
+    const q = values.q?.toLowerCase() || '';
+    const filtered = all.filter((item) => (!values.kind || item.kind === values.kind)
+      && (!q || item.name.toLowerCase().includes(q) || item.parent.toLowerCase().includes(q)));
+    filtered.sort((a, b) => values.sort === 'name'
+      ? collator.compare(a.name, b.name) || collator.compare(a.kind, b.kind)
+      : b.count - a.count || collator.compare(a.name, b.name));
+    const requested = clean(req.query.page, 12);
+    const page = /^\d{1,4}$/.test(requested) ? Math.min(200, Math.max(1, Number(requested))) : 1;
+    const start = (page - 1) * pageSize;
+    const records = filtered.slice(start, start + pageSize);
+    const pager = {
+      page,
+      previous: page > 1 ? pageLink(panel, page - 1) : '',
+      next: filtered.length > start + pageSize && page < 200 ? pageLink(panel, page + 1) : '',
+    };
+    res.page('category-list', {
+      title: 'Categories', records, pager, workspaceFilters: panel,
+      statusMessage: clean(req.query.status, 40), error: clean(req.query.error, 200),
+    });
   });
-  router.get(route + '/new', access, (_req, res) => form(res));
-  router.get(route + '/:id/edit', access, async (req, res) => {
-    const record = await Directory.findOne({ ...taxonomy, _id: req.params.id, deletedAt: null }, 'kind name parent').lean();
-    if (!record) throw missingEntry();
-    return form(res, record);
-  });
-  async function save(req, res) {
-    const { id } = req.params;
-    const name = clean(req.body.name, 120);
-    const parentInput = clean(req.body.parent, 120);
-    const record = { _id: id, name, parent: parentInput, kind: clean(req.body.kind) };
-    const slug = slugify(name);
-    if (!slug || !taxonomyKinds.includes(record.kind)) return form(res, record, 'Enter a category name and select its type.', 422);
+
+  router.post(route + '/rename', access, async (req, res) => {
+    const kind = clean(req.body.kind);
+    const currentName = clean(req.body.currentName, 240);
+    const currentParent = clean(req.body.currentParent, 240);
+    const nextName = clean(req.body.name, 240);
+    const nextParent = kind === 'subcategory' ? clean(req.body.parent, 240) : '';
+    if (!['category', 'subcategory'].includes(kind) || !currentName || !nextName) {
+      return res.redirect(303, '/admin/categories?error=' + encodeURIComponent('Enter a valid category or subcategory name.'));
+    }
     try {
-      await auditable(req, id ? 'category.updated' : 'category.created', async (session) => {
+      await auditable(req, 'category.updated', async (session) => {
         await taxonomyLock(session);
-        const current = id && await Directory.findOne({ ...taxonomy, _id: id, deletedAt: null }).session(session).lean();
-        if (id && !current) throw missingEntry();
-        const kind = current?.kind || record.kind;
-        const parent = kind === 'subcategory' ? parentInput : '';
-        if (kind === 'subcategory' && !await activeParent(parent, session)) {
-          throw workspaceError(422, 'Choose an active parent category for this subcategory.');
+        if (kind === 'category') {
+          const result = await Tender.updateMany(
+            { deletedAt: null, category: currentName },
+            { $set: { category: nextName } },
+            { session },
+          );
+          if (!result.matchedCount) throw workspaceError(404, 'No tenders match that category.');
+          await SavedSearch.updateMany({ 'filters.category': currentName }, { $set: { 'filters.category': nextName } }, { session });
+          await Directory.updateMany({ kind: 'category', name: currentName }, { $set: { name: nextName } }, { session });
+          await Directory.updateMany({ kind: 'subcategory', parent: currentName }, { $set: { parent: nextName } }, { session });
+          return `category:${currentName}->${nextName}`;
         }
-        if (await Directory.exists({ kind, name, ...(id ? { _id: { $ne: id } } : {}) }).collation({ locale: 'en', strength: 2 }).session(session)) {
-          throw workspaceError(409, 'This name already exists. If it is in Trash, restore it there.');
-        }
-        if (!current) return (await Directory.create([{ kind, slug, name, parent }], { session }))[0]._id;
-        await Directory.updateOne({ _id: id }, { $set: { name, parent } }, { session });
-        await updateAssignments(current, name, parent, session);
-        return id;
+        const scope = { deletedAt: null, subcategory: currentName, category: currentParent || null };
+        const update = { subcategory: nextName, ...(nextParent ? { category: nextParent } : currentParent ? { category: null } : {}) };
+        const result = await Tender.updateMany(scope, { $set: update }, { session });
+        if (!result.matchedCount) throw workspaceError(404, 'No tenders match that subcategory.');
+        await SavedSearch.updateMany(
+          { 'filters.subcategory': currentName, ...(currentParent ? { 'filters.category': currentParent } : {}) },
+          { $set: { 'filters.subcategory': nextName, ...(nextParent ? { 'filters.category': nextParent } : {}) } },
+          { session },
+        );
+        return `subcategory:${currentName}->${nextName}`;
       });
     } catch (error) {
-      if ([409, 422].includes(error.status)) return form(res, record, error.publicMessage, error.status);
-      if (error.code === 11000) return form(res, record, 'This category name conflicts with an existing browse URL. Choose a different name.', 409);
+      if (error.status) return res.redirect(303, '/admin/categories?error=' + encodeURIComponent(error.publicMessage));
       throw error;
     }
-    res.redirect(303, '/admin/categories');
-  }
-  router.post(route + '/new', access, save);
-  router.post(route + '/:id/edit', access, save);
-  registerTrashRoutes(router, {
-    path: route, model: Directory, permission: access, name: 'category entry', action: 'category', base: taxonomy,
-    async onChange(record, restoring, session) {
-      if (!restoring && record.kind === 'category'
-        && await Directory.exists({ kind: 'subcategory', parent: record.name, deletedAt: null }).session(session)) {
-        throw workspaceError(409, 'Move or delete the active subcategories before deleting their parent.');
+    return res.redirect(303, '/admin/categories?status=renamed');
+  });
+
+  router.post(route + '/remove', access, async (req, res) => {
+    const kind = clean(req.body.kind);
+    const currentName = clean(req.body.currentName, 240);
+    const currentParent = clean(req.body.currentParent, 240);
+    if (!['category', 'subcategory'].includes(kind) || !currentName) {
+      return res.redirect(303, '/admin/categories?error=' + encodeURIComponent('Select a category entry to remove.'));
+    }
+    await auditable(req, 'category.removed', async (session) => {
+      await taxonomyLock(session);
+      if (kind === 'category') {
+        const result = await Tender.updateMany(
+          { deletedAt: null, category: currentName },
+          { $set: { category: null } },
+          { session },
+        );
+        return result.matchedCount ? `category:${currentName}` : null;
       }
-      if (restoring && record.kind === 'subcategory' && !await activeParent(record.parent, session)) {
-        throw workspaceError(409, 'Restore the parent category before restoring this subcategory.');
-      }
-    },
+      const result = await Tender.updateMany(
+        { deletedAt: null, subcategory: currentName, category: currentParent || null },
+        { $set: { subcategory: null } },
+        { session },
+      );
+      return result.matchedCount ? `subcategory:${currentName}` : null;
+    });
+    return res.redirect(303, '/admin/categories?status=removed');
   });
 }

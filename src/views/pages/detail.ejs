@@ -12,7 +12,7 @@
           <% if (tender.demo) { %><span class="demo-label">Fictional demo</span><% } %>
         </div>
         <h1><%= tender.title %></h1>
-        <p class="notice-authority"><span class="muted">Issuing authority</span> · <%= tender.authority || 'Not provided by source' %></p>
+        <p class="notice-authority"><span class="muted">Issuing authority</span> · <%= tender.authority || 'Not specified' %></p>
         <% if (tender.publicReference) { %><p class="muted mono-inline">Reference <%= tender.publicReference %></p><% } %>
         <% if (browseLinks.length) { %><nav class="discovery-links" aria-label="Related tender listings">
           <% for (const entry of browseLinks) { %><a href="<%= entry.href %>"><%= entry.name %></a><% } %>
@@ -21,25 +21,24 @@
 
       <div class="mobile-facts">
         <strong>Closing date</strong><span><%= formatDate(tender.closingDate) %></span>
-        <% if (tender.source) { %><span class="muted">Source · <%= tender.source %></span><% } %>
+        <% if (tender.department) { %><span class="muted">Dept · <%= tender.department %></span><% } %>
         <div class="publication-actions">
-          <% if (tender.officialUrl && !tender.demo) { %><a href="<%= tender.officialUrl %>" class="button" rel="external noopener noreferrer">View official notice</a><% } %>
           <%- include('../partials/save-tender') %>
         </div>
       </div>
 
       <section class="detail-section">
         <h2>Notice overview</h2>
-        <p class="preserve"><%= tender.summary || 'Not provided by source' %></p>
+        <p class="preserve"><%= tender.summary || 'Not provided' %></p>
         <dl class="facts">
           <% for (const [label, value] of [
             ['Location', [tender.city, tender.state].filter(Boolean).join(', ')],
-            ['Department', tender.department],
+            ['Dept', tender.department],
             ['Category', [tender.category, tender.subcategory].filter(Boolean).join(' / ')],
             ['Tender type', tender.type],
             ['Contract duration', tender.duration]
           ]) { %>
-            <div><dt><%= label %></dt><dd class="<%= value ? '' : 'muted' %>"><%= value || 'Not provided by source' %></dd></div>
+            <div><dt><%= label %></dt><dd class="<%= value ? '' : 'muted' %>"><%= value || 'Not specified' %></dd></div>
           <% } %>
         </dl>
       </section>
@@ -48,11 +47,8 @@
         <h2>Key dates</h2>
         <dl class="facts">
           <% for (const [label, field] of [
-            ['Published by source', 'noticeDate'],
-            ['Pre-bid meeting', 'preBidDate'],
-            ['Clarification deadline', 'clarificationDate'],
-            ['Closing date', 'closingDate'],
-            ['Bid opening', 'openingDate']
+            ['Publication date', 'noticeDate'],
+            ['Closing date', 'closingDate']
           ]) { %>
             <div><dt><%= label %></dt><dd class="<%= tender[field] ? '' : 'muted' %>"><% if (tender[field]) { %><time datetime="<%= tender[field] %>"><%= formatDate(tender[field]) %></time><% } else { %><%= formatDate(tender[field]) %><% } %></dd></div>
           <% } %>
@@ -62,25 +58,14 @@
       <section class="detail-section">
         <h2>Financial details</h2>
         <dl class="facts">
-          <% for (const [label, field] of [['Estimated value', 'value'], ['Earnest money deposit', 'emd'], ['Document fee', 'fee']]) { %>
-            <div><dt><%= label %></dt><dd class="<%= tender[field] != null ? '' : 'muted' %>"><%= formatMoney(tender[field]) %></dd></div>
-          <% } %>
+          <div><dt>Estimated value</dt><dd class="<%= tender.value != null ? '' : 'muted' %>"><%= formatMoney(tender.value) %></dd></div>
         </dl>
       </section>
 
       <section class="detail-section">
-        <h2>Eligibility</h2>
-        <p class="preserve <%= tender.eligibility ? '' : 'muted' %>"><%= tender.eligibility || 'Not provided by source' %></p>
-      </section>
-
-      <section class="detail-section">
         <h2>Tender documents and photos</h2>
-        <% if ((!tender.demo && tender.documents?.length) || attachments.length) { %>
+        <% if (attachments.length) { %>
           <ul class="text-list">
-            <% for (const doc of tender.demo ? [] : tender.documents || []) { %>
-              <li class="tender-download-row"><span><strong><%= doc.label %></strong></span>
-                <a class="button secondary button-sm" href="<%= doc.url %>" rel="external noopener noreferrer">Open document</a></li>
-            <% } %>
             <% for (const doc of attachments) { %>
               <li class="tender-download-row">
                 <span><strong><%= doc.label %></strong><small><%= doc.filename ? doc.filename.split('.').pop().toUpperCase() : 'PDF' %> · <%= formatAttachmentSize(doc.size) %></small></span>
@@ -90,23 +75,15 @@
           </ul>
         <% } else { %><p class="muted">No released documents available.</p><% } %>
       </section>
-
-      <section class="detail-section">
-        <h2>Amendments</h2>
-        <% if (tender.amendments?.length) { %>
-          <ul class="text-list"><% for (const amendment of tender.amendments) { %><li><strong><%= formatDate(amendment.at) %></strong> · <%= amendment.note %></li><% } %></ul>
-        <% } else { %><p class="muted">No amendments recorded.</p><% } %>
-      </section>
     </article>
 
-    <aside class="notice-sidebar" aria-label="Deadline and source">
+    <aside class="notice-sidebar" aria-label="Closing deadline and details">
       <div class="sidebar-deadline"><span class="small-label">Closing date</span><strong><% if (tender.closingDate) { %><time datetime="<%= tender.closingDate %>"><%= formatDate(tender.closingDate) %></time><% } else { %><%= formatDate(tender.closingDate) %><% } %></strong></div>
       <dl class="sidebar-facts">
-        <div><dt>Official source</dt><dd class="<%= tender.source ? '' : 'muted' %>"><%= tender.source || 'Not provided by source' %></dd></div>
-        <div><dt>Source checked</dt><dd class="<%= tender.sourceCheckedAt ? '' : 'muted' %>"><% if (tender.sourceCheckedAt) { %><time datetime="<%= tender.sourceCheckedAt.toISOString() %>"><%= formatDate(tender.sourceCheckedAt) %></time><% } else { %><%= formatDate(tender.sourceCheckedAt) %><% } %></dd></div>
+        <div><dt>Dept</dt><dd class="<%= tender.department ? '' : 'muted' %>"><%= tender.department || 'Not specified' %></dd></div>
+        <div><dt>Category</dt><dd class="<%= tender.category ? '' : 'muted' %>"><%= [tender.category, tender.subcategory].filter(Boolean).join(' / ') || 'Not specified' %></dd></div>
         <div><dt>Published on <%= site.siteName %></dt><dd class="<%= tender.publishedAt ? '' : 'muted' %>"><% if (tender.publishedAt) { %><time datetime="<%= tender.publishedAt.toISOString() %>"><%= formatDate(tender.publishedAt) %></time><% } else { %><%= formatDate(tender.publishedAt) %><% } %></dd></div>
       </dl>
-      <% if (tender.officialUrl && !tender.demo) { %><a href="<%= tender.officialUrl %>" class="button desktop-official" rel="external noopener noreferrer">View official notice <span aria-hidden="true">↗</span></a><p class="muted sidebar-note">Submit bids through the issuing authority.</p><% } %>
       <div class="desktop-save"><%- include('../partials/save-tender') %></div>
     </aside>
   </div>

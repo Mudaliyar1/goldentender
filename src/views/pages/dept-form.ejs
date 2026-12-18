@@ -1,0 +1,11 @@
+<div class="workspace-page">
+  <header class="workspace-header"><h1><%= title %></h1><a href="/admin/depts" class="button secondary">Back to depts</a></header>
+  <section class="workspace-panel reading">
+    <% if (error) { %><p class="form-error" role="alert"><%= error %></p><% } %>
+    <form class="stack-form" action="<%= record._id ? '/admin/depts/' + record._id + '/edit' : '/admin/depts/new' %>" method="post">
+      <%- include('../partials/csrf') %>
+      <label><span>Dept name</span><input name="name" required maxlength="120" placeholder="e.g. GeM, CPWD, PWD" value="<%= record.name || '' %>"></label>
+      <button type="submit" class="button"><%= record._id ? 'Save changes' : 'Create dept' %></button>
+    </form>
+  </section>
+</div>

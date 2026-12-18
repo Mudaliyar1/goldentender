@@ -9,7 +9,7 @@ import { directoryKinds, findTenders, listFields, publicFields, publicNotice, pu
 import { attachmentFields, sendAttachment } from './attachments.js';
 import { createSeo, geoMeta, indexableKinds, landingLink, parentKind, seoFilter } from './seo.js';
 
-const browseLabels = { state: 'States', city: 'Cities and districts', category: 'Categories',
+const browseLabels = { state: 'States', city: 'Cities and districts', dept: 'Departments', category: 'Categories',
   subcategory: 'Subcategories', authority: 'Issuing authorities', source: 'Sources' };
 const homeDirectory = ['state', 'category', 'authority'];
 const childKind = { state: 'city', category: 'subcategory' };
@@ -52,13 +52,18 @@ async function directories(kinds, limit, visibility) {
 }
 
 function landingScope(record) {
-  return { [record.kind]: record.name, ...(parentKind[record.kind] && record.parent ? { [parentKind[record.kind]]: record.parent } : {}) };
+  const field = directoryKinds[record.kind] || record.kind;
+  const parent = parentKind[record.kind];
+  const parentField = parent ? directoryKinds[parent] || parent : null;
+  return { [field]: record.name, ...(parentField && record.parent ? { [parentField]: record.parent } : {}) };
 }
 
 async function noticeBrowseLinks(tender) {
-  const keys = indexableKinds.filter((kind) => tender[kind]);
+  const keys = indexableKinds.filter((kind) => tender[directoryKinds[kind] || kind]);
   if (!keys.length) return [];
-  const rows = await Directory.find({ deletedAt: null, $or: keys.map((kind) => ({ kind, name: tender[kind] })) }, 'kind name slug parent').lean();
+  const rows = await Directory.find({
+    deletedAt: null, $or: keys.map((kind) => ({ kind, name: tender[directoryKinds[kind] || kind] })),
+  }, 'kind name slug parent').lean();
   return keys.flatMap((kind) => rows.filter((row) => row.kind === kind
     && (!row.parent || row.parent === tender[parentKind[kind]])).map(landingLink));
 }
@@ -116,7 +121,7 @@ export function publicRouter(config) {
     ]);
     const canonical = `/tenders/${tender.slug}`;
     const location = [tender.city, tender.state].filter(Boolean).join(', ') || 'India';
-    const description = tender.summary?.slice(0, 155) || `${tender.title}. ${tender.authority || 'Tender notice'} with key dates and source details.`.slice(0, 165);
+    const description = tender.summary?.slice(0, 155) || `${tender.title}. ${tender.authority || 'Tender notice'} with key dates and tender details.`.slice(0, 165);
     const service = {
       '@type': 'GovernmentService',
       name: tender.title,
@@ -132,7 +137,6 @@ export function publicRouter(config) {
         },
       },
       ...(tender.authority ? { provider: { '@type': 'Organization', name: tender.authority } } : {}),
-      ...(tender.officialUrl && !tender.demo ? { url: tender.officialUrl } : {}),
     };
     res.page('detail', { title: tender.title, description,
       canonical, ogType: 'article', geo: geoMeta({ state: tender.state, city: tender.city }),
@@ -147,7 +151,6 @@ export function publicRouter(config) {
         ...(tender.updatedAt ? { dateModified: tender.updatedAt.toISOString() } : {}),
         ...(tender.closingDate ? { expires: tender.closingDate } : {}),
         ...(tender.publicReference ? { identifier: tender.publicReference } : {}),
-        ...(tender.officialUrl && !tender.demo ? { isBasedOn: tender.officialUrl } : {}),
         spatialCoverage: service.areaServed,
         mainEntity: service,
       } });
@@ -190,7 +193,7 @@ export function publicRouter(config) {
     ]);
     if (related === kind) groups[0].values = groups[0].values.filter((value) => value.name !== record.name);
     const path = landingLink(record).href;
-    const heading = kind === 'authority' ? `Tenders from ${record.name}` : kind === 'category' || kind === 'subcategory' ? `${record.name} tenders` : `Tenders in ${record.name}`;
+    const heading = kind === 'authority' ? `Tenders from ${record.name}` : ['dept', 'category', 'subcategory'].includes(kind) ? `${record.name} tenders` : `Tenders in ${record.name}`;
     const location = parentRecord ? `${record.name}, ${parentRecord.name}` : record.name;
     const pageDescription = `${heading}${location !== record.name ? ` (${location})` : ''}. Compare published notices, closing dates and source links.`;
     const geo = geoMeta({

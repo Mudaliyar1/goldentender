@@ -5,21 +5,28 @@ import { loadConfig } from '../src/config.js';
 import { readImport } from '../src/imports.js';
 import { geoMeta, safeJsonLd } from '../src/seo.js';
 import { equalText, hashPassword, seal, unseal, verifyPassword } from '../src/security.js';
-import { clean, formatDate, parseTender, readFilters, searchUrl, tenderQuery } from '../src/tenders.js';
+import { clean, formatDate, formatDateTimeInput, parseTender, readFilters, searchUrl, tenderQuery } from '../src/tenders.js';
 
-const data = { title: 'Test works', source: 'Example authority', authority: 'Test department', officialUrl: 'https://example.org' };
-test('normalizes money, preserves date-only values and validates explicit timezones', () => {
+const data = { title: 'Test works', authority: 'Test department' };
+test('normalizes money, preserves date-only values and handles IST datetime-local inputs', () => {
   const { data: actual, errors } = parseTender({ ...data, reference: 'AB-के/44', value: '12.05',
     noticeDate: '2026-12-10', closingDate: '2026-12-10T22:30:00Z' });
   assert.deepEqual(errors, {});
+  assert.equal(actual.type, null);
   assert.equal(actual.noticeDate, '2026-12-10');
   assert.equal(actual.closingDay, '2026-12-11');
   assert.equal(actual.value.minor, 1205);
   assert.equal(formatDate(actual.noticeDate), '10 Dec 2026');
   assert.match(formatDate(actual.closingDate), /IST$/);
+  assert.equal(formatDateTimeInput(actual.closingDate), '2026-12-11T04:00');
+  assert.equal(formatDateTimeInput(actual.noticeDate), '2026-12-10T00:00');
   assert.equal(formatDate(null), 'Not provided by source');
-  const bad = parseTender({ ...data, officialUrl: 'javascript:alert(1)', noticeDate: '2026-02-30', value: '1.004' });
-  assert.deepEqual(Object.keys(bad.errors).sort(), ['noticeDate', 'officialUrl', 'value']);
+  const local = parseTender({ ...data, closingDate: '2026-12-23T11:00' });
+  assert.deepEqual(local.errors, {});
+  assert.equal(local.data.closingDate, '2026-12-23T05:30:00.000Z');
+  assert.equal(local.data.closingDay, '2026-12-23');
+  const bad = parseTender({ ...data, closingDate: '2026-02-30T11:00', noticeDate: '2026-02-30', value: '1.004' });
+  assert.deepEqual(Object.keys(bad.errors).sort(), ['closingDate', 'noticeDate', 'value']);
 });
 
 test('search accepts bounded fields and quotes literal pattern characters', () => {
@@ -35,7 +42,7 @@ test('search accepts bounded fields and quotes literal pattern characters', () =
 });
 
 test('validates bounded import files and provides row errors', async () => {
-  const csv = Buffer.from('title,source,authority,officialUrl,closingDate\nRepair,Test source,Test works,https://example.org,2026-12-10\nInvalid,Test source,Test works,file:///test,2026-02-30\n');
+  const csv = Buffer.from('title,authority,value,closingDate\nRepair,Test works,100.50,2026-12-10\nInvalid,Test works,bad-value,2026-02-30\n');
   const rows = await readImport('test.csv', csv);
   assert.equal(rows[0].data.closingDate, '2026-12-10');
   assert.equal(rows[1].number, 3);

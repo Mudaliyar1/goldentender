@@ -50,22 +50,33 @@ if (accountRole) {
   accountRole.addEventListener('change', updatePasswordField);
   updatePasswordField();
 }
-const categoryInput = document.querySelector('[data-tender-taxonomy="category"]');
-const subcategoryInput = document.querySelector('[data-tender-taxonomy="subcategory"]');
-if (categoryInput && subcategoryInput) {
-  const filterSubcategories = (event) => {
-    for (const option of subcategoryInput.options) {
-      if (option.dataset.parent === undefined) {
-        if (option.value && event) option.disabled = true;
-        continue;
-      }
-      option.disabled = option.dataset.parent !== categoryInput.value;
-      option.hidden = option.disabled;
+const categoryInput = document.querySelector('[data-tender-category-input]');
+const subcategoryInput = document.querySelector('[data-tender-subcategory-input]');
+const subcategoryList = document.getElementById('tender-subcategory-suggestions');
+const subcategoryTemplate = document.getElementById('tender-subcategory-options');
+if (categoryInput && subcategoryInput && subcategoryList && subcategoryTemplate) {
+  const allOptions = [...subcategoryTemplate.content.querySelectorAll('option')].map((option) => ({
+    value: option.value,
+    parent: (option.dataset.parent || '').toLowerCase(),
+  }));
+  const syncSubcategorySuggestions = () => {
+    const chosen = categoryInput.value.trim().toLowerCase();
+    const matched = chosen ? allOptions.filter((option) => option.parent === chosen) : [];
+    const visible = matched.length ? matched : allOptions;
+    const seen = new Set();
+    const nodes = [];
+    for (const item of visible) {
+      if (seen.has(item.value)) continue;
+      seen.add(item.value);
+      const option = document.createElement('option');
+      option.value = item.value;
+      nodes.push(option);
     }
-    if (subcategoryInput.selectedOptions[0]?.disabled) subcategoryInput.value = '';
+    subcategoryList.replaceChildren(...nodes);
   };
-  categoryInput.addEventListener('change', filterSubcategories);
-  filterSubcategories();
+  categoryInput.addEventListener('input', syncSubcategorySuggestions);
+  categoryInput.addEventListener('change', syncSubcategorySuggestions);
+  syncSubcategorySuggestions();
 }
 const copyActivation = document.querySelector('[data-copy-activation]');
 if (copyActivation && window.navigator.clipboard) {

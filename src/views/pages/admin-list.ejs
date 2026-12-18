@@ -25,12 +25,12 @@
       <div class="table-wrap" tabindex="0" role="region" aria-label="<%= title %> table">
         <table>
           <% if (kind === 'tenders') { %>
-            <thead><tr><th scope="col">Tender</th><th scope="col">Source</th><th scope="col"><%= trash ? 'Deleted' : 'Publication' %></th><th scope="col">Visibility</th><th scope="col">Updated</th><th scope="col">Actions</th></tr></thead>
+            <thead><tr><th scope="col">Tender</th><th scope="col">Dept / Authority</th><th scope="col"><%= trash ? 'Deleted' : 'Publication' %></th><th scope="col">Visibility</th><th scope="col">Updated</th><th scope="col">Actions</th></tr></thead>
             <tbody>
               <% for (const row of records) { %>
                 <tr>
                   <th scope="row"><%= row.title %><% if (row.reference) { %><small>Original: <%= row.reference %></small><% } %><% if (row.publicReference) { %><small>Public: <%= row.publicReference %></small><% } %></th>
-                  <td><%= row.source %></td>
+                  <td><%= row.department || row.authority || '—' %></td>
                   <td><% if (trash) { %><%= formatDate(row.deletedAt) %><% } else { %><span class="badge badge-<%= row.publication %>"><%= row.publication %></span><% } %></td>
                   <td><%= row.visibility %></td>
                   <td class="tabular"><%= formatDate(row.updatedAt) %></td>

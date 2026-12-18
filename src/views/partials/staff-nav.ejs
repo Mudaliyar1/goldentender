@@ -8,6 +8,7 @@
   <div class="workspace-nav-group">
     <p>Operations</p>
     <% if (can('tenders')) { link('Tenders', '/admin/tenders'); link('Imports', '/admin/imports'); link('Directory', '/admin/directory'); } %>
+    <% if (can('depts')) { link('Depts', '/admin/depts'); } %>
     <% if (can('categories')) { link('Categories', '/admin/categories'); } %>
     <% if (can('enquiries')) { link('Enquiries', '/admin/enquiries'); } %>
     <% if (can('client-submit')) { link('Manage clients', '/staff/clients'); } %>

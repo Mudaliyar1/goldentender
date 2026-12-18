@@ -15,7 +15,7 @@ import { googleRouter } from './google-auth.js';
 import { publicRouter } from './public.js';
 import { buildJsonLd, geoMeta } from './seo.js';
 import { csrf, equalText, loadUser, requiresMfa, roleLabel, rotateSession, staffProfile, token } from './security.js';
-import { clean, formatDate, formatMoney, rangeFilters, searchUrl, sortOptions, statuses, textFilters } from './tenders.js';
+import { clean, formatDate, formatDateTimeInput, formatMoney, rangeFilters, searchUrl, sortOptions, statuses, textFilters } from './tenders.js';
 import { workspaceRouter } from './workspaces.js';
 import { onboardingRouter } from './onboarding.js';
 import { assignableRoles, canDeleteAccount, canEditRole, canManageAccount, staffInviteRouter } from './staff-access.js';
@@ -111,7 +111,7 @@ export function createApp(config, options = {}) {
         site, showCompanyContact: false, workspaceFilters: null, pager: null,
         canonical: undefined, ogType: 'website', geo: geoMeta(), structuredData,
         breadcrumbs: [], browseLinks: [], landing: null, error: undefined, values: {}, formKey: '', setup: '', intro: '', noCsrf: false,
-        link: undefined, code: undefined, q: '', attachments: [], team: false, trash: false, path, profile, formatDate, formatMoney, searchUrl, textFilters, rangeFilters,
+        link: undefined, code: undefined, q: '', attachments: [], team: false, trash: false, path, profile, formatDate, formatDateTimeInput, formatMoney, searchUrl, textFilters, rangeFilters,
         sortOptions, statuses, clean, ...res.locals, ...data, index, view, workspace, statusCode: res.statusCode,
         formToken: () => req.session.csrf ||= token(),
       }, res.statusCode >= 400 ? (error, html) => {

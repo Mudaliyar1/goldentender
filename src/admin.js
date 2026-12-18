@@ -7,7 +7,8 @@ import { guard, runImport } from './traffic.js';
 import { staffAccessRouter } from './staff-access.js';
 import { clean, directoryKinds, parseTender, slugify, tenderInputs, urlSafe } from './tenders.js';
 import { attachmentFields, attachmentRouter, discardAttachments, prepareAttachments, saveAttachments, tenderUploads } from './attachments.js';
-import { categoryCatalog, registerCategoryRoutes, taxonomyErrors, taxonomyKinds } from './categories.js';
+import { registerCategoryRoutes, tenderCategorySuggestions } from './categories.js';
+import { deptCatalog, deptErrors, deptKind, registerDeptRoutes } from './depts.js';
 import { auditable, registerTrashRoutes, taxonomyLock, trashFilter } from './workspace-data.js';
 import { registerSiteSettings } from './site-settings.js';
 import { allocateTenderReference, createPublicSlug, previewTenderReference, refreshTenderReference } from './tender-references.js';
@@ -18,7 +19,7 @@ export const contentTitles = { about: 'About', help: 'Help and FAQ', privacy: 'P
   'refund-policy': 'Refund policy' };
 const enquiriesStates = ['new', 'in-progress', 'resolved'];
 const tendersStates = { publish: 'published', unpublish: 'draft', archive: 'archived' };
-const directoryTypes = Object.keys(directoryKinds).filter((kind) => !taxonomyKinds.includes(kind));
+const directoryTypes = Object.keys(directoryKinds).filter((kind) => ![deptKind, 'category', 'subcategory'].includes(kind));
 const directoryOnly = { kind: { $in: directoryTypes } };
 const enquiryStaff = { role: { $in: ['staff', 'admin', 'superadmin'] }, staffDuty: { $ne: 'tenders' } };
 const invalid = (res, message) => res.status(422).page('message', { title: 'Check your submission', message });
@@ -35,6 +36,7 @@ export function adminRouter(config) {
   router.use(staffAccessRouter(config));
   router.use(attachmentRouter(config));
   router.param('id', (_req, res, next, id) => objectId(id) ? next() : missing(res));
+  registerDeptRoutes(router);
   registerCategoryRoutes(router);
   registerSiteSettings(router);
   registerTrashRoutes(router, { path: '/tenders', model: Tender, permission: tenderAccess, name: 'tender', action: 'tender',
@@ -45,54 +47,61 @@ export function adminRouter(config) {
   router.get('/tenders', tenderAccess, async (req, res) => {
     const trash = req.query.view === 'trash';
     const { panel, filter, values } = workspaceFilter(req.query, '/admin/tenders', tenderControls, trashFilter(trash), trash ? { view: 'trash' } : {});
-    const results = await listPage({ model: Tender, filter, fields: 'title source reference publicReference publication visibility updatedAt deletedAt',
+    const results = await listPage({ model: Tender, filter, fields: 'title authority department reference publicReference publication visibility updatedAt deletedAt',
       sort: values.sort === 'title' ? byName('title') : byTime('updatedAt', values.sort), query: req.query, panel });
     res.page('admin-list', { title: trash ? 'Tender trash' : 'Tender register', kind: 'tenders',
       ...results, workspaceFilters: panel, trash });
   });
-  router.get('/tenders/new', tenderAccess, async (req, res) => res.page('admin-tender', {
-    title: 'Add a tender', record: await previewTenderReference(),
-    errors: {}, duplicates: [], fields: tenderInputs, categories: await categoryCatalog(),
-  }));
+  router.get('/tenders/new', tenderAccess, async (req, res) => {
+    const [record, depts, suggestions] = await Promise.all([
+      previewTenderReference(), deptCatalog(), tenderCategorySuggestions(),
+    ]);
+    res.page('admin-tender', {
+      title: 'Add a tender', record, errors: {}, duplicates: [], fields: tenderInputs, depts, suggestions,
+    });
+  });
   router.get('/tenders/:id', tenderAccess, async (req, res) => {
     const record = await Tender.findOne({ _id: req.params.id, deletedAt: null }, Object.keys(tenderInputs).join(' ') + ' publication amendments demo updatedAt dummyNumber publicReference').lean();
     if (!record) return missing(res);
-    const duplicates = await Tender.find({ _id: { $ne: record._id }, deletedAt: null, $or: [
-      { title: record.title, authority: record.authority }, ...(record.reference ? [{ reference: record.reference }] : []),
-    ] }, 'title source reference').limit(10).lean();
-    const attachments = await Attachment.find({ tender: record._id }, attachmentFields).sort({ createdAt: -1 }).limit(100).lean();
-    res.page('admin-tender', { title: 'Edit tender', record, errors: {}, duplicates, fields: tenderInputs, attachments, categories: await categoryCatalog() });
+    const [duplicates, attachments, depts, suggestions] = await Promise.all([
+      Tender.find({ _id: { $ne: record._id }, deletedAt: null, $or: [
+        { title: record.title, authority: record.authority }, ...(record.reference ? [{ reference: record.reference }] : []),
+      ] }, 'title authority department reference').limit(10).lean(),
+      Attachment.find({ tender: record._id }, attachmentFields).sort({ createdAt: -1 }).limit(100).lean(),
+      deptCatalog(),
+      tenderCategorySuggestions(),
+    ]);
+    res.page('admin-tender', { title: 'Edit tender', record, errors: {}, duplicates, fields: tenderInputs, attachments, depts, suggestions });
   });
   const edit = async (req, res) => {
     const { data, errors } = parseTender(req.body);
     const id = req.params.id;
-    const amendment = clean(req.body.amendment, 500);
-    const existing = id && await Tender.findOne({ _id: id, deletedAt: null }, 'reference publication amendments demo updatedAt category subcategory dummyNumber publicReference referenceSequence createdAt').lean();
+    const existing = id && await Tender.findOne({ _id: id, deletedAt: null }, 'reference publication demo updatedAt department dummyNumber publicReference referenceSequence createdAt').lean();
     if (id && !existing) return missing(res);
     if (existing && req.body.version !== existing.updatedAt.toISOString()) {
       return res.status(409).page('message', { title: 'Tender changed', message: 'Reload the tender and review the latest details before saving.' });
     }
-    if (existing?.publication === 'published' && !amendment) errors.amendment = 'Summarise this change for the amendment history.';
     if (config.production && existing?.demo) return invalid(res, 'Demo records can only be edited outside production.');
     const candidates = { deletedAt: null, $or: [
       { title: data.title, authority: data.authority }, ...(data.referenceKey ? [{ referenceKey: data.referenceKey }] : []),
     ] };
     if (id) candidates._id = { $ne: id };
-    const duplicates = data.title && data.authority ? await Tender.find(candidates, 'title source reference').limit(10).lean() : [];
-    if (duplicates.some((row) => row.source === data.source) && data.referenceKey
-      && await Tender.exists({ ...(id ? { _id: { $ne: id } } : {}), source: data.source, referenceKey: data.referenceKey })) {
-      errors.reference = 'This source and reference identify an existing tender.';
+    const duplicates = data.title && data.authority ? await Tender.find(candidates, 'title authority department reference').limit(10).lean() : [];
+    if (duplicates.some((row) => row.authority === data.authority) && data.referenceKey
+      && await Tender.exists({ ...(id ? { _id: { $ne: id } } : {}), authority: data.authority, referenceKey: data.referenceKey })) {
+      errors.reference = 'This authority and reference identify an existing tender.';
     } else if (!id && duplicates.length && req.body.confirmDistinct !== 'yes') {
       errors.reference = 'Review the possible matches before creating a distinct notice.';
     }
     async function retry() {
-      const [categories, attachments] = await Promise.all([
-        categoryCatalog(),
+      const [depts, suggestions, attachments] = await Promise.all([
+        deptCatalog(),
+        tenderCategorySuggestions(),
         id ? Attachment.find({ tender: id }, attachmentFields).sort({ createdAt: -1 }).limit(100).lean() : [],
       ]);
       res.status(422).page('admin-tender', { title: id ? 'Edit tender' : 'Add a tender',
         record: { ...(existing || await previewTenderReference()), ...Object.fromEntries(Object.keys(tenderInputs).map((key) => [key, typeof req.body[key] === 'string' ? req.body[key].slice(0, 5000) : ''])) },
-        errors, duplicates, fields: tenderInputs, categories, attachments });
+        errors, duplicates, fields: tenderInputs, depts, suggestions, attachments });
     }
     if (Object.keys(errors).length) return retry();
     let files;
@@ -107,7 +116,7 @@ export function adminRouter(config) {
     try {
       target = await auditable(req, id ? 'tender.updated' : 'tender.created', async (session) => {
         await taxonomyLock(session);
-        Object.assign(errors, taxonomyErrors(data, await categoryCatalog(session), existing || {}));
+        Object.assign(errors, deptErrors(data, await deptCatalog(session), existing || {}));
         if (Object.keys(errors).length) return null;
         if (!id) {
           const assigned = await allocateTenderReference(session);
@@ -117,7 +126,6 @@ export function adminRouter(config) {
         }
         const update = { $set: data };
         await refreshTenderReference(update, existing, data.reference, session);
-        if (amendment) update.$push = { amendments: { note: amendment, at: new Date() } };
         const saved = await Tender.updateOne({ _id: id, deletedAt: null, updatedAt: existing.updatedAt }, update, { session });
         if (saved.matchedCount) await saveAttachments(req.user._id, id, files, session);
         return saved.matchedCount ? id : null;
@@ -126,7 +134,7 @@ export function adminRouter(config) {
       if (error.attachmentError) {
         errors.attachments = error.publicMessage;
       } else if (error.code === 11000) {
-        errors.reference = 'This source and reference identify an existing tender. Check both the register and Trash.';
+        errors.reference = 'This authority and reference identify an existing tender. Check both the register and Trash.';
       } else throw error;
     } finally { await discardAttachments(files); }
     if (Object.keys(errors).length) return retry();
@@ -142,7 +150,6 @@ export function adminRouter(config) {
     const target = await auditable(req, `tender.${action}`, async (session) => {
       const condition = { _id: id, deletedAt: null };
       if (action === 'publish') {
-        condition.officialUrl = { $type: 'string' };
         condition.publication = { $ne: 'published' };
         if (config.production) condition.demo = false;
       }

@@ -72,7 +72,7 @@ test('desktop and mobile discovery, responsive navigation, saving and dashboard'
       await details.click();
       await page.waitForURL(origin + tenderPath);
       await page.goto(origin + '/tenders/test-official');
-      await page.getByRole('link', { name: 'View official notice' }).waitFor();
+      await page.getByRole('heading', { name: 'Notice overview' }).waitFor();
       await page.getByText('Not provided by source').first().waitFor();
       await snapshot('detail');
       await page.goto(origin + '/login');
@@ -188,17 +188,19 @@ test('desktop and mobile discovery, responsive navigation, saving and dashboard'
         await workspace.goto(origin + destination);
       }
       if (destination === '/staff') {
-        await workspace.locator('.workspace-sidebar').getByRole('link', { name: 'Categories', exact: true }).click();
-        await workspace.getByRole('heading', { name: 'Categories', exact: true }).waitFor();
-        await workspace.getByRole('link', { name: 'Add category' }).click();
-        await workspace.getByLabel('Name', { exact: true }).fill('Infrastructure');
-        await workspace.getByRole('button', { name: 'Create entry' }).click();
-        await workspace.getByRole('row', { name: /Infrastructure/ }).waitFor();
+        await workspace.locator('.workspace-sidebar').getByRole('link', { name: 'Depts', exact: true }).click();
+        await workspace.getByRole('heading', { name: 'Depts', exact: true }).waitFor();
+        await workspace.getByRole('link', { name: 'Add dept' }).click();
+        await workspace.getByLabel('Dept name', { exact: true }).fill('GeM');
+        await workspace.getByRole('button', { name: 'Create dept' }).click();
+        await workspace.getByRole('row', { name: /GeM/ }).waitFor();
         await workspace.screenshot({ path: 'var/screens/workspace-categories-1280.png' });
         await workspace.goto(origin + '/admin/tenders/new');
-        const category = workspace.getByRole('combobox', { name: 'Category', exact: true });
-        await category.selectOption('Infrastructure');
-        assert.equal(await category.inputValue(), 'Infrastructure');
+        const dept = workspace.getByRole('combobox', { name: 'Dept', exact: true });
+        await dept.selectOption('GeM');
+        assert.equal(await dept.inputValue(), 'GeM');
+        await workspace.getByLabel('Category', { exact: true }).fill('Infrastructure');
+        await workspace.getByLabel('Subcategory', { exact: true }).fill('Roads');
         await workspace.goto(origin + destination);
       }
       await workspace.setViewportSize({ width: 320, height: 900 });

@@ -5,10 +5,10 @@ import { User } from './db.js';
 export { staffRoles } from './db.js';
 
 const permissions = {
-  staff: ['staff', 'enquiries', 'tenders', 'categories', 'client-submit'],
+  staff: ['staff', 'enquiries', 'tenders', 'categories', 'depts', 'client-submit'],
   salesman: ['staff', 'client-submit'],
-  admin: ['staff', 'enquiries', 'tenders', 'categories', 'accounts', 'content', 'audit', 'settings', 'client-submit', 'client-review'],
-  superadmin: ['staff', 'enquiries', 'tenders', 'categories', 'accounts', 'content', 'audit', 'settings', 'client-submit', 'client-review'],
+  admin: ['staff', 'enquiries', 'tenders', 'categories', 'depts', 'accounts', 'content', 'audit', 'settings', 'client-submit', 'client-review'],
+  superadmin: ['staff', 'enquiries', 'tenders', 'categories', 'depts', 'accounts', 'content', 'audit', 'settings', 'client-submit', 'client-review'],
 };
 const staffProfiles = {
   staff: { home: '/staff', title: 'Staff workspace', dashboard: 'Staff dashboard', role: 'Staff' },

@@ -1,8 +1,8 @@
 import { Router } from 'express';
 import { Content, Directory, Tender } from './db.js';
-import { formatDate, formatMoney, publicNotice, publicTender, slugify } from './tenders.js';
+import { directoryKinds, formatDate, formatMoney, publicNotice, publicTender, slugify } from './tenders.js';
 
-export const indexableKinds = ['state', 'city', 'category', 'subcategory', 'authority'];
+export const indexableKinds = ['state', 'city', 'dept', 'category', 'subcategory', 'authority'];
 export const parentKind = { city: 'state', subcategory: 'category' };
 export const landingLink = (record) => ({ href: `/browse/${record.kind}/${record.slug}`, name: record.name });
 export const seoFilter = { ...publicTender, demo: false };
@@ -185,11 +185,12 @@ async function sitemapPages(contentSlugs) {
   const groups = await Promise.all(indexableKinds.map(async (kind) => {
     const values = await Directory.find({ kind, deletedAt: null }, 'kind name slug parent').sort({ name: 1, _id: 1 }).lean();
     if (!values.length) return [];
+    const field = directoryKinds[kind] || kind;
     const parent = parentKind[kind];
     const eligible = await Tender.aggregate([
-      { $match: { ...seoFilter, [kind]: { $type: 'string', $ne: '' } } },
+      { $match: { ...seoFilter, [field]: { $type: 'string', $ne: '' } } },
       { $group: {
-        _id: { name: `$${kind}`, parent: parent ? `$${parent}` : null },
+        _id: { name: `$${field}`, parent: parent ? `$${parent}` : null },
         count: { $sum: 1 },
         latest: { $max: '$publishedAt' },
       } },
@@ -258,7 +259,7 @@ async function buildLlmsDigest(origin, site, full = false) {
       { $group: { _id: '$authority', count: { $sum: 1 } } }, { $sort: { count: -1, _id: 1 } }, { $limit: 10 },
     ]).option({ maxTimeMS: 3000 }),
     full
-      ? Tender.find(sitemapNoticeFilter, 'title slug reference referenceHistory publicReference authority state city category status closingDate value officialUrl summary publishedAt')
+      ? Tender.find(sitemapNoticeFilter, 'title slug reference referenceHistory publicReference authority department state city category status closingDate value summary publishedAt')
         .sort({ publishedAt: -1, _id: -1 }).limit(40).maxTimeMS(4000).lean()
       : Promise.resolve([]),
   ]);
@@ -320,7 +321,7 @@ async function buildLlmsDigest(origin, site, full = false) {
         `- Location: ${location}`,
         `- Category: ${notice.category || 'General'} | Status: ${notice.status}`,
         `- Closing date: ${formatDate(notice.closingDate)} | Estimated value: ${formatMoney(notice.value)}`,
-        ...(notice.officialUrl ? [`- Official source: ${notice.officialUrl}`] : []),
+        ...(notice.department ? [`- Dept: ${notice.department}`] : []),
         ...(notice.summary ? [`- Summary: ${notice.summary.replace(/\s+/g, ' ').slice(0, 260)}`] : []),
         '',
       );

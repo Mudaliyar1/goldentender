@@ -6,6 +6,7 @@
     </div>
     <div class="workspace-actions">
       <a href="/admin/tenders" class="button secondary">Back to register</a>
+      <a href="/admin/depts" class="button secondary">Manage depts</a>
       <a href="/admin/categories" class="button secondary">Manage categories</a>
       <% if (record._id) { %>
         <form class="publication-actions" method="post" action="/admin/tenders/<%= record._id %>/publication">
@@ -22,7 +23,7 @@
     <section class="admin-notice" aria-label="Possible duplicates">
       <h2>Possible duplicate notices</h2>
       <ul class="text-list">
-        <% for (const item of duplicates) { %><li><a href="/admin/tenders/<%= item._id %>"><%= item.title %></a> · <%= item.source %> · <%= item.reference || 'No reference' %></li><% } %>
+        <% for (const item of duplicates) { %><li><a href="/admin/tenders/<%= item._id %>"><%= item.title %></a> · <%= item.department || item.authority %> · <%= item.reference || 'No reference' %></li><% } %>
       </ul>
     </section>
   <% } %>
@@ -35,31 +36,37 @@
       <% if (record.updatedAt) { %><input type="hidden" name="version" value="<%= record.updatedAt.toISOString() %>"><% } %>
       <% for (const [field, label] of Object.entries(fields)) {
         const value = record[field];
-        const wide = ['title','summary','eligibility','provenance','documents'].includes(field);
+        const wide = ['title','summary'].includes(field);
         const errorAttrs = errors[field] ? field + '-error' : '';
         const input = typeof value === 'string' ? value : value instanceof Date ? value.toISOString() : value?.minor != null ? value.minor / 100 : '';
       %>
         <label class="<%= wide ? 'full-row' : '' %>"><span id="tender-field-<%= field %>"><%= label %></span>
-          <% if (field === 'category' || field === 'subcategory') {
-            const options = categories.filter((entry) => entry.kind === field);
-            const selected = options.some((entry) => entry.name === value && (field === 'category' || entry.parent === record.category));
+          <% if (field === 'department') {
+            const selected = depts.some((entry) => entry.name === value);
           %>
-            <select name="<%= field %>" aria-labelledby="tender-field-<%= field %>" data-tender-taxonomy="<%= field %>" <% if (errorAttrs) { %>aria-invalid="true" aria-describedby="<%= errorAttrs %>"<% } %>>
-              <option value=""><%= field === 'category' ? 'Uncategorised' : 'No subcategory' %></option>
+            <select name="department" aria-labelledby="tender-field-<%= field %>" <% if (errorAttrs) { %>aria-invalid="true" aria-describedby="<%= errorAttrs %>"<% } %>>
+              <option value="">No dept</option>
               <% if (value && !selected && !errors[field]) { %><option value="<%= value %>" selected><%= value %> (existing)</option><% } %>
-              <% for (const option of options) { %>
-                <option value="<%= option.name %>" <% if (field === 'subcategory') { %>data-parent="<%= option.parent %>"<% } %>
-                  <%= selected && option.name === value ? 'selected' : '' %>><%= option.name %><%= field === 'subcategory' ? ' · ' + option.parent : '' %></option>
+              <% for (const option of depts) { %>
+                <option value="<%= option.name %>" <%= selected && option.name === value ? 'selected' : '' %>><%= option.name %></option>
               <% } %>
             </select>
+          <% } else if (field === 'category') { %>
+            <input name="category" value="<%= input %>" maxlength="240" list="tender-category-suggestions" autocomplete="off" data-tender-category-input placeholder="Type or pick a category"
+            <% if (errorAttrs) { %>aria-invalid="true" aria-describedby="<%= errorAttrs %>"<% } %>>
+          <% } else if (field === 'subcategory') { %>
+            <input name="subcategory" value="<%= input %>" maxlength="240" list="tender-subcategory-suggestions" autocomplete="off" data-tender-subcategory-input placeholder="Type or pick a subcategory"
+            <% if (errorAttrs) { %>aria-invalid="true" aria-describedby="<%= errorAttrs %>"<% } %>>
           <% } else if (field === 'status' || field === 'visibility') { const options = field === 'status' ? statuses : ['public','restricted']; %>
             <select name="<%= field %>"><% for (const option of options) { %><option value="<%= option %>" <%= (value || (field === 'status' ? 'unknown' : 'public')) === option ? 'selected' : '' %>><%= option %></option><% } %></select>
+          <% } else if (field === 'noticeDate' || field === 'closingDate') { %>
+            <input type="datetime-local" name="<%= field %>" value="<%= formatDateTimeInput(value) %>"
+            <% if (errorAttrs) { %>aria-invalid="true" aria-describedby="<%= errorAttrs %>"<% } %>>
           <% } else if (wide && field !== 'title') { %>
-            <textarea name="<%= field %>" rows="3" maxlength="5000" <% if (errorAttrs) { %>aria-invalid="true" aria-describedby="<%= errorAttrs %>"<% } %>><%= field === 'documents' && Array.isArray(value) ? value.map((doc) => doc.label + ' | ' + doc.url).join('\n') : input %></textarea>
+            <textarea name="<%= field %>" rows="3" maxlength="5000" <% if (errorAttrs) { %>aria-invalid="true" aria-describedby="<%= errorAttrs %>"<% } %>><%= input %></textarea>
           <% } else { %>
-            <input name="<%= field %>" value="<%= input %>" maxlength="<%= field === 'officialUrl' ? 1000 : 240 %>" <%= ['title','source','authority','officialUrl'].includes(field) ? 'required' : '' %>
-            <% if (errorAttrs) { %>aria-invalid="true" aria-describedby="<%= errorAttrs %>"<% } %>
-            <% if (field.endsWith('Date')) { %>placeholder="YYYY-MM-DD or timestamp"<% } %>>
+            <input name="<%= field %>" value="<%= input %>" maxlength="240" <%= ['title','authority'].includes(field) ? 'required' : '' %>
+            <% if (errorAttrs) { %>aria-invalid="true" aria-describedby="<%= errorAttrs %>"<% } %>>
           <% } %>
           <% if (errors[field]) { %><span id="<%= errorAttrs %>" class="field-error"><%= errors[field] %></span><% } %>
         </label>
@@ -75,10 +82,18 @@
         <p class="muted"><%= attachments.length %> of <%= site.attachmentLimit %> allowed files attached. Up to <%= site.attachmentSizeLabel %> each, up to five per upload. PDF, DOC, DOCX, JPG, PNG or WebP.</p>
         <% if (errors.attachments) { %><p class="field-error" role="alert"><%= errors.attachments %> Select the files again before saving.</p><% } %>
       </div>
-      <% if (record._id) { %><label class="full-row"><span>Public amendment note</span><textarea name="amendment" maxlength="500" rows="3" <%= record.publication === 'published' ? 'required' : '' %>></textarea><% if (errors.amendment) { %><span class="field-error"><%= errors.amendment %></span><% } %></label><% } %>
       <% if (!record._id && duplicates.length) { %><label class="checkbox full-row"><input type="checkbox" name="confirmDistinct" value="yes"> I reviewed the possible matches and this is a distinct notice.</label><% } %>
       <div class="full-row"><button class="button" type="submit">Save tender</button></div>
     </form>
+    <datalist id="tender-category-suggestions">
+      <% for (const item of suggestions.categories) { %><option value="<%= item %>"></option><% } %>
+    </datalist>
+    <datalist id="tender-subcategory-suggestions">
+      <% for (const item of suggestions.pairs) { %><option value="<%= item.subcategory %>"></option><% } %>
+    </datalist>
+    <template id="tender-subcategory-options">
+      <% for (const item of suggestions.pairs) { %><option value="<%= item.subcategory %>" data-parent="<%= item.category %>"></option><% } %>
+    </template>
   </section>
 
   <% if (record._id) { %>
