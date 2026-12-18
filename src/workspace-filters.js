@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { clean, statuses } from './tenders.js';
-import { objectId } from './security.js';
+import { objectId, roleLabel } from './security.js';
 
 const isoDay = z.iso.date();
 const day = (value) => new Date(value + 'T00:00:00+05:30');
@@ -82,12 +82,14 @@ const accountStates = {
   invited: { suspendedAt: null, verifiedAt: null, 'staffInvite.expiresAt': { $ne: null } },
   suspended: { suspendedAt: { $ne: null } },
 };
-const roleLabels = { user: 'Customer', subscriber: 'Subscriber', support: 'Support staff', operator: 'Tender operator',
-  admin: 'Administrator', superadmin: 'Super administrator' };
+export const accountStatusLabels = { active: 'Active', pending: 'Awaiting verification', invited: 'Invited', suspended: 'Suspended' };
+export const accountStatus = (account) => account.suspendedAt ? 'suspended'
+  : account.verifiedAt ? 'active' : account.staffInvite?.expiresAt ? 'invited' : 'pending';
 export function accountControls(roles, staffOnly = false) {
   return [
-    keyword(['name', 'email']), choice('role', 'Role', Object.fromEntries(roles.map((role) => [role, roleLabels[role]]))),
-    choice('status', 'Account status', { active: 'Active', pending: 'Awaiting verification', invited: 'Invited', suspended: 'Suspended' },
+    keyword(['name', 'email', 'businessName', 'phone', 'employeeId'], 'q', 'Name, email, business, phone or employee ID'),
+    choice('role', 'Role', Object.fromEntries(roles.map((role) => [role, roleLabel(role)]))),
+    choice('status', 'Account status', accountStatusLabels,
       (value) => accountStates[value]),
     ...(!staffOnly ? [choice('alerts', 'Optional alerts', { yes: 'Enabled', no: 'Disabled' }, (value) => ({ alerts: value === 'yes' ? true : { $ne: true } }))] : []),
     ...dates('createdAt', 'Account created'), sortControl({ ...sortModes, name: 'Name A–Z' }),

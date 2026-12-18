@@ -2,12 +2,14 @@ import { once } from 'node:events';
 import mongoose from 'mongoose';
 import { createApp } from './app.js';
 import { loadConfig } from './config.js';
-import { connectDatabase, models } from './db.js';
+import { connectDatabase, migrateAccountRoles, models } from './db.js';
 import { runMailWorker } from './mail-worker.js';
 
 try {
   const config = loadConfig();
   await connectDatabase(config);
+  const migratedAccounts = await migrateAccountRoles();
+  if (migratedAccounts) console.log(`Updated roles for ${migratedAccounts} existing accounts.`);
   if (!config.production) await Promise.all(models.map((model) => model.init()));
   const controller = new AbortController();
   const server = createApp(config).listen(config.port, config.bindHost);

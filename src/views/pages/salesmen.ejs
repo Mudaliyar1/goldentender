@@ -1,0 +1,19 @@
+<div class="workspace-page">
+  <header class="workspace-header">
+    <h1><%= title %></h1>
+    <a href="/admin/salesmen/new" class="button">Create salesman</a>
+  </header>
+  <section class="workspace-panel">
+    <% if (!records.length) { %><p class="prose-copy">No salesmen have been added.</p><% } else { %>
+      <div class="table-wrap"><table>
+        <thead><tr><th scope="col">Employee ID</th><th scope="col">Name</th><th scope="col">Email</th><th scope="col">Phone</th><th scope="col">Location</th><th scope="col">Status</th></tr></thead>
+        <tbody><% for (const row of records) { %><tr>
+          <td class="tabular"><%= row.employeeId %></td><td><a href="/admin/salesmen/<%= row._id %>"><%= row.name %></a></td>
+          <td><%= row.email %></td><td><%= row.phone %></td><td><%= row.city %>, <%= row.state %></td>
+          <td><%= row.suspendedAt ? 'Suspended' : 'Active' %></td>
+        </tr><% } %></tbody>
+      </table></div>
+    <% } %>
+    <%- include('../partials/workspace-pagination') %>
+  </section>
+</div>

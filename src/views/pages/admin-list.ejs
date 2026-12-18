@@ -1,6 +1,9 @@
 <div class="workspace-page">
   <header class="workspace-header">
     <h1><%= title %></h1>
+    <% if (kind === 'accounts') { %>
+      <a href="/admin/accounts/new" class="button">Add account</a>
+    <% } %>
     <% if (kind === 'tenders' || kind === 'enquiries') { %>
       <div class="workspace-actions">
         <a href="/admin/<%= kind %><%= trash ? '' : '?view=trash' %>" class="button secondary"><%= trash ? 'Back to register' : 'View trash' %></a>
@@ -12,10 +15,11 @@
     <% } %>
   </header>
 
-  <%- include('../partials/workspace-filters') %>
+  <% if (kind === 'accounts' && accountDeleted) { %><p class="settings-feedback" role="status">Account deleted.</p><% } %>
+  <%- include('../partials/workspace-filters', kind === 'accounts' ? { filterTitle: 'Account filters', filtersOpen: true } : {}) %>
 
   <% if (!records.length) { %>
-    <p class="empty">No records found.</p>
+    <p class="empty"><%= kind === 'accounts' ? 'No accounts match these filters.' : 'No records found.' %></p>
   <% } else { %>
     <div class="table-card">
       <div class="table-wrap" tabindex="0" role="region" aria-label="<%= title %> table">
@@ -48,13 +52,14 @@
               <% } %>
             </tbody>
           <% } else { %>
-            <thead><tr><th scope="col">Account</th><th scope="col">Role</th><th scope="col">Status</th><th scope="col">Optional alerts</th><th scope="col">Action</th></tr></thead>
+            <thead><tr><th scope="col">Account</th><th scope="col">Role</th><th scope="col">Status</th><th scope="col">Optional alerts</th><th scope="col">Actions</th></tr></thead>
             <tbody>
               <% for (const row of records) { %>
                 <tr>
                   <th scope="row"><%= row.name %><small><%= row.email %></small></th>
-                  <td><%= row.role %></td>
-                  <td><%= row.suspendedAt ? 'Suspended' : row.verifiedAt ? 'Verified' : 'Awaiting verification' %></td>
+                  <% const status = accountStatus(row); %>
+                  <td><%= roleLabel(row.role) %></td>
+                  <td><span class="badge account-status-<%= status %>"><%= accountStatusLabels[status] %></span></td>
                   <td><%= row.alerts ? 'Enabled' : 'Disabled' %><% if (row.alertsConsentAt) { %><small>Last enabled <%= formatDate(row.alertsConsentAt) %></small><% } %></td>
                   <td><%- include('../partials/access-actions', { row, team: false }) %></td>
                 </tr>

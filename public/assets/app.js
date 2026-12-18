@@ -29,6 +29,22 @@ document.addEventListener('keydown', (event) => {
 });
 
 const setupRow = document.querySelector('.setup-code-row');
+const accountRole = document.querySelector('[data-account-role]');
+if (accountRole) {
+  const passwordField = document.querySelector('[data-account-password]');
+  const input = passwordField.querySelector('input');
+  const updatePasswordField = () => {
+    const needsPassword = ['user', 'salesman'].includes(accountRole.value);
+    passwordField.hidden = !needsPassword;
+    input.disabled = !needsPassword;
+    input.required = needsPassword;
+    for (const field of ['phone', 'state', 'city']) {
+      accountRole.form.elements.namedItem(field).required = accountRole.value === 'salesman';
+    }
+  };
+  accountRole.addEventListener('change', updatePasswordField);
+  updatePasswordField();
+}
 const categoryInput = document.querySelector('[data-tender-taxonomy="category"]');
 const subcategoryInput = document.querySelector('[data-tender-taxonomy="subcategory"]');
 if (categoryInput && subcategoryInput) {

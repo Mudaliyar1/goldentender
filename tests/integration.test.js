@@ -9,8 +9,9 @@ import { MemoryStore } from 'express-session';
 import { Secret, TOTP } from 'otpauth';
 import { createApp } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
-import { Attachment, Audit, Directory, Enquiry, ImportRun, Job, SavedTender, SiteSettings, Tender, TrafficCounter, User } from '../src/db.js';
-import { findAlertMatches, processMail } from '../src/mail.js';
+import { Attachment, Audit, ClientRequest, Directory, Enquiry, ImportRun, Job, migrateAccountRoles, SavedSearch, SavedTender, SiteSettings, Tender, TrafficCounter, User } from '../src/db.js';
+import { findAlertMatches, processMail, queueVerificationCode } from '../src/mail.js';
+import { hashPassword } from '../src/security.js';
 import { csrfToken, password, testDatabase, testUser } from './harness.js';
 
 let runtime;
@@ -35,8 +36,8 @@ async function importFile(agent, name) {
 }
 
 test('staff can preview, publish and correct an import while private records stay private', async () => {
-  const adminUser = await testUser('operator@example.org', 'operator');
-  await testUser('support@example.org', 'support');
+  const adminUser = await testUser('operator@example.org', 'staff', 'tenders');
+  await testUser('support@example.org', 'staff', 'enquiries');
   const support = request.agent(runtime.app);
   await login(support, 'support@example.org').then((response) => assert.equal(response.status, 303));
   await support.get('/admin/enquiries').expect(200);
@@ -305,7 +306,7 @@ test('server errors use a request reference and traffic-store failures honour ea
 });
 
 test('credential failures, destination email limits and concurrent imports use independent guards', async (t) => {
-  const user = await testUser('traffic-operator@example.org', 'operator');
+  const user = await testUser('traffic-operator@example.org', 'staff', 'tenders');
   t.after(async () => User.deleteOne({ _id: user._id }));
   const config = { ...runtime.config, traffic: {
     ...runtime.config.traffic, LOGIN_IP: { limit: 2, windowMs: 15_000 },
@@ -346,10 +347,11 @@ test('credential failures, destination email limits and concurrent imports use i
 test('account tokens expire and are single-use, saves are owned, and alert retries deduplicate', async () => {
   const userEmail = 'reader@example.org';
   const reader = request.agent(runtime.app);
-  const registered = await reader.get('/register').expect(200);
+  await reader.get('/register').expect(404);
   await reader.post('/register').type('form').send({ name: 'No CSRF', email: userEmail, password }).expect(403);
-  await reader.post('/register').type('form').send({ _csrf: csrfToken(registered.text), name: 'Reader', email: userEmail, password })
-    .expect(200).expect(/Check your email/);
+  await post(reader, '/login', '/register', { name: 'Reader', email: userEmail }, 404);
+  const pendingReader = await User.create({ name: 'Reader', email: userEmail });
+  await queueVerificationCode(pendingReader._id, runtime.config);
   const messages = [];
   const transport = async (message) => { messages.push(message); return 'test'; };
   assert.equal(await processMail(runtime.config, transport), true);
@@ -439,13 +441,150 @@ test('production staff sessions require authenticator enrollment before privileg
   assert.equal(authenticated.headers.location, '/admin');
   const dashboard = await call('get', '/admin');
   assert.equal(dashboard.status, 200);
+  assert.equal((await call('get', '/login')).headers.location, '/admin');
   assert.doesNotMatch(dashboard.text, new RegExp(secret));
   const stored = await User.findById(employee._id).select('+mfaSecret').lean();
   assert.ok(stored.mfaSecret);
   assert.notEqual(stored.mfaSecret, secret);
 });
 
-test('Google sign-in creates accounts, rejects replay and links existing accounts through settings', async () => {
+test('salesmen submit client requests and administrators review them and email credentials', async () => {
+  const config = { ...runtime.config, mailTransport: 'onboarding-test' };
+  const app = createApp(config, { store: new MemoryStore() });
+  const owner = await testUser('sales-root@example.org', 'superadmin');
+  const manager = await testUser('sales-manager@example.org', 'admin');
+  const root = request.agent(app);
+  const admin = request.agent(app);
+  await login(root, owner.email).then((response) => assert.equal(response.status, 303));
+  await login(admin, manager.email).then((response) => assert.equal(response.status, 303));
+
+  const salesForm = '/admin/salesmen/new';
+  const common = { phone: '9876543210', state: 'Maharashtra', city: 'Pune' };
+  const salesman1 = { ...common, name: 'Sales One', email: 'sales-one@example.org', password: 'Sales001' };
+  const salesman2 = { ...common, name: 'Sales Two', email: 'sales-two@example.org', password: 'Sales002' };
+  await post(admin, salesForm, salesForm, { ...salesman1, password: 'lowercase' }, 422);
+  const first = await post(admin, salesForm, salesForm, salesman1);
+  const second = await post(root, salesForm, salesForm, salesman2);
+  const staff = await User.find({ email: { $in: [salesman1.email, salesman2.email] } }).sort({ employeeId: 1 }).lean();
+  assert.deepEqual(staff.map(({ employeeId }) => employeeId), ['001', '002']);
+  await admin.get(second.headers.location).expect(200).expect(/Employee 002/);
+
+  const sales = request.agent(app);
+  const other = request.agent(app);
+  assert.equal((await login(sales, salesman1.email, salesman1.password)).headers.location, '/salesman');
+  assert.equal((await login(other, salesman2.email, salesman2.password)).headers.location, '/salesman');
+  await sales.get('/admin/client-requests').expect(403);
+  await sales.get('/admin/salesmen').expect(403);
+  const submit = '/staff/clients/new';
+  const client = { ...common, firstName: 'Client', lastName: 'One', businessName: 'Onboarding Works', email: 'onboard-client@example.org' };
+  await post(sales, submit, submit, client);
+  await post(other, submit, submit, client, 409);
+  const record = await ClientRequest.findOne({ email: client.email }).lean();
+  assert.equal(await User.exists({ email: client.email }), null);
+  await other.get('/staff/clients').expect(200).expect((response) => assert.doesNotMatch(response.text, /Onboarding Works/));
+  await post(other, '/staff/clients', `/staff/clients/${record._id}/called`, {}, 404);
+  await post(sales, '/staff/clients', `/staff/clients/${record._id}/called`, {});
+
+  const review = `/admin/client-requests/${record._id}`;
+  await admin.get('/admin/client-requests').expect(200).expect(/Onboarding Works/);
+  await root.get(review).expect(200).expect(/Sales One/);
+  await post(admin, review, review, { action: 'approve', password: 'noupper7' }, 422);
+  await post(root, review, review, { action: 'approve', password: 'Starter8' });
+  const approved = await ClientRequest.findById(record._id).lean();
+  assert.equal(approved.status, 'approved');
+  const job = await Job.findOne({ user: approved.client, kind: 'client-welcome' }).lean();
+  assert.ok(job.payload && !job.payload.includes('Starter8'));
+  await post(admin, review, review, { action: 'approve', password: 'Starter8' }, 409);
+  assert.equal(await Job.countDocuments({ user: approved.client, kind: 'client-welcome' }), 1);
+  assert.equal(await processMail(config, async (message) => {
+    assert.equal(message.to, client.email);
+    assert.match(message.text, /onboard-client@example\.org/);
+    assert.match(message.text, /Initial password: Starter8/);
+    return 'mock-client-welcome';
+  }), true);
+  assert.equal((await Job.findById(job._id).lean()).payload, undefined);
+  assert.equal((await login(request.agent(app), client.email, 'Starter8')).headers.location, '/account');
+
+  await post(sales, submit, submit, { ...client, email: 'onboard-rejected@example.org' });
+  const rejected = await ClientRequest.findOne({ email: 'onboard-rejected@example.org' }).lean();
+  const rejectPath = `/admin/client-requests/${rejected._id}`;
+  await post(admin, rejectPath, rejectPath, { action: 'reject', reason: 'Incorrect business details' });
+  assert.equal(await User.exists({ email: rejected.email }), null);
+  const details = await admin.get(first.headers.location).expect(200);
+  for (const [label, count] of [['Clients called', 1], ['Submitted today', 2], ['Approved', 1], ['Rejected', 1]]) {
+    assert.ok(details.text.includes(`<dt>${label}</dt><dd class="tabular">${count}</dd>`));
+  }
+  await sales.get('/salesman').expect(200).expect(/Onboarding Works/).expect(/Clients called/);
+});
+
+test('admins and super admins can create customer accounts directly from the account register', async () => {
+  const config = { ...runtime.config, mailTransport: 'account-register-test' };
+  const app = createApp(config, { store: new MemoryStore() });
+  const rootUser = await testUser('create-account-root@example.org', 'superadmin');
+  const adminUser = await testUser('create-account-admin@example.org', 'admin');
+  const staffUser = await testUser('create-account-staff@example.org', 'staff', 'enquiries');
+  const root = request.agent(app);
+  const admin = request.agent(app);
+  const staff = request.agent(app);
+  for (const [agent, user] of [[root, rootUser], [admin, adminUser], [staff, staffUser]]) {
+    assert.equal((await login(agent, user.email)).status, 303);
+  }
+  const path = '/admin/accounts/new';
+  await admin.get('/admin/accounts').expect(200).expect(/href="\/admin\/accounts\/new"/);
+  await root.get('/admin/accounts').expect(200).expect(/Add account/);
+  await staff.get(path).expect(403);
+  await post(staff, '/staff', path, {}, 403);
+  const profile = { firstName: 'Mira', lastName: 'Shah', email: 'DIRECT-CUSTOMER@EXAMPLE.ORG', phone: '', role: 'user' };
+  await post(admin, path, path, { ...profile, role: 'superadmin' }, 403);
+  for (const role of ['subscriber', 'operator', 'support']) {
+    await post(root, path, path, { ...profile, role }, 403);
+  }
+  await admin.get(path).expect(200).expect(/Salesman/).expect((response) => assert.doesNotMatch(response.text, /option value="superadmin"/));
+  await root.get(path).expect(200).expect(/option value="superadmin"/);
+  const weakPassword = await post(admin, path, path, { ...profile, password: 'weak' }, 422);
+  assert.doesNotMatch(weakPassword.text, /value="weak"/);
+  const input = { ...profile, password: 'DirectStart32' };
+  const response = await post(admin, path, path, input);
+  const account = await User.findOne({ email: 'direct-customer@example.org' }, 'role verifiedAt phone').lean();
+  assert.equal(account.role, 'user');
+  assert.ok(account.verifiedAt);
+  assert.equal(account.phone, undefined);
+  assert.equal(response.headers.location, `/admin/accounts/${account._id}?created=1`);
+  const details = await admin.get(response.headers.location).expect(200).expect(/login email is queued/).expect(/Mira Shah/);
+  assert.doesNotMatch(details.text, /DirectStart32/);
+  assert.equal((await login(request.agent(app), 'direct-customer@example.org', input.password)).headers.location, '/account');
+  await post(root, path, path, input, 409).then((response) => assert.match(response.text, /already uses this email/));
+  assert.equal(await Job.countDocuments({ user: account._id, kind: 'client-welcome' }), 1);
+  const job = await Job.findOne({ user: account._id, kind: 'client-welcome' }).lean();
+  assert.ok(job.payload && !job.payload.includes(input.password));
+  assert.ok(await Audit.exists({ action: 'account.created', actor: adminUser._id, target: String(account._id) }));
+  const rootResponse = await post(root, path, path, { ...input, email: 'second-direct-customer@example.org', businessName: 'Example Business' });
+  await root.get(rootResponse.headers.location).expect(200).expect(/Example Business/);
+  await root.get('/admin/accounts').query({ q: 'Example Business', role: 'user', status: 'active' })
+    .expect(200).expect(/second-direct-customer@example.org/);
+  await post(admin, path, path, { ...profile, email: 'direct-support@example.org', role: 'staff' }, 201);
+  await root.get('/admin/accounts').query({ role: 'staff', status: 'invited' })
+    .expect(200).expect(/direct-support@example.org/);
+  const salesman = await post(admin, path, path, { ...input, email: 'direct-salesman@example.org',
+    role: 'salesman', phone: '+91 55555 01000', state: 'Maharashtra', city: 'Pune' });
+  await admin.get(salesman.headers.location).expect(200).expect(/Employee ID/);
+  await admin.get('/admin/accounts').query({ q: 'direct-salesman', role: 'salesman', status: 'active' })
+    .expect(200).expect(/direct-salesman@example.org/).expect(/value="salesman" selected>Salesman/);
+  const edit = `/admin/accounts/${account._id}/edit`;
+  const editor = await admin.get(edit).expect(200).expect(/Edit account role/);
+  assert.doesNotMatch(editor.text, /name="(?:email|password|username|name)"/);
+  await post(admin, edit, edit, { role: 'superadmin' }, 403);
+  await post(admin, edit, edit, { role: 'staff', email: 'changed@example.org', name: 'Changed Name', password: 'ChangedPass12' });
+  const updated = await User.findById(account._id).lean();
+  assert.equal(updated.role, 'staff');
+  assert.equal(updated.name, 'Mira Shah');
+  assert.equal(updated.email, 'direct-customer@example.org');
+  const newStaff = request.agent(app);
+  assert.equal((await login(newStaff, updated.email, input.password)).headers.location, '/staff');
+  await newStaff.get('/staff').expect(200).expect(/Your recent imports/).expect(/Assigned to you/);
+});
+
+test('Google sign-in requires provisioned accounts, rejects replay and links accounts through settings', async () => {
   const claims = new Map();
   const exchanges = [];
   const client = {
@@ -479,30 +618,26 @@ test('Google sign-in creates accounts, rejects replay and links existing account
   const done = (agent, consent, code, status) => agent.get('/auth/google/callback')
     .query({ code, state: consent.searchParams.get('state') }).expect(status);
   const google = request.agent(app);
-  const register = await google.get('/register').expect(200).expect(/Continue with Google/);
-  assert.doesNotMatch(register.text, /private-test-secret/);
+  await google.get('/register').expect(404);
   await google.post('/auth/google').type('form').send({}).expect(403);
-  const consent = await begin(google, '/register');
+  const consent = await begin(google, '/login');
   claims.set('create-google', { sub: 'google-first', nonce: consent.searchParams.get('nonce'), name: 'Google reader',
     email: 'new-google@example.org', email_verified: true });
   await google.get('/auth/google/callback').query({ code: 'create-google', state: 'wrong' }).expect(400);
   assert.equal(exchanges.length, 0);
-  await done(google, consent, 'create-google', 303).expect('Location', '/account');
+  await done(google, consent, 'create-google', 403);
   assert.equal(exchanges[0].codeVerifier.length, 43);
   assert.equal(exchanges[0].redirect_uri, runtime.config.origin + '/auth/google/callback');
-  await google.get('/account').expect(200).expect(/Google account connected/);
+  await google.get('/account').expect(302);
   await done(google, consent, 'create-google', 400);
-  const created = await User.findOne({ email: 'new-google@example.org' }).select('+passwordHash +googleSubject').lean();
-  assert.ok(created.verifiedAt);
-  assert.equal(created.passwordHash, undefined);
-  assert.equal(created.googleSubject, 'google-first');
+  assert.equal(await User.exists({ email: 'new-google@example.org' }), null);
 
   const existing = await testUser('existing-google@example.org');
   const legacy = request.agent(app);
   const blocked = await begin(legacy, '/login');
   claims.set('blocked-google', { sub: 'google-existing', nonce: blocked.searchParams.get('nonce'),
     email: existing.email, email_verified: true });
-  await done(legacy, blocked, 'blocked-google', 409);
+  await done(legacy, blocked, 'blocked-google', 403);
   await login(legacy, existing.email).then((response) => assert.equal(response.status, 303));
   const link = await begin(legacy, '/account', '/auth/google/link');
   claims.set('link-google', { sub: 'google-existing', nonce: link.searchParams.get('nonce'), email: existing.email, email_verified: true });
@@ -518,26 +653,65 @@ test('Google sign-in creates accounts, rejects replay and links existing account
   assert.equal(await User.countDocuments({ email: existing.email }), 1);
 });
 
+test('legacy roles migrate in place and retain their existing workspace permissions', async () => {
+  for (const [legacy, role, duty, home] of [
+    ['subscriber', 'user', undefined, '/account'],
+    ['support', 'staff', 'enquiries', '/staff'],
+    ['operator', 'staff', 'tenders', '/staff'],
+  ]) {
+    const user = await testUser(`migrate-${legacy}@example.org`);
+    await User.collection.updateOne({ _id: user._id }, { $set: { role: legacy } });
+    assert.equal(await migrateAccountRoles(), 1);
+    const migrated = await User.findById(user._id).lean();
+    assert.equal(migrated.role, role);
+    assert.equal(migrated.staffDuty, duty);
+    assert.equal(migrated.sessionVersion, user.sessionVersion);
+    const agent = request.agent(runtime.app);
+    assert.equal((await login(agent, user.email)).headers.location, home);
+    await agent.get(home).expect(200);
+    if (duty) {
+      await agent.get('/admin/' + duty).expect(200);
+      await agent.get(duty === 'enquiries' ? '/admin/tenders' : '/admin/enquiries').expect(403);
+    }
+  }
+  assert.equal(await migrateAccountRoles(), 0);
+});
+
 test('each staff role enters its private workspace and dashboard access is enforced', async () => {
   const superAdmin = await testUser('workspace-root@example.org', 'superadmin');
   const admin = await testUser('workspace-admin@example.org', 'admin');
-  const operator = await testUser('workspace-operator@example.org', 'operator');
-  const support = await testUser('workspace-support@example.org', 'support');
+  const operator = await testUser('workspace-operator@example.org', 'staff', 'tenders');
+  const support = await testUser('workspace-support@example.org', 'staff', 'enquiries');
+  const salesman = await testUser('workspace-salesman@example.org', 'salesman');
   const customer = await testUser('workspace-member@example.org');
   await Enquiry.create({ assignedTo: support._id, status: 'in-progress', name: 'Visible support assignment', kind: 'contact',
     message: 'Private enquiry body excluded from the dashboard' });
-  const app = createApp(runtime.config, { store: new MemoryStore() });
+  const app = runtime.app;
   const elite = request.agent(app);
   const manager = request.agent(app);
   const operations = request.agent(app);
   const help = request.agent(app);
+  const sales = request.agent(app);
   const member = request.agent(app);
 
-  assert.equal((await login(elite, superAdmin.email)).headers.location, '/super-admin');
-  assert.equal((await login(manager, admin.email)).headers.location, '/admin');
-  assert.equal((await login(operations, operator.email)).headers.location, '/staff');
-  assert.equal((await login(help, support.email)).headers.location, '/staff');
-  assert.equal((await login(member, customer.email)).headers.location, '/account');
+  for (const [agent, user, home, label] of [
+    [elite, superAdmin, '/super-admin', 'Super admin dashboard'],
+    [manager, admin, '/admin', 'Admin dashboard'],
+    [operations, operator, '/staff', 'Staff dashboard'],
+    [help, support, '/staff', 'Staff dashboard'],
+    [sales, salesman, '/salesman', 'Salesman dashboard'],
+    [member, customer, '/account', null],
+  ]) {
+    const response = await login(agent, user.email);
+    assert.equal(response.status, 303);
+    assert.equal(response.headers.location, home);
+    await agent.get(home).expect(200);
+    await agent.get('/login').expect(303).expect('Location', home);
+    const publicPage = await agent.get('/').expect(200);
+    const dashboardLinks = [...publicPage.text.matchAll(/<a href="([^"]+)" class="staff-link">([^<]+)<\/a>/g)];
+    assert.deepEqual(dashboardLinks.map((link) => link.slice(1)), label ? [[home, label], [home, label]] : []);
+  }
+  await post(help, '/staff', '/login', {}).then((response) => assert.equal(response.headers.location, '/staff'));
   await request(app).get('/super-admin').expect(302).expect('Location', '/login');
   await member.get('/staff').expect(403);
   await member.get('/super-admin').expect(403);
@@ -553,8 +727,8 @@ test('each staff role enters its private workspace and dashboard access is enfor
   const dashboards = await Promise.all([
     elite.get('/super-admin').expect(200).expect(/Super admin dashboard/).expect(/Recent audit trail/),
     manager.get('/admin').expect(200).expect(/Admin dashboard/).expect(/Open enquiries/),
-    operations.get('/staff').expect(200).expect(/Tender operator dashboard/).expect(/Your recent imports/),
-    help.get('/staff').expect(200).expect(/Support staff dashboard/).expect(/Visible support assignment/),
+    operations.get('/staff').expect(200).expect(/Staff dashboard/).expect(/Your recent imports/),
+    help.get('/staff').expect(200).expect(/Staff dashboard/).expect(/Visible support assignment/),
     help.get('/admin/enquiries').expect(200),
     elite.get('/account').expect(200),
   ]);
@@ -573,10 +747,68 @@ test('each staff role enters its private workspace and dashboard access is enfor
   assert.doesNotMatch(publicHome.text, /class="workspace-body/);
 
   await post(manager, '/admin/accounts', `/admin/accounts/${customer._id}/role`, { role: 'admin' }, 403);
-  await post(elite, '/admin/accounts', `/admin/accounts/${customer._id}/role`, { role: 'operator', group: 'staff' })
+  await post(elite, '/admin/accounts', `/admin/accounts/${customer._id}/role`, { role: 'staff', group: 'staff' })
     .then((response) => assert.equal(response.headers.location, '/admin/team'));
   await member.get('/staff').expect(302).expect('Location', '/login');
   assert.equal((await login(member, customer.email)).headers.location, '/staff');
+});
+
+test('admins can view account details and only super admins can delete with their current password', async () => {
+  const rootUser = await testUser('delete-root@example.org', 'superadmin');
+  const managerUser = await testUser('delete-manager@example.org', 'admin');
+  const staffUser = await testUser('delete-staff@example.org', 'staff', 'enquiries');
+  const staffPassword = 'Different passphrase for the target account';
+  await User.updateOne({ _id: staffUser._id }, { $set: { passwordHash: await hashPassword(staffPassword),
+    phone: '+91 55555 01000', city: 'Pune', state: 'Maharashtra' } });
+  const tender = await Tender.create({ title: 'Account deletion test tender', slug: 'account-deletion-test-tender' });
+  await SavedTender.create({ owner: staffUser._id, tender: tender._id });
+  await SavedSearch.create({ owner: staffUser._id, label: 'Saved search' });
+  await Job.create({ key: 'account-deletion-test-job', user: staffUser._id });
+  const assignment = await Enquiry.create({ kind: 'contact', assignedTo: staffUser._id });
+  const app = createApp(runtime.config, { store: new MemoryStore() });
+  const root = request.agent(app);
+  const manager = request.agent(app);
+  const staff = request.agent(app);
+  await login(root, rootUser.email).then((response) => assert.equal(response.status, 303));
+  await login(manager, managerUser.email).then((response) => assert.equal(response.status, 303));
+  await login(staff, staffUser.email, staffPassword).then((response) => assert.equal(response.status, 303));
+
+  const detail = `/admin/accounts/${staffUser._id}`;
+  const deletion = detail + '/delete';
+  const managerList = await manager.get('/admin/accounts').query({ q: staffUser.email }).expect(200);
+  assert.ok(managerList.text.includes(`href="${detail}"`));
+  assert.ok(!managerList.text.includes(`href="${deletion}"`));
+  const rootTeam = await root.get('/admin/team').query({ q: staffUser.email }).expect(200);
+  assert.ok(rootTeam.text.includes(`href="${deletion}"`));
+  const details = await manager.get(detail).expect(200).expect(/Account details/).expect(/Pune/).expect(/55555 01000/);
+  assert.doesNotMatch(details.text, /argon2id|Different passphrase|passwordHash/);
+  await staff.get(detail).expect(403);
+  await manager.get(deletion).expect(403);
+  await post(manager, detail, deletion, { password }, 403);
+  await root.get(`/admin/accounts/${rootUser._id}/delete`).expect(403);
+  await post(root, detail, `/admin/accounts/${rootUser._id}/delete`, { password }, 403);
+  await root.get(deletion).expect(200).expect(/Your current password/);
+  await root.post(deletion).type('form').send({ password }).expect(403);
+  await post(root, deletion, deletion, {}, 422);
+  const rejected = await post(root, deletion, deletion, { password: staffPassword }, 403);
+  assert.match(rejected.text, /Your current password is incorrect/);
+  assert.ok(!rejected.text.includes(staffPassword));
+  assert.ok(await User.exists({ _id: staffUser._id }));
+  assert.equal(await Audit.countDocuments({ action: 'account.deleted', target: String(staffUser._id) }), 0);
+
+  await post(root, deletion, deletion, { password }).then((response) => {
+    assert.equal(response.headers.location, '/admin/accounts?deleted=1');
+  });
+  await root.get('/admin/accounts?deleted=1').expect(200).expect(/Account deleted/);
+  await manager.get(detail).expect(404);
+  await staff.get('/account').expect(302).expect('Location', '/login');
+  assert.equal((await login(staff, staffUser.email, staffPassword)).status, 401);
+  assert.equal(await User.exists({ _id: staffUser._id }), null);
+  assert.equal(await SavedTender.countDocuments({ owner: staffUser._id }), 0);
+  assert.equal(await SavedSearch.countDocuments({ owner: staffUser._id }), 0);
+  assert.equal(await Job.countDocuments({ user: staffUser._id }), 0);
+  assert.equal((await Enquiry.findById(assignment._id).lean()).assignedTo, undefined);
+  assert.equal(await Audit.countDocuments({ actor: rootUser._id, action: 'account.deleted', target: String(staffUser._id) }), 1);
 });
 
 test('managers create, activate and manage staff under their own role ceiling', async () => {
@@ -591,11 +823,11 @@ test('managers create, activate and manage staff under their own role ceiling', 
     { name: 'New staff member', role, email }, expected);
   const pathFrom = (response) => response.text.match(/\/staff-invite\/[A-Za-z0-9_-]{43}/)[0];
   const staffOptions = await manager.get('/admin/team/new').expect(200);
-  assert.match(staffOptions.text, /option value="operator"/);
+  assert.match(staffOptions.text, /option value="staff"/);
   assert.doesNotMatch(staffOptions.text, /option value="superadmin"|option value="admin"/);
   await create(manager, 'admin', 'blocked-admin@example.org', 403);
   await create(manager, 'superadmin', 'blocked-super@example.org', 403);
-  const invited = await create(manager, 'support', 'test-staff@example.org', 201);
+  const invited = await create(manager, 'staff', 'test-staff@example.org', 201);
   const staffId = (await User.findOne({ email: 'test-staff@example.org' }, '_id').lean())._id;
   const changed = await post(manager, '/admin/team', `/admin/team/${staffId}/invitation`, {}, 201);
   const employee = request.agent(app);
@@ -606,10 +838,11 @@ test('managers create, activate and manage staff under their own role ceiling', 
   await employee.get(activation).expect(400);
   assert.equal((await login(employee, 'test-staff@example.org')).headers.location, '/staff');
   await employee.get('/admin/team').expect(403);
-  await post(manager, '/admin/team', `/admin/accounts/${staffId}/role`, { role: 'operator', group: 'staff' });
+  await post(manager, '/admin/team', `/admin/accounts/${staffId}/role`, { role: 'user', group: 'staff' });
+  await post(manager, '/admin/accounts', `/admin/accounts/${staffId}/role`, { role: 'staff', group: 'staff' });
   await employee.get('/staff').expect(302);
   assert.equal((await login(employee, 'test-staff@example.org')).headers.location, '/staff');
-  await employee.get('/staff').expect(200).expect(/Tender operator dashboard/);
+  await employee.get('/staff').expect(200).expect(/Staff dashboard/);
   await post(manager, '/admin/team', `/admin/accounts/${staffId}/status`, { action: 'suspend', group: 'staff' });
   await employee.get('/staff').expect(302);
   assert.equal((await login(employee, 'test-staff@example.org')).status, 401);
@@ -632,8 +865,8 @@ test('managers create, activate and manage staff under their own role ceiling', 
 
 test('staff manage categories and tenders with validated selections, audit and recoverable trash', async () => {
   const app = createApp(runtime.config, { store: new MemoryStore() });
-  const employee = await testUser('categories-support@example.org', 'support');
-  const operator = await testUser('categories-operator@example.org', 'operator');
+  const employee = await testUser('categories-support@example.org', 'staff', 'enquiries');
+  const operator = await testUser('categories-operator@example.org', 'staff', 'tenders');
   const manager = await testUser('categories-admin@example.org', 'admin');
   const owner = await testUser('categories-super@example.org', 'superadmin');
   const support = request.agent(app);
@@ -722,7 +955,7 @@ test('staff manage categories and tenders with validated selections, audit and r
     assert.match(response.text, /workspace-body/, path);
   }
   for (const path of ['/', '/tenders', '/browse', '/browse/state', '/browse/city', '/browse/category', '/browse/authority', '/about',
-    '/help', '/contact', '/callback', '/login', '/register', '/recover', '/verify-code', '/privacy', '/terms', '/disclaimer',
+    '/help', '/contact', '/callback', '/login', '/recover', '/verify-code', '/privacy', '/terms', '/disclaimer',
     '/refund-policy', '/robots.txt', '/sitemap.xml']) await request(app).get(path).expect(200);
 });
 
@@ -731,7 +964,7 @@ test('website settings update shared contact and branding, protect maintenance c
   const manager = request.agent(app);
   const operator = request.agent(app);
   await testUser('settings-admin@example.org', 'admin');
-  await testUser('settings-operator@example.org', 'operator');
+  await testUser('settings-operator@example.org', 'staff', 'tenders');
   assert.equal((await login(manager, 'settings-admin@example.org')).status, 303);
   assert.equal((await login(operator, 'settings-operator@example.org')).status, 303);
   const path = '/admin/settings';
@@ -793,7 +1026,7 @@ test('workspace filter panels apply scoped filters and preserve options across p
   const app = createApp(runtime.config, { store: new MemoryStore() });
   const manager = request.agent(app);
   const member = request.agent(app);
-  const worker = await testUser('filter-worker@example.org', 'operator');
+  const worker = await testUser('filter-worker@example.org', 'staff', 'tenders');
   await testUser('filter-admin@example.org', 'admin');
   const ordinary = await testUser('filter-customer@example.org');
   assert.equal((await login(manager, 'filter-admin@example.org')).status, 303);

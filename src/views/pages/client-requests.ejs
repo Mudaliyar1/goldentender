@@ -1,0 +1,51 @@
+<div class="workspace-page<%= summary.length ? ' workspace-dashboard' : '' %>">
+  <header class="workspace-header">
+    <h1><%= title %></h1>
+    <div class="workspace-actions">
+      <% if (can('client-submit') && !person) { %><a class="button" href="/staff/clients/new">Add client request</a><% } %>
+      <% if (person) { %><a class="button secondary" href="/admin/salesmen">Back to salesmen</a><% } %>
+    </div>
+  </header>
+  <% if (person) { %>
+    <p class="prose-copy">Employee <%= person.employeeId %> · <%= person.email %> · <%= person.phone %> · <%= person.city %>, <%= person.state %></p>
+  <% } %>
+  <% if (summary.length) { %>
+    <dl class="metric-grid">
+      <% for (const metric of summary) { %><div class="metric-card"><dt><%= metric.label %></dt><dd class="tabular"><%= metric.value.toLocaleString('en-IN') %></dd></div><% } %>
+    </dl>
+  <% } %>
+  <section class="workspace-panel">
+    <form method="get" action="<%= listPath %>" class="workspace-actions">
+      <label><span>Request status</span><select name="status">
+        <% for (const [value, label] of [['', 'All requests'], ['pending', 'Pending'], ['approved', 'Approved'], ['rejected', 'Rejected']]) { %>
+          <option value="<%= value %>" <% if (filterStatus === value) { %>selected<% } %>><%= label %></option>
+        <% } %>
+      </select></label>
+      <button class="button secondary" type="submit">Filter</button>
+    </form>
+    <% if (!records.length) { %><p class="prose-copy">No client requests match.</p><% } else { %>
+      <div class="table-wrap"><table>
+        <thead><tr><th scope="col">Client</th><th scope="col">Location</th><th scope="col">Submitted</th><th scope="col">Call</th><th scope="col">Status</th><th scope="col">Action</th></tr></thead>
+        <tbody>
+          <% for (const row of records) { %><tr>
+            <td><strong><%= row.firstName %> <%= row.lastName %></strong><br><%= row.businessName %><br><%= row.email %>
+              <br><a href="tel:<%= row.phone.replace(/[^+0-9]/g, '') %>"><%= row.phone %></a></td>
+            <td><%= row.city %>, <%= row.state %></td>
+            <td><%= new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeZone: 'Asia/Kolkata' }).format(row.createdAt) %></td>
+            <td><%= row.calledAt ? 'Called' : 'Not logged' %></td>
+            <td><span class="badge badge-<%= row.status === 'pending' ? 'new' : row.status === 'approved' ? 'published' : 'rejected' %>"><%= row.status %></span></td>
+            <td>
+              <% if (review) { %><a href="/admin/client-requests/<%= row._id %>"><%= row.status === 'pending' ? 'Review' : 'View' %></a>
+              <% } else if (!row.calledAt) { %>
+                <form method="post" action="/staff/clients/<%= row._id %>/called">
+                  <%- include('../partials/csrf') %><button class="button secondary button-sm" type="submit">Mark called</button>
+                </form>
+              <% } %>
+            </td>
+          </tr><% } %>
+        </tbody>
+      </table></div>
+    <% } %>
+    <%- include('../partials/workspace-pagination') %>
+  </section>
+</div>

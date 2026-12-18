@@ -82,7 +82,7 @@ function renderRobotsTxt(indexing, origin) {
     return 'User-agent: *\nDisallow: /\n';
   }
   const disallowed = [
-    '/admin', '/super-admin', '/staff', '/staff-auth', '/staff-invite',
+    '/admin', '/super-admin', '/salesman', '/staff', '/staff-auth', '/staff-invite',
     '/account', '/api', '/auth/', '/login', '/register', '/recover',
     '/resend', '/reset', '/verify', '/verify-code', '/unsubscribe',
   ];

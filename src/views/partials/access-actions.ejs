@@ -1,28 +1,21 @@
-<% if (canManageAccount(user, row)) { %>
-  <div class="table-actions-cell">
+<div class="table-actions-cell workspace-actions">
+  <a href="/admin/accounts/<%= row._id %>" class="button secondary button-sm">View details</a>
+  <% if (canEditRole(user, row)) { %>
+    <a href="/admin/accounts/<%= row._id %>/edit" class="button secondary button-sm">Edit role</a>
+  <% } %>
+  <% if (canDeleteAccount(user, row)) { %>
+    <a href="/admin/accounts/<%= row._id %>/delete" class="button secondary button-sm danger-text">Delete account</a>
+  <% } %>
+  <% if (canManageAccount(user, row)) { %>
     <form method="post" action="/admin/accounts/<%= row._id %>/status">
       <%- include('csrf') %>
       <% if (team) { %><input type="hidden" name="group" value="staff"><% } %>
       <button type="submit" class="text-button" name="action" value="<%= row.suspendedAt ? 'reactivate' : 'suspend' %>"><%= row.suspendedAt ? 'Reactivate' : 'Suspend' %></button>
     </form>
-    <% if (!row.suspendedAt && (row.verifiedAt || row.staffInvite?.expiresAt)) { %>
-      <form method="post" action="/admin/accounts/<%= row._id %>/role" class="inline-role-form">
-        <%- include('csrf') %>
-        <% if (team) { %><input type="hidden" name="group" value="staff"><% } %>
-        <label><span class="sr-only">Role for <%= row.email %></span>
-          <select name="role">
-            <% for (const role of assignableRoles(user, row)) { %>
-              <option value="<%= role %>" <%= role === row.role ? 'selected' : '' %>><%= staffProfile({ role })?.role || (role === 'subscriber' ? 'Subscriber' : 'Customer') %></option>
-            <% } %>
-          </select>
-        </label>
-        <button class="button secondary button-sm" type="submit">Update role</button>
+    <% if (team && canEditRole(user, row) && !row.verifiedAt && row.staffInvite?.expiresAt) { %>
+      <form method="post" action="/admin/team/<%= row._id %>/invitation">
+        <%- include('csrf') %><button class="text-button" type="submit">Replace invite link</button>
       </form>
-      <% if (team && !row.verifiedAt && row.staffInvite?.expiresAt) { %>
-        <form method="post" action="/admin/team/<%= row._id %>/invitation">
-          <%- include('csrf') %><button class="text-button" type="submit">Replace invite link</button>
-        </form>
-      <% } %>
     <% } %>
-  </div>
-<% } %>
+  <% } %>
+</div>

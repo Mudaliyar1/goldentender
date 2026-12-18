@@ -3,14 +3,13 @@ import { Router } from 'express';
 import { OAuth2Client } from 'google-auth-library';
 import { emailField, signIn } from './auth.js';
 import { User } from './db.js';
-import { equalText, requireUser, staffProfile, token } from './security.js';
+import { equalText, requireUser, saveSession, staffProfile, token } from './security.js';
 import { guard } from './traffic.js';
 
 const route = '/auth/google';
 const lifetime = 10 * 60_000;
 const userFields = 'name email role verifiedAt suspendedAt sessionVersion';
 const validSubject = (value) => typeof value === 'string' && /^[\x21-\x7e]{1,255}$/.test(value);
-const saveSession = (session) => new Promise((resolve, reject) => session.save((error) => error ? reject(error) : resolve()));
 
 export function googleRouter(config, client) {
   const router = Router();
@@ -81,25 +80,13 @@ export function googleRouter(config, client) {
       return res.redirect(303, '/account#settings');
     }
 
-    let user = await User.findOne({ googleSubject: subject }, userFields).lean();
+    const user = await User.findOne({ googleSubject: subject }, userFields).lean();
     if (res.locals.site.maintenance && !staffProfile(user)) {
       return res.status(503).set('Retry-After', '1800').page('maintenance', {
         title: 'Website maintenance', message: res.locals.site.maintenanceMessage || 'Please check back shortly.',
       });
     }
-    if (!user) {
-      if (await User.exists({ email: email.data })) {
-        return failure('An account already uses this email. Sign in with your password and connect Google in account settings.', 409);
-      }
-      const name = typeof identity.name === 'string' ? identity.name.trim().slice(0, 100) : '';
-      try {
-        user = await User.create({ googleSubject: subject, email: email.data, name: name || res.locals.site.siteName + ' member', verifiedAt: new Date() });
-      } catch (error) {
-        if (error.code !== 11000) throw error;
-        user = await User.findOne({ googleSubject: subject }, userFields).lean();
-        if (!user) return failure('Sign in with your password and connect Google in account settings.', 409);
-      }
-    }
+    if (!user) return failure('Use the password provided for your client account and connect Google in account settings.', 403);
     if (user.suspendedAt || !user.verifiedAt) return failure('This website account is unavailable.', 403);
     return signIn(req, res, user, config);
   });

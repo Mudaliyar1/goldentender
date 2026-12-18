@@ -11,6 +11,7 @@ const maxAttempts = 5;
 export const verificationMinutes = 15;
 const accountPriority = 10;
 const codeKind = 'verification-code';
+const clientWelcome = 'client-welcome';
 const codeHash = (config, challenge, code) => createHmac('sha256', config.sessionSecret)
   .update(`verify-email:${challenge}:${code}`).digest('hex');
 
@@ -22,7 +23,7 @@ export async function queueVerificationCode(userId, config, session) {
   const verificationCode = { challenge, hash: codeHash(config, challenge, code), attempts: 0, expiresAt, issuedAt: now };
   const queue = async (transaction) => {
     const updated = await User.updateOne({
-      _id: userId, role: { $in: ['user', 'subscriber'] }, verifiedAt: null, suspendedAt: null, 'staffInvite.expiresAt': null,
+      _id: userId, role: 'user', verifiedAt: null, suspendedAt: null, 'staffInvite.expiresAt': null,
       $or: [{ 'verificationCode.issuedAt': { $exists: false } }, { 'verificationCode.issuedAt': { $lte: new Date(now.getTime() - min) } }],
     }, { $set: { verificationCode }, $unset: { verification: '' } }, { session: transaction });
     if (!updated.modifiedCount) return;
@@ -36,7 +37,7 @@ export async function queueVerificationCode(userId, config, session) {
 }
 
 export async function verifyEmailCode({ email, code, password }, config) {
-  const user = await User.findOne({ email, role: { $in: ['user', 'subscriber'] }, verifiedAt: null,
+  const user = await User.findOne({ email, role: 'user', verifiedAt: null,
     suspendedAt: null, 'staffInvite.expiresAt': null }, 'verificationCode').lean();
   const current = user?.verificationCode;
   if (!current?.challenge || current.expiresAt <= new Date() || current.attempts >= maxAttempts) return false;
@@ -69,6 +70,15 @@ export async function queueAccountEmail(user, kind, config) {
   });
 }
 
+export async function queueClientWelcome(client, password, config, session) {
+  const now = new Date();
+  await Job.create([{
+    key: `${clientWelcome}:${client._id}:${client.sessionVersion}`, kind: clientWelcome, user: client._id,
+    payload: seal(password, config.sessionSecret, 'mail-token'), nextAt: now,
+    expiresAt: new Date(now.getTime() + 7 * 24 * 60 * min), priority: accountPriority, channel: config.mailTransport,
+  }], { session });
+}
+
 export async function findAlertMatches(config, now = new Date()) {
   const cutoff = new Date(now.getTime() - 7 * 24 * 60 * min);
   const cursor = SavedSearch.find({}, 'owner filters').lean().cursor();
@@ -94,7 +104,7 @@ export const dayInIndia = (date) => new Intl.DateTimeFormat('en-CA', { timeZone:
   year: 'numeric', month: '2-digit', day: '2-digit' }).format(date);
 
 async function messageFor(job, config) {
-  const user = await User.findOne({ _id: job.user, suspendedAt: null }, 'email verifiedAt alerts verification verificationCode recovery').lean();
+  const user = await User.findOne({ _id: job.user, suspendedAt: null }, 'email verifiedAt alerts verification verificationCode recovery sessionVersion').lean();
   if (!user) return null;
   if (job.kind === 'alert') {
     if (!user.verifiedAt || !user.alerts) return null;
@@ -117,6 +127,12 @@ async function messageFor(job, config) {
       headers: { 'List-Unsubscribe': `<${unsubscribe}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } };
   }
   const value = unseal(job.payload, config.sessionSecret, 'mail-token');
+  if (job.kind === clientWelcome) {
+    if (!user.verifiedAt || job.expiresAt <= new Date() || job.key !== `${clientWelcome}:${user._id}:${user.sessionVersion}`) return null;
+    const { siteName } = await readSite();
+    return { to: user.email, subject: `Your ${siteName} client account`,
+      text: `Your account is ready.\n\nSign in: ${config.origin}/login\nEmail: ${user.email}\nInitial password: ${value}\n\nUse Forgot password on the sign-in page to choose a new password.` };
+  }
   if (job.kind === codeKind) {
     const current = user.verificationCode;
     if (user.verifiedAt || !current?.challenge || job.key !== `${codeKind}:${current.challenge}`

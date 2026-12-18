@@ -13,10 +13,12 @@ import { authRouter } from './auth.js';
 import { googleRouter } from './google-auth.js';
 import { publicRouter } from './public.js';
 import { buildJsonLd, geoMeta } from './seo.js';
-import { csrf, equalText, loadUser, staffProfile, token } from './security.js';
+import { csrf, equalText, loadUser, roleLabel, staffProfile, token } from './security.js';
 import { clean, formatDate, formatMoney, rangeFilters, searchUrl, sortOptions, statuses, textFilters } from './tenders.js';
 import { workspaceRouter } from './workspaces.js';
-import { assignableRoles, canManageAccount, staffInviteRouter } from './staff-access.js';
+import { onboardingRouter } from './onboarding.js';
+import { assignableRoles, canDeleteAccount, canEditRole, canManageAccount, staffInviteRouter } from './staff-access.js';
+import { accountStatus, accountStatusLabels } from './workspace-filters.js';
 import { readSite, sendSiteLogo, siteDefaults } from './site-settings.js';
 import { createTraffic, guard } from './traffic.js';
 
@@ -35,7 +37,12 @@ export function createApp(config, options = {}) {
   app.locals.config = { production: config.production, origin: config.origin, googleEnabled: Boolean(config.googleClientId) };
   app.locals.assets = { css: assetUrl('app.css'), js: assetUrl('app.js') };
   app.locals.staffProfile = staffProfile;
+  app.locals.roleLabel = roleLabel;
+  app.locals.accountStatus = accountStatus;
+  app.locals.accountStatusLabels = accountStatusLabels;
   app.locals.canManageAccount = canManageAccount;
+  app.locals.canDeleteAccount = canDeleteAccount;
+  app.locals.canEditRole = canEditRole;
   app.locals.assignableRoles = assignableRoles;
   app.locals.traffic = createTraffic(config);
   app.use((req, res, next) => {
@@ -80,7 +87,7 @@ export function createApp(config, options = {}) {
     res.page = (view, data) => {
       const path = (req.baseUrl + req.path).replace(/\/+$/, '') || '/';
       const profile = staffProfile(req.user);
-      const workspace = profile && /^\/(?:admin|super-admin|staff|account)(?:\/|$)/i.test(path)
+      const workspace = profile && /^\/(?:admin|super-admin|salesman|staff|account)(?:\/|$)/i.test(path)
         && (!config.production || req.session?.mfa);
       if (view === 'message' && res.statusCode >= 400) view = { 404: 'not-found', 500: 'server-error' }[res.statusCode] || 'error';
       const index = !workspace && config.indexing && data.index === true;
@@ -114,7 +121,7 @@ export function createApp(config, options = {}) {
   const pageLimit = guard('PAGE');
   app.use((req, res, next) => {
     const browserPage = ['GET', 'HEAD'].includes(req.method)
-      && !/^\/(?:admin|super-admin|staff|staff-auth|staff-invite|account|api|auth|assets|unsubscribe|sitemaps|\.well-known)(?:\/|$)/i.test(req.path)
+      && !/^\/(?:admin|super-admin|salesman|staff|staff-auth|staff-invite|account|api|auth|assets|unsubscribe|sitemaps|\.well-known)(?:\/|$)/i.test(req.path)
       && !['/robots.txt', '/sitemap.xml', '/sitemap.txt', '/llms.txt', '/llms-full.txt'].includes(req.path);
     return browserPage ? pageLimit(req, res, next) : next();
   });
@@ -131,7 +138,7 @@ export function createApp(config, options = {}) {
     const site = await readSite();
     res.locals.site = site;
     const staffPreview = staffProfile(req.user) && (!config.production || req.session.mfa);
-    const escape = /^\/(?:admin|super-admin|staff|staff-auth|staff-invite|login|logout|recover|reset|auth\/google|unsubscribe)(?:\/|$)/i.test(req.path);
+    const escape = /^\/(?:admin|super-admin|salesman|staff|staff-auth|staff-invite|login|logout|recover|reset|auth\/google|unsubscribe)(?:\/|$)/i.test(req.path);
     if (site.maintenance && !staffPreview && !escape && req.path !== '/robots.txt') {
       return res.status(503).set('Retry-After', '1800').page('maintenance', { title: 'Website maintenance', message: site.maintenanceMessage || siteDefaults.maintenanceMessage });
     }
@@ -147,6 +154,7 @@ export function createApp(config, options = {}) {
   app.use(staffInviteRouter());
   app.use(googleRouter(config, options.googleClient));
   app.use(workspaceRouter());
+  app.use(onboardingRouter(config));
   app.use('/account', accountRouter(config));
   app.use('/admin', adminRouter(config));
   app.use(publicRouter(config));

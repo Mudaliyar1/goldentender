@@ -14,8 +14,11 @@
     </aside>
     <div class="workspace-main">
       <header class="workspace-topbar">
-        <a class="workspace-top-title" href="<%= profile.home %>"><%= profile.title %></a>
-        <a class="workspace-site-link" href="/">View website <span aria-hidden="true">↗</span></a>
+        <div class="workspace-location">
+          <a class="workspace-top-title" href="<%= profile.home %>"><%= profile.title %></a>
+          <% if (path !== profile.home) { %><span class="workspace-location-current"><%= title %></span><% } %>
+        </div>
+        <a class="workspace-site-link button secondary button-sm" href="/">View website <span aria-hidden="true">↗</span></a>
       </header>
       <details class="workspace-menu">
         <summary><span class="menu-icon" aria-hidden="true"></span><span>Workspace menu</span></summary>

@@ -1,0 +1,24 @@
+<div class="workspace-page">
+  <header class="workspace-header">
+    <h1><%= title %></h1>
+    <a class="button secondary" href="/admin/accounts/<%= account._id %>">Account details</a>
+  </header>
+  <section class="workspace-panel reading">
+    <dl class="facts">
+      <div><dt>Name</dt><dd><%= account.name %></dd></div>
+      <div><dt>Email</dt><dd><%= account.email %></dd></div>
+    </dl>
+    <form method="post" class="stack-form">
+      <%- include('../partials/csrf') %>
+      <label><span>Role</span>
+        <select name="role" required>
+          <% for (const role of roles) { %><option value="<%= role %>" <%= role === account.role ? 'selected' : '' %>><%= roleLabel(role) %></option><% } %>
+        </select>
+      </label>
+      <div class="workspace-actions">
+        <button class="button" type="submit">Save role</button>
+        <a class="button secondary" href="/admin/accounts/<%= account._id %>">Cancel</a>
+      </div>
+    </form>
+  </section>
+</div>

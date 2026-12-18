@@ -6,11 +6,16 @@ const model = (name, definition) => mongoose.model(name, new Schema(definition, 
 const ref = (name, required = true) => ({ type: Schema.Types.ObjectId, ref: name, required });
 const money = new Schema({ minor: Number, currency: String }, { _id: false });
 
+export const staffRoles = ['staff', 'salesman', 'admin', 'superadmin'];
+export const accountRoles = ['user', ...staffRoles];
 export const User = model('User', {
   email: { type: String, unique: true, required: true }, name: { type: String, required: true },
   passwordHash: { type: String, select: false },
   googleSubject: { type: String, select: false },
-  role: { type: String, enum: ['user', 'subscriber', 'support', 'operator', 'admin', 'superadmin'], default: 'user' },
+  role: { type: String, enum: accountRoles, default: 'user' },
+  staffDuty: { type: String, enum: ['enquiries', 'tenders'] },
+  employeeId: String, phone: String, state: String, city: String,
+  firstName: String, lastName: String, businessName: String,
   verifiedAt: Date, suspendedAt: Date, sessionVersion: { type: Number, default: 0 },
   alerts: { type: Boolean, default: false }, alertsConsentAt: Date,
   verification: { hash: String, expiresAt: Date, issuedAt: Date },
@@ -23,6 +28,26 @@ User.schema.index({ 'verification.hash': 1 }, { sparse: true });
 User.schema.index({ 'recovery.hash': 1 }, { sparse: true });
 User.schema.index({ 'staffInvite.hash': 1 }, { sparse: true });
 User.schema.index({ googleSubject: 1 }, { unique: true, partialFilterExpression: { googleSubject: { $type: 'string' } } });
+User.schema.index({ employeeId: 1 }, { unique: true, partialFilterExpression: { employeeId: { $type: 'string' } } });
+
+export async function migrateAccountRoles() {
+  const result = await User.bulkWrite([
+    { updateMany: { filter: { role: 'subscriber' }, update: { $set: { role: 'user' } }, timestamps: false } },
+    { updateMany: { filter: { role: 'support' }, update: { $set: { role: 'staff', staffDuty: 'enquiries' } }, timestamps: false } },
+    { updateMany: { filter: { role: 'operator' }, update: { $set: { role: 'staff', staffDuty: 'tenders' } }, timestamps: false } },
+  ]);
+  return result.modifiedCount;
+}
+
+export const ClientRequest = model('ClientRequest', {
+  submittedBy: ref('User'), reviewedBy: ref('User', false), client: ref('User', false),
+  firstName: String, lastName: String, email: String, phone: String, state: String, city: String, businessName: String,
+  status: { type: String, enum: ['pending', 'approved', 'rejected'], default: 'pending' },
+  calledAt: Date, reviewedAt: Date, rejectionReason: String,
+});
+ClientRequest.schema.index({ email: 1 }, { unique: true, partialFilterExpression: { status: 'pending' } });
+ClientRequest.schema.index({ submittedBy: 1, createdAt: -1, _id: -1 });
+ClientRequest.schema.index({ status: 1, createdAt: -1, _id: -1 });
 
 export const Directory = model('Directory', {
   kind: { type: String, enum: ['state', 'city', 'category', 'subcategory', 'authority', 'source'], required: true },
@@ -130,4 +155,4 @@ export async function connectDatabase(config) {
   }
 }
 
-export const models = [User, Directory, Tender, Attachment, SavedTender, SavedSearch, Enquiry, Content, SiteSettings, Audit, AccessLock, ImportRun, Job, TrafficCounter];
+export const models = [User, ClientRequest, Directory, Tender, Attachment, SavedTender, SavedSearch, Enquiry, Content, SiteSettings, Audit, AccessLock, ImportRun, Job, TrafficCounter];

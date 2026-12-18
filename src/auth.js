@@ -1,10 +1,9 @@
 import { Router } from 'express';
-import mongoose from 'mongoose';
 import { TOTP, Secret } from 'otpauth';
 import { z } from 'zod';
 import { User } from './db.js';
 import { queueAccountEmail, queueVerificationCode, verificationMinutes, verifyEmailCode } from './mail.js';
-import { digest, finishSession, hashPassword, isStaff, objectId, rotateSession, seal, staffProfile, unseal, verifyPassword } from './security.js';
+import { digest, finishSession, hashPassword, isStaff, objectId, rotateSession, saveSession, seal, staffProfile, unseal, verifyPassword } from './security.js';
 import { guard } from './traffic.js';
 
 const accountFields = {
@@ -19,20 +18,21 @@ export const emailField = z.string().trim().toLowerCase().max(254).pipe(z.email(
 export const nameField = z.string().trim().min(1).max(100);
 export const passwordField = z.string().min(12).max(128);
 const tokenFormat = /^[A-Za-z0-9_-]{43}$/;
+const signedInHome = (user) => staffProfile(user)?.home || '/account';
+
 export async function signIn(req, res, user, config) {
   if (isStaff(user) && config.production) {
     await rotateSession(req);
     req.session.pending = { id: String(user._id), version: user.sessionVersion, until: Date.now() + 5 * 60_000 };
+    await saveSession(req.session);
     return res.redirect(303, '/staff-auth');
   }
   await finishSession(req, user);
-  res.redirect(303, staffProfile(user)?.home || '/account');
+  res.redirect(303, signedInHome(user));
 }
 
 const forms = {
   login: { title: 'Sign in', action: '/login', submit: 'Sign in', fields: ['email', 'password'] },
-  register: { title: 'Create an account', action: '/register', submit: 'Send verification code', fields: ['name', 'email'],
-    intro: 'Verify your email address to set your password.' },
   recover: { title: 'Reset your password', action: '/recover', submit: 'Send reset link', fields: ['email'] },
   resend: { title: 'Resend verification code', action: '/resend', submit: 'Send new code', fields: ['email'] },
   verifyCode: { title: 'Verify your email', action: '/verify-code', submit: 'Verify and create password', fields: ['email', 'emailCode', 'newPassword'],
@@ -56,27 +56,17 @@ export function authRouter(config) {
   const router = Router();
   const linkLimit = guard('AUTH_LINK');
   const mailLimits = [guard('MAIL_IP'), mailDestination, guard('MAIL_DESTINATION')];
-  for (const key of ['login', 'register', 'recover', 'resend', 'verifyCode']) {
+  function redirectSignedIn(req, res, next) {
+    if (req.user && (!config.production || !isStaff(req.user) || req.session.mfa)) {
+      return res.redirect(303, signedInHome(req.user));
+    }
+    next();
+  }
+  router.get('/login', redirectSignedIn, (_req, res) => show(res, 'login'));
+  for (const key of ['recover', 'resend', 'verifyCode']) {
     router.get(forms[key].action, (_req, res) => show(res, key));
   }
-  router.post('/register', ...mailLimits, async (req, res) => {
-    const parsed = z.object({ name: nameField, email: emailField }).safeParse(req.body);
-    if (!parsed.success) return show(res, 'register', { error: 'Enter a name and valid email address.' }, 422);
-    const { email, name } = parsed.data;
-    try {
-      await mongoose.connection.transaction(async (session) => {
-        const [user] = await User.create([{ email, name }], { session });
-        await queueVerificationCode(user._id, config, session);
-      });
-    } catch (error) {
-      if (error.code !== 11000) throw error;
-      const pending = await User.findOne({ email, verifiedAt: null }, '_id').lean();
-      if (pending) await queueVerificationCode(pending._id, config);
-    }
-    show(res, 'verifyCode', { values: { email }, intro: `Check your email for a six-digit code if this address can be registered. Then choose a password with at least 12 characters. The code expires after ${verificationMinutes} minutes.` });
-  });
-
-  router.post('/login', guard('LOGIN_IP'), async (req, res) => {
+  router.post('/login', redirectSignedIn, guard('LOGIN_IP'), async (req, res) => {
     const email = emailField.safeParse(req.body?.email);
     const password = typeof req.body?.password === 'string' ? req.body.password : '';
     if (!email.success || password.length > 128 || !password) return show(res, 'login', { error: 'Enter a valid email address and password.' }, 422);
@@ -172,7 +162,7 @@ export function authRouter(config) {
     }
     if (!(await User.updateOne(filter, { $set: update })).modifiedCount) return res.redirect(303, '/login');
     await finishSession(req, user, true);
-    res.redirect(303, staffProfile(user).home);
+    res.redirect(303, signedInHome(user));
   });
   return router;
 }

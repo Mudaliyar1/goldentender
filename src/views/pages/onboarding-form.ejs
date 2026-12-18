@@ -1,0 +1,34 @@
+<div class="workspace-page">
+  <header class="workspace-header">
+    <h1><%= title %></h1>
+    <a class="button secondary" href="<%= returnPath %>">Back to list</a>
+  </header>
+  <section class="workspace-panel">
+    <% if (error) { %><p class="form-error" role="alert"><%= error %></p><% } %>
+    <form class="stack-form edit-grid" method="post" action="<%= action %>">
+      <%- include('../partials/csrf') %>
+      <% if (roles.length) { %>
+        <label class="full-row"><span id="account-role-label">Role</span>
+          <select name="role" required data-account-role aria-labelledby="account-role-label" aria-describedby="account-role-help">
+            <% for (const role of roles) { %><option value="<%= role %>" <%= values.role === role ? 'selected' : '' %>><%= roleLabel(role) %></option><% } %>
+          </select>
+          <small id="account-role-help">Customers receive a sign-in email. Staff, Admins and Super Admins use an activation link. Salesmen require a phone number, state and city.</small>
+        </label>
+      <% } %>
+      <% for (const [name, label, type = 'text', max = 100, required = true] of fields) { %>
+        <label <% if (roles.length && type === 'password') { %>data-account-password<% } %>><span id="onboarding-label-<%= name %>"><%= label %><%= required ? '' : ' (optional)' %></span>
+          <% if (type === 'password') { %>
+            <input name="<%= name %>" type="password" <%= roles.length ? '' : 'required' %> minlength="8" maxlength="<%= max %>" autocomplete="new-password" pattern="<%= passwordPattern %>" aria-labelledby="onboarding-label-<%= name %>" aria-describedby="onboarding-password">
+            <small id="onboarding-password"><%= passwordHint %></small>
+          <% } else { %>
+            <input name="<%= name %>" type="<%= type %>" maxlength="<%= max %>" value="<%= clean(values[name], max) %>" <%= required ? 'required' : '' %>>
+          <% } %>
+        </label>
+      <% } %>
+      <% if (callLog) { %>
+        <label class="checkbox"><input type="checkbox" name="called" value="yes" <% if (values.called === 'yes') { %>checked<% } %>> I called this client</label>
+      <% } %>
+      <button class="button" type="submit"><%= submit %></button>
+    </form>
+  </section>
+</div>

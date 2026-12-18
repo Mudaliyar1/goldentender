@@ -1,10 +1,10 @@
-<div class="workspace-page">
+<div class="workspace-page workspace-dashboard">
   <header class="workspace-header">
     <h1><%= title %></h1>
     <div class="workspace-actions">
       <a href="/admin/team/new" class="button">Create staff or admin</a>
-      <a href="/admin/team" class="button secondary">Manage staff access</a>
-      <a href="/admin/categories" class="button secondary">Categories</a>
+      <a href="/admin/accounts" class="button secondary">Manage accounts</a>
+      <a href="/admin/client-requests" class="button secondary">Client requests</a>
       <a href="/admin/audit" class="button secondary">Audit log</a>
     </div>
   </header>
@@ -30,8 +30,9 @@
         <ul class="management-list">
           <% for (const member of recentTeam) { %>
             <li>
-              <div class="row-main"><strong><%= member.name %></strong><p class="muted"><%= member.role %></p></div>
-              <span class="badge <%= member.suspendedAt ? 'badge-cancelled' : 'badge-open' %>"><%= member.suspendedAt ? 'Suspended' : 'Active' %></span>
+              <% const status = accountStatus(member); %>
+              <div class="row-main"><a href="/admin/accounts/<%= member._id %>"><%= member.name %></a><p class="muted"><%= roleLabel(member.role) %></p></div>
+              <span class="badge account-status-<%= status %>"><%= accountStatusLabels[status] %></span>
             </li>
           <% } %>
         </ul>

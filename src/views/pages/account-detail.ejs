@@ -1,0 +1,50 @@
+<div class="workspace-page">
+  <% const accountPath = '/admin/accounts/' + account._id; %>
+  <header class="workspace-header">
+    <h1><%= title %></h1>
+    <% if (!confirmDelete) { %>
+      <div class="workspace-actions">
+        <a href="/admin/accounts" class="button secondary">Back to accounts</a>
+        <% if (canEditRole(user, account)) { %><a href="<%= accountPath %>/edit" class="button">Edit role</a><% } %>
+        <% if (canDeleteAccount(user, account)) { %>
+          <a href="<%= accountPath %>/delete" class="button secondary danger-text">Delete account</a>
+        <% } %>
+      </div>
+    <% } %>
+  </header>
+  <% if (created) { %><p class="settings-feedback" role="status">Account created. The login email is queued for delivery.</p><% } %>
+  <section class="workspace-panel reading">
+    <% if (confirmDelete) { %>
+      <p>Permanently delete <strong><%= account.name %></strong> (<%= account.email %>)? This will revoke their access and remove their saved tenders and searches.</p>
+      <p>Enter your own Super Admin password to confirm. This action cannot be undone.</p>
+      <% if (error) { %><p id="delete-password-error" class="form-error" role="alert"><%= error %></p><% } %>
+      <form method="post" action="<%= accountPath %>/delete" class="stack-form">
+        <%- include('../partials/csrf') %>
+        <label for="delete-password">Your current password</label>
+        <input id="delete-password" name="password" type="password" autocomplete="current-password" maxlength="128" required <% if (error) { %>aria-invalid="true" aria-describedby="delete-password-error"<% } %>>
+        <div class="workspace-actions">
+          <button type="submit" class="button danger">Permanently delete account</button>
+          <a href="<%= accountPath %>" class="button secondary">Cancel</a>
+        </div>
+      </form>
+    <% } else { %>
+      <dl class="facts">
+        <% const role = roleLabel(account.role);
+           const status = accountStatusLabels[accountStatus(account)];
+           const optional = [
+             ['First name', account.firstName], ['Last name', account.lastName], ['Business name', account.businessName],
+             ['Phone', account.phone], ['City', account.city], ['State', account.state], ['Employee ID', account.employeeId],
+             ['Email verified', account.verifiedAt && formatDate(account.verifiedAt)],
+             ['Last enabled alerts', account.alertsConsentAt && formatDate(account.alertsConsentAt)],
+           ]; %>
+        <% for (const [label, value] of [
+          ['Name', account.name], ['Email', account.email], ['Role', role], ['Status', status],
+          ['Created', formatDate(account.createdAt)], ['Tender alerts', account.alerts ? 'Enabled' : 'Disabled'],
+          ...optional.filter(([, value]) => value),
+        ]) { %>
+          <div><dt><%= label %></dt><dd><%= value %></dd></div>
+        <% } %>
+      </dl>
+    <% } %>
+  </section>
+</div>

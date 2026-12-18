@@ -40,7 +40,7 @@ test('desktop and mobile discovery, responsive navigation, saving and dashboard'
         const menu = page.locator('.mobile-nav > summary');
         await menu.focus();
         await page.keyboard.press('Enter');
-        await page.getByRole('navigation', { name: 'Mobile main navigation' }).getByRole('link', { name: 'Create account', exact: true }).waitFor();
+        await page.getByRole('navigation', { name: 'Mobile main navigation' }).getByRole('link', { name: 'Sign in', exact: true }).waitFor();
         assert.equal(await page.locator('.masthead').evaluate((element) => element.getBoundingClientRect().bottom
           <= document.querySelector('main').getBoundingClientRect().top), true);
         await snapshot('menu');
@@ -106,7 +106,7 @@ test('desktop and mobile discovery, responsive navigation, saving and dashboard'
     const page = await noScript.newPage();
     await page.goto(origin + '/tenders');
     await page.locator('.mobile-nav > summary').click();
-    await page.getByRole('navigation', { name: 'Mobile main navigation' }).getByRole('link', { name: 'Create account', exact: true }).waitFor();
+    await page.getByRole('navigation', { name: 'Mobile main navigation' }).getByRole('link', { name: 'Sign in', exact: true }).waitFor();
     await page.locator('.mobile-nav > summary').click();
     await page.getByText('Filters', { exact: true }).click();
     await page.getByLabel('State', { exact: true }).selectOption('Karnataka');
@@ -117,7 +117,7 @@ test('desktop and mobile discovery, responsive navigation, saving and dashboard'
 
     const google = await browser.newPage();
     await google.route('https://accounts.google.com/**', (route) => route.fulfill({ status: 200, body: 'Mock Google consent page' }));
-    await google.goto(origin + '/register');
+    await google.goto(origin + '/login');
     await google.getByRole('button', { name: 'Continue with Google' }).click();
     await google.getByText('Mock Google consent page').waitFor();
 
@@ -131,11 +131,11 @@ test('desktop and mobile discovery, responsive navigation, saving and dashboard'
 
     await testUser('browser-super@example.org', 'superadmin');
     await testUser('browser-admin@example.org', 'admin');
-    await testUser('browser-staff@example.org', 'operator');
+    await testUser('browser-staff@example.org', 'staff');
     for (const [address, destination, heading] of [
       ['browser-super@example.org', '/super-admin', 'Super admin dashboard'],
       ['browser-admin@example.org', '/admin', 'Admin dashboard'],
-      ['browser-staff@example.org', '/staff', 'Tender operator dashboard'],
+      ['browser-staff@example.org', '/staff', 'Staff dashboard'],
     ]) {
       const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
       const workspace = await context.newPage();
@@ -148,7 +148,7 @@ test('desktop and mobile discovery, responsive navigation, saving and dashboard'
       ]);
       assert.equal(login.status(), 303);
       assert.equal(login.headers().location, destination);
-      await workspace.goto(origin + destination, { waitUntil: 'domcontentloaded' });
+      await workspace.waitForURL(origin + destination);
       await workspace.getByRole('heading', { name: heading }).waitFor();
       assert.equal(await workspace.locator('.workspace-sidebar').isVisible(), true);
       assert.equal(await workspace.locator('.site-footer').count(), 0);
@@ -157,7 +157,7 @@ test('desktop and mobile discovery, responsive navigation, saving and dashboard'
       if (destination !== '/staff') {
         await workspace.getByRole('link', { name: destination === '/super-admin' ? 'Create staff or admin' : 'Create staff account' }).click();
         await workspace.getByRole('heading', { name: 'Create staff account' }).waitFor();
-        assert.equal(await workspace.locator('option[value="support"]').count(), 1);
+        assert.equal(await workspace.locator('option[value="staff"]').count(), 1);
         assert.equal(await workspace.locator('option[value="superadmin"]').count(), destination === '/super-admin' ? 1 : 0);
         await workspace.goto(origin + destination);
       }

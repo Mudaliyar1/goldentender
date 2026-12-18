@@ -10,12 +10,14 @@
     <% if (can('tenders')) { link('Tenders', '/admin/tenders'); link('Imports', '/admin/imports'); link('Directory', '/admin/directory'); } %>
     <% if (can('categories')) { link('Categories', '/admin/categories'); } %>
     <% if (can('enquiries')) { link('Enquiries', '/admin/enquiries'); } %>
+    <% if (can('client-submit')) { link('Manage clients', '/staff/clients'); } %>
   </div>
   <% if (can('accounts')) { %>
     <div class="workspace-nav-group">
       <p>Management</p>
-      <% link('Accounts', '/admin/accounts', path === '/admin/accounts' && !team); %>
+      <% link('Accounts', '/admin/accounts'); %>
       <% link('Staff access', '/admin/team'); %>
+      <% if (can('client-review')) { link('Client requests', '/admin/client-requests'); link('Salesmen', '/admin/salesmen'); } %>
       <% if (can('content')) { link('Public content', '/admin/content'); } %>
       <% if (can('audit')) { link('Audit history', '/admin/audit'); } %>
       <% if (can('settings')) { link('Website settings', '/admin/settings'); } %>

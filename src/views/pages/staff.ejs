@@ -1,0 +1,101 @@
+<div class="workspace-page workspace-dashboard">
+  <header class="workspace-header">
+    <h1><%= title %></h1>
+    <div class="workspace-actions">
+      <% if (tenders) { %><a href="/admin/tenders/new" class="button">Add tender</a><% } %>
+      <% if (enquiries) { %><a href="/admin/enquiries" class="button secondary">All enquiries</a><% } %>
+      <a href="/admin/categories" class="button secondary">Categories</a>
+      <% if (tenders) { %><a href="/admin/imports" class="button secondary">Import CSV/XLSX</a><% } %>
+    </div>
+  </header>
+
+  <dl class="metric-grid">
+    <% for (const metric of metrics) { %>
+      <div class="metric-card">
+        <dt><a href="<%= metric.href %>"><%= metric.label %></a></dt>
+        <dd class="tabular"><%= metric.value.toLocaleString('en-IN') %></dd>
+      </div>
+    <% } %>
+  </dl>
+
+  <div class="workspace-panels">
+    <%- include('../partials/workspace-filters', { filterTitle: 'Filter dashboard activity' }) %>
+    <% if (tenders) { %>
+      <section class="workspace-panel" aria-labelledby="draft-notices-heading">
+        <div class="panel-header">
+          <h2 id="draft-notices-heading">Draft notices</h2>
+          <a href="/admin/tenders" class="section-link">Tender register <span aria-hidden="true">→</span></a>
+        </div>
+        <% if (!tenders.notices.length) { %><p class="empty">No draft notices awaiting publication.</p>
+        <% } else { %>
+          <ul class="management-list">
+            <% for (const item of tenders.notices) { %>
+              <li>
+                <div class="row-main"><a href="/admin/tenders/<%= item._id %>"><%= item.title %></a><p class="muted">Updated <%= formatDate(item.updatedAt) %></p></div>
+                <div class="workspace-row-controls">
+                  <span class="badge badge-<%= item.publication %>"><%= item.publication %></span>
+                  <%- include('../partials/entry-actions', { entryPath: '/admin/tenders/' + item._id, editPath: '/admin/tenders/' + item._id }) %>
+                </div>
+              </li>
+            <% } %>
+          </ul>
+        <% } %>
+      </section>
+
+      <section class="workspace-panel" aria-labelledby="recent-imports-heading">
+        <div class="panel-header">
+          <h2 id="recent-imports-heading">Your recent imports</h2>
+          <a href="/admin/imports" class="section-link">All imports <span aria-hidden="true">→</span></a>
+        </div>
+        <% if (!tenders.imports.length) { %><p class="empty">You have not started any imports yet.</p>
+        <% } else { %>
+          <ul class="management-list">
+            <% for (const run of tenders.imports) { %>
+              <li>
+                <div class="row-main"><a href="/admin/imports/<%= run._id %>"><%= run.name %></a><p class="muted"><%= formatDate(run.updatedAt) %></p></div>
+                <span class="badge badge-<%= run.status %>"><%= run.status %></span>
+              </li>
+            <% } %>
+          </ul>
+        <% } %>
+      </section>
+    <% } %>
+    <% if (enquiries) { %>
+      <section class="workspace-panel" aria-labelledby="assigned-enquiries-heading">
+        <div class="panel-header">
+          <h2 id="assigned-enquiries-heading">Assigned to you</h2>
+          <a href="/admin/enquiries" class="section-link">View queue <span aria-hidden="true">→</span></a>
+        </div>
+        <% if (!enquiries.assignedEnquiries.length) { %><p class="empty">No open enquiries assigned to you.</p>
+        <% } else { %>
+          <ul class="management-list">
+            <% for (const item of enquiries.assignedEnquiries) { %>
+              <li>
+                <div class="row-main"><a href="/admin/enquiries/<%= item._id %>"><%= item.name %></a><p class="muted"><%= item.kind %> · <%= formatDate(item.createdAt) %></p></div>
+                <span class="badge badge-<%= item.status %>"><%= item.status %></span>
+              </li>
+            <% } %>
+          </ul>
+        <% } %>
+      </section>
+
+      <section class="workspace-panel" aria-labelledby="unassigned-enquiries-heading">
+        <div class="panel-header">
+          <h2 id="unassigned-enquiries-heading">Unassigned new enquiries</h2>
+          <a href="/admin/enquiries" class="section-link">All enquiries <span aria-hidden="true">→</span></a>
+        </div>
+        <% if (!enquiries.newEnquiries.length) { %><p class="empty">No unassigned new enquiries.</p>
+        <% } else { %>
+          <ul class="management-list">
+            <% for (const item of enquiries.newEnquiries) { %>
+              <li>
+                <div class="row-main"><a href="/admin/enquiries/<%= item._id %>"><%= item.name %></a><p class="muted"><%= item.kind %> · <%= formatDate(item.createdAt) %></p></div>
+                <span class="badge badge-<%= item.status %>"><%= item.status %></span>
+              </li>
+            <% } %>
+          </ul>
+        <% } %>
+      </section>
+    <% } %>
+  </div>
+</div>

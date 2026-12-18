@@ -1,5 +1,5 @@
 <% if (workspaceFilters) { const { path, fields, values, preserve, count, clear } = workspaceFilters; %>
-  <details class="workspace-filters" <%= count ? 'open' : '' %>>
+  <details class="workspace-filters" <%= count || (typeof filtersOpen !== 'undefined' && filtersOpen) ? 'open' : '' %>>
     <summary><span><%= typeof filterTitle === 'string' ? filterTitle : 'Detailed filters' %></span>
       <% if (count) { %><span class="filter-active-count"><%= count %> active</span><% } %>
       <span aria-hidden="true" class="filter-chevron"></span>

@@ -1,22 +1,30 @@
 import { argon2, createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import { User } from './db.js';
+export { staffRoles } from './db.js';
 
 const permissions = {
-  support: ['staff', 'enquiries', 'categories'], operator: ['staff', 'tenders', 'categories'],
-  admin: ['staff', 'enquiries', 'tenders', 'categories', 'accounts', 'content', 'audit', 'settings'],
-  superadmin: ['staff', 'enquiries', 'tenders', 'categories', 'accounts', 'content', 'audit', 'settings'],
+  staff: ['staff', 'enquiries', 'tenders', 'categories', 'client-submit'],
+  salesman: ['staff', 'client-submit'],
+  admin: ['staff', 'enquiries', 'tenders', 'categories', 'accounts', 'content', 'audit', 'settings', 'client-submit', 'client-review'],
+  superadmin: ['staff', 'enquiries', 'tenders', 'categories', 'accounts', 'content', 'audit', 'settings', 'client-submit', 'client-review'],
 };
-export const staffRoles = ['support', 'operator', 'admin', 'superadmin'];
 const staffProfiles = {
-  support: { home: '/staff', title: 'Staff workspace', role: 'Support staff' },
-  operator: { home: '/staff', title: 'Staff workspace', role: 'Tender operator' },
-  admin: { home: '/admin', title: 'Admin workspace', role: 'Administrator' },
-  superadmin: { home: '/super-admin', title: 'Super admin workspace', role: 'Super administrator' },
+  staff: { home: '/staff', title: 'Staff workspace', dashboard: 'Staff dashboard', role: 'Staff' },
+  salesman: { home: '/salesman', title: 'Salesman workspace', dashboard: 'Salesman dashboard', role: 'Salesman' },
+  admin: { home: '/admin', title: 'Admin workspace', dashboard: 'Admin dashboard', role: 'Administrator' },
+  superadmin: { home: '/super-admin', title: 'Super admin workspace', dashboard: 'Super admin dashboard', role: 'Super administrator' },
 };
-export const can = (user, permission) => Boolean(permissions[user?.role]?.includes(permission));
+export function can(user, permission) {
+  if (!permissions[user?.role]?.includes(permission)) return false;
+  if (user.role === 'staff' && user.staffDuty && ['enquiries', 'tenders'].includes(permission)) {
+    return user.staffDuty === permission;
+  }
+  return true;
+}
 export const isStaff = (user) => can(user, 'staff');
 export const staffProfile = (user) => isStaff(user) ? staffProfiles[user.role] : undefined;
+export const roleLabel = (role) => staffProfiles[role]?.role || 'Customer';
 
 export const token = () => randomBytes(32).toString('base64url');
 export const digest = (value) => createHash('sha256').update(value).digest('hex');
@@ -57,7 +65,7 @@ export const objectId = (value) => typeof value === 'string' && /^[a-f0-9]{24}$/
 
 export async function loadUser(req, res, next) {
   if (objectId(req.session.uid)) {
-    const user = await User.findById(req.session.uid, 'name email role alerts alertsConsentAt verifiedAt suspendedAt sessionVersion +googleSubject').lean();
+    const user = await User.findById(req.session.uid, 'name email role staffDuty alerts alertsConsentAt verifiedAt suspendedAt sessionVersion +googleSubject').lean();
     if (user && !user.suspendedAt && user.verifiedAt && user.sessionVersion === req.session.version) {
       const { googleSubject, ...profile } = user;
       req.user = { ...profile, googleConnected: Boolean(googleSubject) };
@@ -88,7 +96,9 @@ export const permit = (permission) => (req, res, next) => {
   next();
 };
 export const rotateSession = (req) => new Promise((resolve, reject) => req.session.regenerate((error) => error ? reject(error) : resolve()));
+export const saveSession = (session) => new Promise((resolve, reject) => session.save((error) => error ? reject(error) : resolve()));
 export const finishSession = async (req, user, mfa = false) => {
   await rotateSession(req);
   Object.assign(req.session, { uid: String(user._id), version: user.sessionVersion, mfa });
+  await saveSession(req.session);
 };

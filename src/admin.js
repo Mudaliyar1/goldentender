@@ -1,8 +1,8 @@
 import { Router } from 'express';
 import multer from 'multer';
-import { Attachment, Audit, Content, Directory, Enquiry, ImportRun, Tender, User } from './db.js';
+import { accountRoles, Attachment, Audit, Content, Directory, Enquiry, ImportRun, Tender, User } from './db.js';
 import { commitImport, importTemplate, maxUpload, previewImport } from './imports.js';
-import { csrf, objectId, permit, requireUser, staffRoles } from './security.js';
+import { csrf, objectId, permit, requireUser } from './security.js';
 import { guard, runImport } from './traffic.js';
 import { staffAccessRouter } from './staff-access.js';
 import { clean, createSlug, directoryKinds, parseTender, slugify, tenderInputs, urlSafe } from './tenders.js';
@@ -19,6 +19,7 @@ const enquiriesStates = ['new', 'in-progress', 'resolved'];
 const tendersStates = { publish: 'published', unpublish: 'draft', archive: 'archived' };
 const directoryTypes = Object.keys(directoryKinds).filter((kind) => !taxonomyKinds.includes(kind));
 const directoryOnly = { kind: { $in: directoryTypes } };
+const enquiryStaff = { role: { $in: ['staff', 'admin', 'superadmin'] }, staffDuty: { $ne: 'tenders' } };
 const invalid = (res, message) => res.status(422).page('message', { title: 'Check your submission', message });
 const missing = (res) => res.status(404).page('message', { title: 'Record unavailable', message: 'The requested record could not be found.' });
 
@@ -201,7 +202,7 @@ export function adminRouter(config) {
 
   router.get('/enquiries', enquiryAccess, async (req, res) => {
     const trash = req.query.view === 'trash';
-    const staff = await User.find({ role: { $in: ['support', 'admin', 'superadmin'] } }, 'name').sort({ name: 1 }).limit(150).lean();
+    const staff = await User.find(enquiryStaff, 'name').sort({ name: 1 }).limit(150).lean();
     const { panel, filter, values } = workspaceFilter(req.query, '/admin/enquiries', enquiryControls(staff, req.user._id),
       trashFilter(trash), trash ? { view: 'trash' } : {});
     const results = await listPage({ model: Enquiry, filter, fields: 'name email kind status createdAt',
@@ -212,13 +213,13 @@ export function adminRouter(config) {
   router.get('/enquiries/:id', enquiryAccess, async (req, res) => {
     const record = await Enquiry.findOne({ _id: req.params.id, deletedAt: null }, 'name email phone message kind status assignedTo createdAt').lean();
     if (!record) return missing(res);
-    const staff = await User.find({ role: { $in: ['support', 'admin', 'superadmin'] }, suspendedAt: null }, 'name').sort({ name: 1 }).limit(100).lean();
+    const staff = await User.find({ ...enquiryStaff, suspendedAt: null }, 'name').sort({ name: 1 }).limit(100).lean();
     res.page('admin-enquiry', { title: 'Enquiry', record, staff, states: enquiriesStates });
   });
   router.post('/enquiries/:id', enquiryAccess, async (req, res) => {
     const { status, assignee } = req.body;
     if (!enquiriesStates.includes(status) || (assignee && (!objectId(assignee)
-      || !await User.exists({ _id: assignee, role: { $in: ['support', 'admin', 'superadmin'] }, suspendedAt: null })))) return invalid(res, 'Choose a valid status and assignee.');
+      || !await User.exists({ ...enquiryStaff, _id: assignee, suspendedAt: null })))) return invalid(res, 'Choose a valid status and assignee.');
     const id = req.params.id;
     if (!await auditable(req, 'enquiry.updated', async (session) => {
       const result = await Enquiry.updateOne({ _id: id, deletedAt: null }, { $set: { status, assignedTo: assignee || null } }, { session });
@@ -229,10 +230,11 @@ export function adminRouter(config) {
 
   router.get('/accounts', accountAccess, async (req, res) => {
     if (req.query.group === 'staff') return res.redirect('/admin/team');
-    const { panel, filter, values } = workspaceFilter(req.query, '/admin/accounts', accountControls(['user', 'subscriber', ...staffRoles]));
+    const { panel, filter, values } = workspaceFilter(req.query, '/admin/accounts', accountControls(accountRoles));
     const results = await listPage({ model: User, filter, fields: 'name email role verifiedAt suspendedAt alerts alertsConsentAt staffInvite.expiresAt',
       sort: values.sort === 'name' ? byName('name') : byTime('createdAt', values.sort), query: req.query, panel });
-    res.page('admin-list', { title: 'Account register', kind: 'accounts', ...results, workspaceFilters: panel });
+    res.page('admin-list', { title: 'Account register', kind: 'accounts', accountDeleted: req.query.deleted === '1',
+      ...results, workspaceFilters: panel });
   });
 
   router.get('/content', contentAccess, async (req, res) => {

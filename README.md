@@ -24,6 +24,12 @@ Golden Tender is an English-language tender research application for India. Visi
 | 13 Dec 2026 | Moved the localhost demo database to a persistent replica set for category and audit transactions. Added a shared layout for 404, access-denied and server errors, and added a plain-text sitemap. |
 | 13 Dec 2026 | Connected public state, city, category and authority pages to related notices and added a help hub. Added cached sitemaps, page metadata, dedicated error templates and configurable traffic limits backed by shared MongoDB in production. |
 | 14 Dec 2026 | Added `npm run dev:demo` to start the persistent local replica and website together, and verified both local dashboard logins. |
+| 17 Dec 2026 | Replaced public registration with a staff client-request workflow and added salesman accounts, activity dashboards, and client approval emails. |
+| 17 Dec 2026 | Saved sign-in sessions before redirecting, routed signed-in users away from the sign-in page, and labeled public-header dashboard links by role. |
+| 17 Dec 2026 | Added account details for administrators and permanent account deletion for super administrators after current-password confirmation. Deletion revokes access, clears saved items, and records an audit event. |
+| 17 Dec 2026 | Added direct customer account creation from the account register for administrators and super administrators. New accounts can sign in immediately and receive a login email through the mail queue. |
+| 17 Dec 2026 | Aligned account filters with account statuses, added role selection and a dedicated role editor, and refreshed the shared dashboard and workspace layouts for desktop and mobile. |
+| 17 Dec 2026 | Consolidated account roles to Super Admin, Admin, Staff, Salesman and Customer. Startup migrates existing accounts in place and preserves their operational permissions. |
 
 This file is the project guide and change log. Keep the table current when you change application behavior, infrastructure, or verification status.
 
@@ -52,7 +58,7 @@ Put the generated value in `SESSION_SECRET` and configure the database before ru
 | `MAIL_TRANSPORT` | `local` writes private message files under `var/mail`. `brevo` uses the transactional API and is required in production. |
 | `MAIL_WORKER` | `inline` runs mail delivery alongside the web server. Set `external` to run `npm run worker` separately. |
 | `BREVO_API_KEY`, `BREVO_SENDER_EMAIL`, `BREVO_SENDER_NAME` | Server-only API credential, authenticated sender address, and display name. Replace the key shared during setup before sending live mail. |
-| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google OAuth web application credentials. Set both to show Google sign-in on login and registration. Keep the client secret on the server. |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google OAuth web application credentials. Set both to show Google sign-in on the sign-in page. Keep the client secret on the server. |
 | `CLAMSCAN_PATH` | Absolute path to ClamAV's `clamscan` executable with current signatures. Uploaded PDFs remain quarantined if the scanner is unconfigured or fails. [ClamAV scanning guide](https://docs.clamav.net/manual/Usage/Scanning.html) |
 
 ### Fictional development data
@@ -65,13 +71,13 @@ For the persistent localhost demo, use `npm run dev:demo`. It starts the app on 
 
 The configured Atlas database has a verified super administrator at `admin@goldentender.local`. The generated password is in the ignored local file `var/admin-credentials.txt`. Use the email and password form on `/login` to open `/super-admin`. Production still requires MFA.
 
-Set `BOOTSTRAP_NAME`, `BOOTSTRAP_EMAIL` and `BOOTSTRAP_PASSWORD` privately in the environment. Use a unique password of at least 16 characters. Run `npm run staff:bootstrap`, then remove the bootstrap values from the environment. The command provisions one verified super administrator. In production, that account must enroll a TOTP authenticator at the first sign-in. A super administrator can change eligible verified accounts to support, operator or administrator in the account register. Changing or suspending an account invalidates its active sessions. Recover locked staff accounts through an authorized database operator and record the action in the operational audit trail.
+Set `BOOTSTRAP_NAME`, `BOOTSTRAP_EMAIL` and `BOOTSTRAP_PASSWORD` privately in the environment. Use a unique password of at least 16 characters. Run `npm run staff:bootstrap`, then remove the bootstrap values from the environment. The command provisions one verified super administrator. In production, that account must enroll a TOTP authenticator at the first sign-in. A super administrator can change roles for eligible accounts in the account register. Changing or suspending an account invalidates its active sessions. Recover locked staff accounts through an authorized database operator and record the action in the operational audit trail.
 
 ### Google sign-in
 
 The redirect URI is `APP_ORIGIN` followed by `/auth/google/callback`. Google accepted `http://localhost:3000/auth/google/callback` during the local setup check. Register the exact HTTPS callback for each deployed origin in the Google Cloud OAuth client. Rotate the client secret shared during setup before the deployment and restart the web process after changing it. Keep OAuth callback query strings out of proxy logs. [Google OpenID Connect setup](https://developers.google.com/identity/openid-connect/openid-connect)
 
-Google registration creates an account from a verified Google identity. Existing email/password users sign in and select **Connect Google account** in Settings. Golden Tender stores Google's account identifier for future sign-ins. Exchange and ID tokens are used during the request and discarded. Deployment needs the unique Google account index from `npm run db:indexes`.
+Approved email/password users sign in and select **Connect Google account** in Settings. Golden Tender stores Google's account identifier for future sign-ins. Exchange and ID tokens are used during the request and discarded. Deployment needs the unique Google account index from `npm run db:indexes`.
 
 The integration suite tests callback state, PKCE, token claims, account creation and linking through a simulated provider. Google accepted the real localhost authorization redirect. A live account has yet to complete Google's consent step.
 
@@ -81,12 +87,23 @@ The integration suite tests callback state, PKCE, token claims, account creation
 | --- | --- | --- |
 | Super administrator | `/super-admin` | Staff access, role assignments, audit activity and administrative tools |
 | Administrator | `/admin` | Tender publication, enquiries, customer accounts and public content |
-| Tender operator | `/staff` | Draft tenders, imports and the tender directory |
-| Support staff | `/staff` | Assigned requests, unassigned enquiries and support follow-up |
+| Staff | `/staff` | Tenders, imports, directory entries, enquiries and client requests |
+| Salesman | `/salesman` | Client requests, contact activity and approval outcomes |
+| Customer | `/account` | Saved tenders, saved searches and account preferences |
 
-Staff sign-in opens the matching dashboard. On the admin or super admin dashboard, select **Create staff account** or **Create staff or admin**. An administrator can create and manage support staff and tender operators. A super administrator can also create and manage administrators and other super administrators. Use **Staff access** to change roles, replace pending activation links, suspend access, or reactivate accounts. Role and suspension changes invalidate existing sessions. The service protects the last active super administrator.
+Sign-in opens the matching dashboard. Admins can create and manage Staff, Salesmen and Customers. Super Admins can also create and manage Admins and other Super Admins. Use **Staff access** to change roles, replace pending activation links, suspend access, or reactivate accounts. Role and suspension changes invalidate existing sessions. The service protects the last active super administrator.
 
-For a new staff account, copy the one-time activation link and give it privately to its intended recipient. It expires after 24 hours. The recipient chooses their own password and enrolls an authenticator at their first production sign-in. Existing verified accounts can receive roles through **Accounts**. The activation link is visible once when issued, and replacing it invalidates the previous link.
+On startup, legacy Support and Tender Operator accounts become Staff and retain their existing enquiry or tender permissions. Legacy Subscriber accounts become Customers. The migration preserves account IDs, passwords and pending activation links.
+
+For a new staff invitation, copy the one-time activation link and give it privately to its intended recipient. It expires after 24 hours. The recipient chooses their own password and enrolls an authenticator at their first production sign-in. Existing verified accounts can receive eligible roles through **Accounts**. The activation link is visible once when issued, and replacing it invalidates the previous link.
+
+### Salesmen and client onboarding
+
+Admins and Super Admins create salesmen under **Salesmen** with a name, email, phone, state, city, and password. Employee IDs increment from `001`. Salesmen sign in at `/login` and open `/salesman`. Production staff sign-in requires an authenticator.
+
+Staff use **Manage clients** to submit a client's first and last name, business name, email, phone, state, and city. Mark a client as called when the call has happened. The salesman dashboard and manager detail view show requests submitted today in India, distinct clients called, and approval outcomes. Admins and Super Admins can approve or reject requests from **Client requests**.
+
+Approval creates the account and queues an email with the client's email address, initial password, and sign-in link. Initial passwords require at least eight characters, including uppercase, lowercase, and a number. The app encrypts the queued password and the worker clears it from the job after processing. Delivery uses the configured Brevo sender in production. Local mail can be inspected under `var/mail`. Run `npm run db:indexes` before deploying to install the employee-ID and pending-request constraints.
 
 ### Website settings
 
@@ -99,7 +116,7 @@ Enable **Maintenance mode** to show a custom message and temporarily return HTTP
 Open **Detailed filters** on tenders, enquiries, accounts, staff access, categories, directory entries, import history and review, public content, and audit history. The controls vary with the records, including dates, status, role, assignee, category, visibility or sort order where relevant. Filters apply on the server, carry across result pages, and preserve the current Trash view. Use **Filter dashboard activity** on a dashboard to choose a time window for its activity panels. Summary counts show current totals.
 
 - Tender operators can create draft notices, edit and publish them, unpublish or archive them, manage directory entries, and review duplicate candidates. A material edit to a published tender asks for a public amendment note. Public visibility and publication status are independent. Directory names should match the names staff enter on notices.
-- **Categories** is available to super admins, admins, tender operators and support staff. Add a category or a subcategory with its parent. Active entries appear in the tender form, and imports can use their exact names. Renaming a category updates existing tender assignments and preserves its browse URL. Deleting a category removes it from new selections and preserves existing tender assignments. Move or delete active subcategories before deleting their parent. Restore entries in **View trash**.
+- **Categories** is available to Super Admins, Admins and Staff. Add a category or a subcategory with its parent. Active entries appear in the tender form, and imports can use their exact names. Renaming a category updates existing tender assignments and preserves its browse URL. Deleting a category removes it from new selections and preserves existing tender assignments. Move or delete active subcategories before deleting their parent. Restore entries in **View trash**.
 - Tender and enquiry registers show **Edit** and **Delete** beside each active record. Directory entries and categories have equivalent controls. Delete moves the record to **View trash** after confirmation. A restored tender returns as a draft and needs publication before it appears publicly. Uploaded documents and prior audit records are retained.
 - Import CSV or XLSX from **Staff → Imports**. Download the template there. Use the exact column names, include `title`, `source`, `authority` and `officialUrl`, and supply up to 100 rows and 512 KB. XLSX reads the first sheet, checks the archive and bounds worker memory and processing time. Enter date-only values as `YYYY-MM-DD` or instants with an explicit UTC offset, and enter INR amounts with at most two decimal places. A reliable identity requires a stable source name and reference. A matching identity needs explicit correction approval. Unspecified correction columns retain their values, while supplied blank cells clear optional fields. Possible matches stay in review and rejected rows show errors. A repeated file returns its existing preview or result for the same operator. Imports and amendments commit transactionally.
 - Official document URLs may be added as one label and URL per line. For uploaded documents, staff can attach private PDFs of up to 2 MB, scan them and separately release clean files. Upload, scan, release and withdrawal actions are audited. Public download checks the attachment's scan and release status and the notice's current public visibility. The CSV template contains static headers, and the import report is displayed as escaped HTML.
@@ -107,7 +124,7 @@ Open **Detailed filters** on tenders, enquiries, accounts, staff access, categor
 
 ## Email and account operations
 
-Customer registration sends a six-digit verification code. The customer enters it and chooses their password on `/verify-code`. A code expires after 15 minutes and accepts at most five incorrect attempts. Resends are limited to one per minute per address. Password recovery uses a time-limited link. These jobs take priority over optional tender alerts. Optional alerts still require opt-in and support unsubscribing.
+Previously issued verification codes can still be used on `/verify-code`. A code expires after 15 minutes and accepts at most five incorrect attempts. Resends are limited to one per minute per address. Password recovery uses a time-limited link. Client account emails, recovery links, and verification codes take priority over optional tender alerts. Optional alerts still require opt-in and support unsubscribing.
 
 The worker polls the durable queue and scans for matching recent open notices every five minutes. It rechecks the recipient, preferences and notice before sending. Each recipient and notice pair has one alert job. Provider retries reuse the idempotency key within the provider window. The database records accepted, skipped or failed jobs. When switching from the local outbox to Brevo, request a fresh code to create a job for the live transport. Acceptance by Brevo does not confirm arrival in Gmail.
 
@@ -156,7 +173,7 @@ Configure limits with `RATE_<POLICY>_LIMIT` and `RATE_<POLICY>_WINDOW_MS`. All p
 | `SEARCH` | 60 per minute | Signed-in account or IP, search and scoped listing filters |
 | `LOGIN_IP` | 10 failures per minute | IP, successful responses are removed from the counter |
 | `LOGIN_ACCOUNT` | 5 failures per 15 minutes | HMAC of the normalized address, adds a 750 ms delay to subsequent attempts and permits a valid sign-in |
-| `MAIL_IP` / `MAIL_DESTINATION` | 15 / 3 per 15 minutes | IP and HMAC of the normalized destination, shared by registration, resend and recovery, including unknown addresses |
+| `MAIL_IP` / `MAIL_DESTINATION` | 15 / 3 per 15 minutes | IP and HMAC of the normalized destination, shared by resend and recovery, including unknown addresses |
 | `OTP_IP` | 25 per 15 minutes | IP, with five incorrect attempts per active email code, 15-minute challenge expiry and single-use consumption |
 | `CONTACT` | 5 per 10 minutes | IP across contact and callback forms |
 | `IMPORT` | 12 per 15 minutes | Staff account across preview and commit. `IMPORT_CONCURRENCY` separately caps active jobs across instances at two by default |

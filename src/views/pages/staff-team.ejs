@@ -12,7 +12,8 @@
           <% for (const row of records) { %><tr>
             <th scope="row"><%= row.name %><small><%= row.email %></small></th>
             <td><%= staffProfile(row).role %></td>
-            <td><%= row.suspendedAt ? 'Suspended' : row.verifiedAt ? 'Active' : row.staffInvite?.expiresAt ? 'Awaiting activation' : 'Unverified' %></td>
+            <% const status = accountStatus(row); %>
+            <td><span class="badge account-status-<%= status %>"><%= accountStatusLabels[status] %></span></td>
             <td><%- include('../partials/access-actions', { row, team: true }) %></td>
           </tr><% } %>
         </tbody>
