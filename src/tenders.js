@@ -216,7 +216,7 @@ export function tenderQuery(filters, mode = 'regex', now = new Date()) {
       else query.publicReference = keyword;
     } else {
       const partial = new RegExp(escapePattern(keyword), 'i');
-      query.$or = ['title', 'publicReference', 'authority', 'summary'].map((field) => ({ [field]: partial }));
+      query.$or = ['title', 'publicReference', 'authority', 'summary', 'category', 'subcategory', 'department', 'state', 'city'].map((field) => ({ [field]: partial }));
     }
     if (!exactPublicReference && normalized) {
       query.referenceKey = { $ne: normalized };

@@ -152,7 +152,8 @@ test('public filter options follow published tenders and respect visibility and 
   assert.doesNotMatch(initial.text, /<option value="(?:New State|Restricted State)"/);
 
   const home = await publicSite.get('/').expect(200);
-  assert.match(home.text, /Popular categories/);
+  assert.match(home.text, /data-phrases=/);
+  assert.doesNotMatch(home.text, /Popular categories/);
   const suggestions = await publicSite.get('/api/tender-suggestions').query({ q: 'Facet' }).expect(200);
   assert.ok(suggestions.body.suggestions.some(item => item.href === '/tenders/facet-first'));
   assert.ok(suggestions.body.suggestions.some(item => item.label === 'Facet Department'));
@@ -1161,7 +1162,20 @@ test('website settings update shared contact and branding, protect maintenance c
   for (const url of ['/', '/contact', '/callback']) assert.ok((await request(app).get(url).expect(200)).text.includes(image));
   assert.ok((await manager.get('/admin').expect(200)).text.includes(image));
 
-  const updated = { ...fields, address: '89 Updated Street, Pune', maintenance: 'on', revision: stored.revision };
+  const logoTab = path + '?tab=logo';
+  const layout = { revision: stored.revision, logoWidth: 86, logoHeight: 48, logoMobileWidth: 54, logoMobileHeight: 32,
+    siteNameSize: 24, siteNameMobileSize: 18, logoPlacement: '1', brandAlignment: '1', brandVerticalAlignment: '2',
+    brandOffsetX: -12, brandOffsetY: 8, brandMobileOffsetX: 4, brandMobileOffsetY: -3 };
+  await manager.get(logoTab).expect(200).expect(/Save logo layout/);
+  await post(manager, logoTab, path + '/logo/layout', { ...layout, logoWidth: 1000 }, 422);
+  await post(manager, logoTab, path + '/logo/layout', { ...layout, brandMobileOffsetX: -100 }, 422);
+  await post(manager, logoTab, path + '/logo/layout', layout);
+  const branded = await request(app).get('/').expect(200);
+  assert.match(branded.text, /data-brand-alignment="center"/);
+  assert.match(branded.text, /data-logo-placement="right"/);
+  assert.doesNotMatch(branded.text, /site-brand-name/);
+  await request(app).get('/assets/site-brand.css').expect(200).expect(/--brand-logo-width:86px/).expect(/--brand-logo-mobile-width:54px/).expect(/--brand-offset-x:-12px/).expect(/--brand-mobile-offset-y:-3px/);
+  const updated = { ...fields, address: '89 Updated Street, Pune', maintenance: 'on', revision: stored.revision + 1 };
   await post(manager, path, path, updated);
   await request(app).get('/').expect(503).expect('Retry-After', '1800').expect(/Back after the maintenance window/);
   await request(app).get('/healthz').expect(200).expect({ status: 'ok' });
@@ -1172,9 +1186,32 @@ test('website settings update shared contact and branding, protect maintenance c
   await request(app).get(image).expect(200);
   await manager.get(path + '?tab=maintenance').expect(200).expect(/Enable maintenance mode/);
   await manager.get('/contact').expect(200).expect(/89 Updated Street/);
-  await post(manager, path, path, { ...updated, maintenance: '', revision: stored.revision + 1 });
+  await post(manager, path, path, { ...updated, maintenance: '', revision: stored.revision + 2 });
   const updatedPublic = await request(app).get('/callback').expect(200).expect(/89 Updated Street/);
   assert.doesNotMatch(updatedPublic.text, /45 Example Road/);
+  const wordmarkForm = await manager.get(logoTab).expect(200);
+  const wordmark = await sharp({ create: { width: 240, height: 60, channels: 4, background: { r: 37, g: 37, b: 37, alpha: .5 } } }).png().toBuffer();
+  await manager.post(path + '/wordmark').field('_csrf', csrfToken(wordmarkForm.text)).attach('wordmark', Buffer.from('invalid PNG'), 'name.png').expect(422);
+  await manager.post(path + '/wordmark').field('_csrf', csrfToken(wordmarkForm.text)).attach('wordmark', wordmark, 'name.png').expect(303);
+  const nameSettings = await SiteSettings.findById('site').lean();
+  const wordmarkUrl = '/assets/site-wordmark/' + nameSettings.wordmarkVersion + '.webp';
+  const wordmarkResponse = await request(app).get(wordmarkUrl).expect(200).expect('Content-Type', 'image/webp');
+  assert.equal((await sharp(wordmarkResponse.body).metadata()).hasAlpha, true);
+  const imageBranding = await request(app).get('/').expect(200);
+  assert.ok(imageBranding.text.includes(wordmarkUrl));
+  assert.ok(imageBranding.text.includes(image));
+  assert.doesNotMatch(imageBranding.text, /site-brand-name/);
+  await manager.get('/admin').expect(200).expect(response => assert.ok(response.text.includes(wordmarkUrl)));
+  await post(manager, logoTab, path + '/logo/layout', { ...layout, revision: nameSettings.revision, showSiteName: 'on', wordmarkMode: 'image',
+    wordmarkWidth: 180, wordmarkHeight: 40, wordmarkMobileWidth: 120, wordmarkMobileHeight: 30 });
+  await request(app).get('/assets/site-brand.css').expect(200).expect(/--brand-wordmark-width:180px/);
+  const currentBrand = await SiteSettings.findById('site').lean();
+  await post(manager, logoTab, path + '/logo/layout', { ...layout, revision: currentBrand.revision, showSiteName: 'on', wordmarkMode: 'text', siteName: 'Meridian Tenders' });
+  const textBranding = await request(app).get('/').expect(200).expect(/site-brand-name/);
+  assert.ok(!textBranding.text.includes(wordmarkUrl));
+  await request(app).get(wordmarkUrl).expect(200);
+  await post(manager, logoTab, path + '/wordmark/remove', { confirm: 'yes' });
+  await request(app).get(wordmarkUrl).expect(404);
   await post(manager, path, path + '/logo/remove', { confirm: 'yes' });
   await request(app).get(image).expect(404);
   assert.ok(await Audit.exists({ action: 'site.logo.removed' }));
@@ -1243,13 +1280,13 @@ test('tender attachments support optional uploads, configurable limits and relea
   for (const doc of documents) {
     const download = publicPage + '/documents/' + doc._id;
     const action = edit + '/documents/' + doc._id;
-    await request(app).get(download).expect(404);
+    await request(app).get(download).expect(doc.mediaType === 'image/png' ? 200 : 404);
     if (doc.mediaType !== 'image/png') {
       assert.equal(doc.scan, 'quarantined');
       await post(admin, edit, action, { action: 'release' }, 404);
       // Simulate the successful scanner result in the isolated test database.
       await Attachment.updateOne({ _id: doc._id }, { $set: { scan: 'clean' } });
-    } else assert.equal(doc.scan, 'clean');
+    } else { assert.equal(doc.scan, 'clean'); assert.equal(doc.released, true); }
     await post(admin, edit, action, { action: 'release' });
     await request(app).get(download).expect(200).expect('Content-Type', doc.mediaType)
       .expect('Content-Disposition', /attachment/);

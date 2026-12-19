@@ -5,7 +5,7 @@
   <a class="skip" href="#main">Skip to content</a>
   <div class="workspace-frame">
     <header class="workspace-topbar">
-      <a class="wordmark workspace-brand" href="<%= profile.home %>"><%- include('partials/site-name') %></a>
+      <a class="wordmark workspace-brand" href="<%= profile.home %>" aria-label="<%= site.siteName %>"><%- include('partials/site-name') %></a>
       <div class="workspace-location"><a class="workspace-top-title" href="<%= profile.home %>"><%= profile.title %></a><% if (path !== profile.home) { %><span class="workspace-location-current"><%= title %></span><% } %></div>
       <a class="workspace-site-link button secondary button-sm" href="/">View website <span aria-hidden="true">↗</span></a>
     </header>

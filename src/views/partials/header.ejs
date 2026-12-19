@@ -1,6 +1,6 @@
-<header class="masthead">
+<header class="masthead" data-brand-alignment="<%= site.brandAlignment %>" data-brand-vertical="<%= site.brandVerticalAlignment %>">
   <div class="shell masthead-inner">
-    <a class="wordmark" href="/" aria-label="<%= site.siteName %> home"><%- include('site-name') %></a>
+    <a class="wordmark brand-positioned" href="/" aria-label="<%= site.siteName %> home"><%- include('site-name') %></a>
     <nav class="desktop-nav" aria-label="Main">
       <%- include('navigation') %>
     </nav>

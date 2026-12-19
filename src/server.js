@@ -2,7 +2,7 @@ import { once } from 'node:events';
 import { clearInterval, setInterval } from 'node:timers';
 import mongoose from 'mongoose';
 import { createApp } from './app.js';
-import { cleanupAbandonedUploads } from './attachments.js';
+import { cleanupAbandonedUploads, runAttachmentScanner } from './attachments.js';
 import { loadConfig } from './config.js';
 import { configureDocumentScanner } from './document-scanner.js';
 import { cleanupExpiredTenders, migrateClosingTimestamps } from './tenders.js';
@@ -33,6 +33,7 @@ try {
   const server = createApp(config).listen(config.port, config.bindHost);
   await once(server, 'listening');
   console.log(`Golden Tender listening on port ${config.port}`);
+  const scanner = runAttachmentScanner(config, controller.signal);
   const mail = config.mailWorker === 'inline' ? runMailWorker(config, controller.signal) : undefined;
   // Large multipart uploads may take longer than a fixed total request deadline.
   // Idle connections are still bounded; attachment routes apply their own streaming timeouts.
@@ -61,7 +62,7 @@ try {
       clearInterval(cleanupTimer);
       controller.abort();
       server.close(async () => {
-        await mail;
+        await Promise.all([mail, scanner]);
         await mongoose.disconnect();
         process.exit(0);
       });

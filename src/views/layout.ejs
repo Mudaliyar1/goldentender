@@ -10,7 +10,7 @@
   <footer class="site-footer">
     <div class="shell footer-grid">
       <div class="footer-brand">
-        <a class="wordmark" href="/"><%- include('partials/site-name') %></a>
+        <a class="wordmark" href="/" aria-label="<%= site.siteName %> home"><%- include('partials/site-name') %></a>
         <% if (site.tagline) { %><p><%= site.tagline %></p><% } %>
         <%- include('partials/company-contact') %>
       </div>

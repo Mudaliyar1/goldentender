@@ -28,8 +28,28 @@ export const siteDefaults = Object.freeze({
   maintenance: false, maintenanceMessage: 'We’re carrying out scheduled maintenance. Please check back shortly.',
   attachmentLimit: 10, attachmentMaxMb: 2, attachmentSizeUnit: 'MB',
   mfaRequired: false,
-  logoVersion: '', revision: 0,
+  logoVersion: '', wordmarkVersion: '', wordmarkMode: 'text', revision: 0,
+  wordmarkWidth: 160, wordmarkHeight: 38, wordmarkMobileWidth: 112, wordmarkMobileHeight: 30,
+  showSiteName: true, logoWidth: 42, logoHeight: 36, logoMobileWidth: 32, logoMobileHeight: 28,
+  siteNameSize: 22, siteNameMobileSize: 19,
+  brandOffsetX: 0, brandOffsetY: 0, brandMobileOffsetX: 0, brandMobileOffsetY: 0,
+  logoPlacement: 'left', brandAlignment: 'left', brandVerticalAlignment: 'center',
 });
+
+const brandDimensions = [
+  ['logoWidth', 'Desktop logo width', 16, 300], ['logoHeight', 'Desktop logo height', 16, 160],
+  ['logoMobileWidth', 'Mobile logo width', 16, 200], ['logoMobileHeight', 'Mobile logo height', 16, 120],
+  ['siteNameSize', 'Desktop name size', 12, 48], ['siteNameMobileSize', 'Mobile name size', 12, 32],
+  ['wordmarkWidth', 'Desktop text image width', 16, 300], ['wordmarkHeight', 'Desktop text image height', 12, 160],
+  ['wordmarkMobileWidth', 'Mobile text image width', 16, 200], ['wordmarkMobileHeight', 'Mobile text image height', 12, 120],
+  ['brandOffsetX', 'Desktop horizontal offset', -64, 64], ['brandOffsetY', 'Desktop vertical offset', -40, 40],
+  ['brandMobileOffsetX', 'Mobile horizontal offset', -24, 24], ['brandMobileOffsetY', 'Mobile vertical offset', -24, 24],
+];
+const brandPositions = [
+  ['logoPlacement', 'Logo position relative to name', ['left', 'right', 'top', 'bottom']],
+  ['brandAlignment', 'Header horizontal alignment', ['left', 'center', 'right']],
+  ['brandVerticalAlignment', 'Header vertical alignment', ['top', 'center', 'bottom']],
+];
 
 export const siteSections = [
   { key: 'brand', title: 'Brand and search', fields: [
@@ -104,32 +124,52 @@ export function validateSiteSettings(body) {
 export async function readSite() {
   const record = await SiteSettings.findById(id, Object.keys(siteDefaults).join(' ')).lean();
   const settings = { ...siteDefaults, ...record };
+  if (settings.wordmarkMode !== 'image' || !settings.wordmarkVersion) settings.wordmarkMode = 'text';
+  for (const [key, , min, max] of brandDimensions) {
+    if (!Number.isInteger(settings[key]) || settings[key] < min || settings[key] > max) settings[key] = siteDefaults[key];
+  }
+  for (const [key, , choices] of brandPositions) {
+    if (!choices.includes(settings[key])) settings[key] = siteDefaults[key];
+  }
   return {
     ...settings,
     ...uploadDisplay(settings),
     hasContact: Boolean(settings.legalName || settings.address || settings.phone || settings.contactEmail || settings.gstin
       || settings.supportHours || settings.mapUrl || settings.whatsapp || Object.keys(socialSites).some((key) => settings[key])),
     logoUrl: settings.logoVersion ? `/assets/site-logo/${settings.logoVersion}.webp` : '',
+    wordmarkUrl: settings.wordmarkVersion ? `/assets/site-wordmark/${settings.wordmarkVersion}.webp` : '',
     phoneUrl: settings.phone ? 'tel:' + phoneLink(settings.phone) : '',
     whatsappUrl: settings.whatsapp ? 'https://wa.me/' + settings.whatsapp.replace(/\D/g, '') : '',
     profiles: Object.entries(socialSites).filter(([key]) => settings[key]).map(([key, [label]]) => ({ label, url: settings[key] })),
   };
 }
 
-export async function sendSiteLogo(req, res) {
-  const version = req.params.version;
-  if (!/^[a-f0-9]{64}$/.test(version)) return res.status(404).end();
-  const record = await SiteSettings.findOne({ _id: id, logoVersion: version }).select('+logoBytes');
-  if (!record?.logoBytes) return res.status(404).end();
-  res.type('image/webp').set('Cache-Control', 'public, max-age=31536000, immutable').send(record.logoBytes);
+export async function sendBrandStyles(req, res) {
+  const site = await readSite();
+  res.type('text/css').set('Cache-Control', 'no-cache').send(
+    ':root{' + brandDimensions.map(([key]) => '--brand-' + key.replace(/^brand([A-Z])/, (_, first) => first.toLowerCase()).replace(/[A-Z]/g, letter => '-' + letter.toLowerCase()) + ':' + site[key] + 'px').join(';') + '}'
+  );
 }
+
+function sendBrandImage(kind) {
+  return async (req, res) => {
+    const version = req.params.version;
+    if (!/^[a-f0-9]{64}$/.test(version)) return res.status(404).end();
+    const bytes = kind + 'Bytes';
+    const record = await SiteSettings.findOne({ _id: id, [kind + 'Version']: version }).select('+' + bytes);
+    if (!record?.[bytes]) return res.status(404).end();
+    res.type('image/webp').set('Cache-Control', 'public, max-age=31536000, immutable').send(record[bytes]);
+  };
+}
+export const sendSiteLogo = sendBrandImage('logo');
+export const sendSiteWordmark = sendBrandImage('wordmark');
 
 export function registerSiteSettings(router) {
   const access = permit('settings');
   const render = (res, values = res.locals.site, errors = {}, status = 200, saved = '', tab = 'brand') => {
     const tabs = settingTabs.filter(([key]) => res.locals.user.role === 'superadmin' || !['security', 'uploads'].includes(key));
     if (!tabs.some(([key]) => key === tab)) return res.status(403).page('message', { title: 'Access denied', message: 'This setting is restricted.' });
-    return res.status(status).page('site-settings', { title: 'Website settings', values, errors, groups: siteSections, saved, tabs, tab });
+    return res.status(status).page('site-settings', { title: 'Website settings', values, errors, groups: siteSections, saved, tabs, tab, brandDimensions, brandPositions });
   };
   const superAdmin = (req, res, next) => req.user.role === 'superadmin' ? next()
     : res.status(403).page('message', { title: 'Access denied', message: 'Only super administrators can change this setting.' });
@@ -198,33 +238,80 @@ export function registerSiteSettings(router) {
     }
     res.redirect(303, route + `?tab=${tab || 'brand'}&saved=details`);
   });
-  router.post('/settings/logo', access, guard('UPLOAD'), upload.single('logo'), csrf, async (req, res) => {
-    const file = req.file;
-    let logo;
-    try {
-      if (!validLogoHeader(file)) throw new Error('Unrecognised image type');
-      const image = sharp(file.buffer, { limitInputPixels: 12_000_000, failOn: 'error' });
-      const meta = await image.metadata();
-      if (meta.format !== images[file.mimetype] || (meta.pages || 1) > 1) throw new Error('Invalid image');
-      logo = await image.rotate().resize(640, 320, { fit: 'inside', withoutEnlargement: true }).webp({ quality: 90 }).toBuffer();
-    } catch {
-      return render(res, res.locals.site, { logo: 'Choose a valid, static PNG, JPEG or WebP logo up to 2 MB.' }, 422, '', 'logo');
+  router.post('/settings/logo/layout', access, guard('STAFF_WRITE'), async (req, res) => {
+    const values = { showSiteName: req.body.showSiteName === 'on' };
+    const errors = {};
+    const siteName = req.body.siteName ?? res.locals.site.siteName;
+    if (typeof siteName !== 'string' || !siteName.trim() || siteName.trim().length > 80) errors.siteName = 'Enter a website name of up to 80 characters.';
+    else values.siteName = siteName.trim();
+    const mode = req.body.wordmarkMode ?? res.locals.site.wordmarkMode;
+    if (!['text', 'image'].includes(mode) || (mode === 'image' && !res.locals.site.wordmarkUrl)) errors.wordmarkMode = 'Upload and save a text PNG before choosing the image option.';
+    else values.wordmarkMode = mode;
+    for (const [key, , min, max] of brandDimensions) {
+      const raw = req.body[key];
+      const value = raw === undefined && (min < 0 || key.startsWith('wordmark')) ? res.locals.site[key]
+        : typeof raw === 'string' && /^-?\d+$/.test(raw) ? Number(raw) : NaN;
+      if (!Number.isInteger(value) || value < min || value > max) errors[key] = 'Enter a value from ' + min + ' to ' + max + ' pixels.';
+      else values[key] = value;
     }
-    const logoVersion = createHash('sha256').update(logo).digest('hex');
-    await auditable(req, 'site.logo.updated', async (session) => {
-      await SiteSettings.updateOne({ _id: id }, { $set: { logoVersion, logoBytes: logo }, $inc: { revision: 1 } }, { upsert: true, session });
-      return id;
-    });
+    for (const [key, , choices] of brandPositions) {
+      const raw = req.body[key];
+      const choice = choices.includes(raw) ? raw : typeof raw === 'string' && /^\d$/.test(raw) ? choices[Number(raw)] : undefined;
+      if (!choice) errors[key] = 'Choose a valid position.';
+      else values[key] = choice;
+    }
+    if (Object.keys(errors).length) return render(res, { ...res.locals.site, ...values }, errors, 422, '', 'logo');
+    const revision = Number(req.body.revision);
+    if (!Number.isSafeInteger(revision) || revision < 0) throw workspaceError(409, 'Reload website settings before saving.');
+    try {
+      const target = await auditable(req, 'site.brand-layout.updated', async session => {
+        const result = await SiteSettings.updateOne({ _id: id, revision }, { $set: values, $inc: { revision: 1 } },
+          { upsert: revision === 0, session });
+        return result.matchedCount || result.upsertedCount ? id : null;
+      });
+      if (!target) throw workspaceError(409, 'Website settings changed. Reload the page before saving again.');
+    } catch (error) {
+      if (error.code === 11000) throw workspaceError(409, 'Website settings changed. Reload the page before saving again.');
+      throw error;
+    }
     res.redirect(303, route + '?tab=logo&saved=logo');
   });
-  router.post('/settings/logo/remove', access, guard('UPLOAD'), async (req, res) => {
-    if (req.body.confirm !== 'yes') return render(res, res.locals.site, { logo: 'Confirm that you want to remove the current logo.' }, 422, '', 'logo');
-    await auditable(req, 'site.logo.removed', async (session) => {
-      const result = await SiteSettings.updateOne({ _id: id, logoVersion: { $type: 'string' } }, {
-        $unset: { logoBytes: '', logoVersion: '' }, $inc: { revision: 1 },
-      }, { session });
-      return result.modifiedCount ? id : null;
+  for (const kind of ['logo', 'wordmark']) {
+    const wordmark = kind === 'wordmark';
+    const label = wordmark ? 'text PNG' : 'logo';
+    const versionField = kind + 'Version';
+    const bytesField = kind + 'Bytes';
+    router.post('/settings/' + kind, access, guard('UPLOAD'), upload.single(kind), csrf, async (req, res) => {
+      const file = req.file;
+      let bytes;
+      try {
+        if (!validLogoHeader(file) || (wordmark && file.mimetype !== 'image/png')) throw new Error('Unrecognised image type');
+        const image = sharp(file.buffer, { limitInputPixels: 12_000_000, failOn: 'error' });
+        const meta = await image.metadata();
+        if (meta.format !== images[file.mimetype] || (meta.pages || 1) > 1) throw new Error('Invalid image');
+        bytes = await image.rotate().resize(640, 320, { fit: 'inside', withoutEnlargement: true })
+          .webp(wordmark ? { lossless: true } : { quality: 90 }).toBuffer();
+      } catch {
+        const message = wordmark ? 'Choose a valid, static PNG text image up to 2 MB.' : 'Choose a valid, static PNG, JPEG or WebP logo up to 2 MB.';
+        return render(res, res.locals.site, { [kind]: message }, 422, '', 'logo');
+      }
+      const values = { [versionField]: createHash('sha256').update(bytes).digest('hex'), [bytesField]: bytes };
+      if (wordmark) Object.assign(values, { wordmarkMode: 'image', showSiteName: true });
+      await auditable(req, 'site.' + kind + '.updated', async session => {
+        await SiteSettings.updateOne({ _id: id }, { $set: values, $inc: { revision: 1 } }, { upsert: true, session });
+        return id;
+      });
+      res.redirect(303, route + '?tab=logo&saved=logo');
     });
-    res.redirect(303, route + '?tab=logo&saved=logo');
-  });
+    router.post('/settings/' + kind + '/remove', access, guard('UPLOAD'), async (req, res) => {
+      if (req.body.confirm !== 'yes') return render(res, res.locals.site, { [kind]: 'Confirm that you want to remove the current ' + label + '.' }, 422, '', 'logo');
+      await auditable(req, 'site.' + kind + '.removed', async session => {
+        const change = { $unset: { [versionField]: '', [bytesField]: '' }, $inc: { revision: 1 } };
+        if (wordmark) change.$set = { wordmarkMode: 'text' };
+        const result = await SiteSettings.updateOne({ _id: id, [versionField]: { $type: 'string' } }, change, { session });
+        return result.modifiedCount ? id : null;
+      });
+      res.redirect(303, route + '?tab=logo&saved=logo');
+    });
+  }
 }

@@ -25,7 +25,7 @@
   <section class="workspace-panel settings-block" aria-labelledby="logo-title">
     <h2 id="logo-title">Website logo</h2>
     <% if (site.logoUrl) { %><img class="settings-logo-preview" src="<%= site.logoUrl %>" alt="Current website logo">
-    <% } else { %><p class="muted">The website name is displayed as a wordmark.</p><% } %>
+    <% } else { %><p class="muted">Upload a separate logo image to display with your website name.</p><% } %>
     <% if (errors.logo) { %><p class="field-error"><%= errors.logo %></p><% } %>
     <form action="/admin/settings/logo" method="post" enctype="multipart/form-data" class="workspace-actions">
       <%- include('../partials/csrf') %>
@@ -39,6 +39,88 @@
         <button class="button secondary danger-text" type="submit">Remove logo</button>
       </form>
     <% } %>
+  </section>
+  <section class="workspace-panel settings-block" aria-labelledby="wordmark-title">
+    <h2 id="wordmark-title">Website name image (PNG)</h2>
+    <p class="muted">Upload a transparent PNG containing your brand text. You can switch between this image and typed website text in the layout settings.</p>
+    <% if (site.wordmarkUrl) { %><img class="settings-logo-preview settings-wordmark-preview" src="<%= site.wordmarkUrl %>" alt="Current website name image"><% } %>
+    <% if (errors.wordmark) { %><p class="field-error"><%= errors.wordmark %></p><% } %>
+    <form action="/admin/settings/wordmark" method="post" enctype="multipart/form-data" class="workspace-actions">
+      <%- include('../partials/csrf') %>
+      <label><span>Upload a text PNG up to 2 MB</span><input type="file" name="wordmark" accept="image/png" required></label>
+      <button class="button" type="submit">Save text PNG</button>
+    </form>
+    <% if (site.wordmarkUrl) { %>
+      <form action="/admin/settings/wordmark/remove" method="post" class="workspace-actions">
+        <%- include('../partials/csrf') %>
+        <label class="checkbox"><input type="checkbox" name="confirm" value="yes" required> Remove the text PNG</label>
+        <button class="button secondary danger-text" type="submit">Remove text PNG</button>
+      </form>
+    <% } %>
+  </section>
+  <section class="workspace-panel settings-block">
+    <h2>Logo and website name layout</h2>
+    <form action="/admin/settings/logo/layout" method="post" class="site-settings-form" data-brand-layout-form>
+      <%- include('../partials/csrf') %>
+      <input type="hidden" name="revision" value="<%= values.revision %>">
+      <div class="brand-layout-editor">
+        <aside class="brand-preview-panel" data-brand-preview-panel>
+          <div class="brand-preview-heading">
+            <h3>Live preview</h3>
+            <div class="brand-preview-switch" role="group" aria-label="Preview device">
+              <button type="button" data-preview-switch="desktop" aria-pressed="true">Desktop</button>
+              <button type="button" data-preview-switch="mobile" aria-pressed="false">Mobile</button>
+            </div>
+          </div>
+          <% for (const device of ['desktop', 'mobile']) { %>
+            <div class="settings-brand-preview" data-brand-device="<%= device %>" data-brand-alignment="<%= values.brandAlignment %>" data-brand-vertical="<%= values.brandVerticalAlignment %>" <% if (device === 'mobile') { %>hidden<% } %>>
+              <div class="brand-preview-header">
+                <span class="wordmark brand-positioned" aria-label="<%= site.siteName %>"><%- include('../partials/site-name', { site: { ...site, ...values }, brandPreview: true }) %></span>
+              </div>
+              <div class="brand-preview-caption"><%= device === 'desktop' ? 'Desktop header branding' : 'Mobile header branding' %></div>
+            </div>
+          <% } %>
+          <p class="muted" data-preview-image-status hidden></p>
+          <p class="muted">Changes appear here instantly. Save logo layout to publish them.</p>
+        </aside>
+        <div class="brand-layout-controls">
+          <label class="checkbox"><input type="checkbox" name="showSiteName" <%= values.showSiteName ? 'checked' : '' %>> Show website name beside the logo</label>
+          <label><span>Website name</span><input type="text" name="siteName" maxlength="80" value="<%= values.siteName %>" required><% if (errors.siteName) { %><span class="field-error"><%= errors.siteName %></span><% } %></label>
+          <label><span>Website name display</span><select name="wordmarkMode"><option value="text" <%= values.wordmarkMode === 'text' ? 'selected' : '' %>>Typed text</option><option value="image" <%= values.wordmarkMode === 'image' ? 'selected' : '' %> <%= values.wordmarkUrl ? '' : 'disabled' %>>Text PNG image</option></select><% if (errors.wordmarkMode) { %><span class="field-error"><%= errors.wordmarkMode %></span><% } %></label>
+          <% for (const [device, title] of [['desktop', 'Desktop'], ['mobile', 'Mobile']]) { %>
+            <fieldset class="brand-slider-group"><legend><%= title %> branding</legend>
+              <div class="brand-slider-grid">
+                <% for (const [key, label, min, max] of brandDimensions.filter(([key]) => key.includes('Mobile') === (device === 'mobile'))) { %>
+                  <div class="brand-slider" <% if (key.startsWith('siteName') || key.startsWith('wordmark')) { %>data-name-style="<%= key.startsWith('wordmark') ? 'image' : 'text' %>"<% } %>>
+                    <div class="brand-slider-top">
+                      <label for="brand-<%= key %>"><%= label.replace(/^(Desktop|Mobile) /, '').replace(/^./, letter => letter.toUpperCase()) %></label>
+                      <span class="brand-exact-value" data-exact-wrapper hidden><input type="number" data-brand-exact="<%= key %>" aria-label="<%= label %> in pixels" value="<%= values[key] %>" min="<%= min %>" max="<%= max %>" step="1" required disabled><span>px</span></span>
+                    </div>
+                    <input type="range" id="brand-<%= key %>" name="<%= key %>" value="<%= values[key] %>" min="<%= min %>" max="<%= max %>" step="1" data-brand-device-control="<%= device %>" data-brand-dimension>
+                    <div class="brand-slider-labels" aria-hidden="true"><span><%= min %> px</span><span><%= max %> px</span></div>
+                    <% if (errors[key]) { %><span class="field-error"><%= errors[key] %></span><% } %>
+                  </div>
+                <% } %>
+              </div>
+            </fieldset>
+          <% } %>
+          <fieldset class="brand-slider-group"><legend>Header placement</legend>
+            <div class="brand-slider-grid">
+              <% for (const [key, label, choices] of brandPositions) { %>
+                <div class="brand-slider">
+                  <label for="brand-<%= key %>"><span><%= label %></span><output for="brand-<%= key %>" data-range-value="<%= key %>"><%= values[key][0].toUpperCase() + values[key].slice(1) %></output></label>
+                  <input type="range" id="brand-<%= key %>" name="<%= key %>" value="<%= choices.indexOf(values[key]) %>" min="0" max="<%= choices.length - 1 %>" step="1" data-brand-position="<%= JSON.stringify(choices) %>" aria-valuetext="<%= values[key] %>">
+                  <div class="brand-slider-labels" aria-hidden="true"><% for (const choice of choices) { %><span><%= choice[0].toUpperCase() + choice.slice(1) %></span><% } %></div>
+                  <% if (errors[key]) { %><span class="field-error"><%= errors[key] %></span><% } %>
+                </div>
+              <% } %>
+            </div>
+            <p class="muted">Offset sliders fine-tune the spacing around the selected position within the available header space.</p>
+          </fieldset>
+          <div><button class="button" type="submit">Save logo layout</button></div>
+        </div>
+      </div>
+    </form>
   </section>
   <% } else { %>
   <form action="/admin/settings" method="post" class="site-settings-form">

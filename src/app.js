@@ -20,7 +20,7 @@ import { workspaceRouter } from './workspaces.js';
 import { onboardingRouter } from './onboarding.js';
 import { assignableRoles, canDeleteAccount, canEditRole, canManageAccount, staffInviteRouter } from './staff-access.js';
 import { accountStatus, accountStatusLabels } from './workspace-filters.js';
-import { readSite, sendSiteLogo, siteDefaults } from './site-settings.js';
+import { readSite, sendBrandStyles, sendSiteLogo, sendSiteWordmark, siteDefaults } from './site-settings.js';
 import { createTraffic, guard } from './traffic.js';
 
 const assetDirectory = new URL('../public/assets/', import.meta.url);
@@ -106,7 +106,7 @@ export function createApp(config, options = {}) {
       const index = !workspace && config.indexing && data.index === true;
       if (!index) res.set('X-Robots-Tag', 'noindex, nofollow');
       else if (data.canonical) res.set('Link', `<${config.origin + data.canonical}>; rel="canonical"`);
-      const site = res.locals.site || { ...siteDefaults, profiles: [], logoUrl: '' };
+      const site = res.locals.site || { ...siteDefaults, profiles: [], logoUrl: '', wordmarkUrl: '' };
       const description = data.description || site.seoDescription || siteDefaults.seoDescription;
       const structuredData = !workspace && data.canonical
         ? buildJsonLd({
@@ -131,6 +131,8 @@ export function createApp(config, options = {}) {
     next();
   });
   app.get('/assets/site-logo/:version.webp', sendSiteLogo);
+  app.get('/assets/site-wordmark/:version.webp', sendSiteWordmark);
+  app.get('/assets/site-brand.css', sendBrandStyles);
   const pageLimit = guard('PAGE');
   app.use((req, res, next) => {
     const browserPage = ['GET', 'HEAD'].includes(req.method)
@@ -163,7 +165,7 @@ export function createApp(config, options = {}) {
   });
   app.use(unsubscribeRouter(config));
   app.use((req, res, next) => {
-    const staffUpload = /^\/admin\/(?:imports|settings\/logo|tenders\/(?:new|[a-f0-9]{24}(?:\/documents)?))\/?$/i.test(req.path);
+    const staffUpload = /^\/admin\/(?:imports|settings\/(?:logo|wordmark)|tenders\/(?:new|[a-f0-9]{24}(?:\/documents)?))\/?$/i.test(req.path);
     if (req.method === 'POST' && staffUpload && req.is('multipart/form-data')) return next();
     csrf(req, res, next);
   });

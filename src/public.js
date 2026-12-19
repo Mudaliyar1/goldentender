@@ -164,7 +164,11 @@ export function publicRouter(config) {
       next: page < pages ? `/?page=${page + 1}` : '',
     } : null;
     res.page('home', { title: 'Find tenders in India', description: 'Search Indian tender notices by keyword, reference, location or issuing authority.',
-      canonical: '/', index: indexed(req), notices: notices.map(publicNotice), popularCategories: groups[0]?.values || [], pager, totalCount,
+      canonical: '/', index: indexed(req), notices: notices.map(publicNotice),
+      suggestionPhrases: [...new Set([
+        ...(groups[0]?.values || []).map(category => category.name),
+        ...notices.map(record => publicNotice(record).title),
+      ].filter(Boolean).map(value => value.split(/\s+/).slice(0, 2).join(' ')))], pager, totalCount,
       testimonials: parseTestimonials(testimonialContent?.body) || [], testimonialTitle: testimonialContent?.title || 'Customer testimonials', section: 'home' });
   });
   router.get('/api/tender-suggestions', guard('SEARCH'), async (req, res) => {
@@ -174,7 +178,6 @@ export function publicRouter(config) {
     const now = new Date();
     const filter = tenderQuery({ q }, 'regex', now);
     const pattern = new RegExp(escapePattern(q), 'i');
-    if (filter.$or?.some(clause => clause.title)) filter.$or.push(...['category', 'department', 'state', 'city'].map(field => ({ [field]: pattern })));
     const rows = await Tender.find({ ...filter, ...visibility(now) }, listFields).sort({ publishedAt: -1, _id: -1 }).limit(12).maxTimeMS(3000).lean();
     const suggestions = [];
     const seen = new Set();

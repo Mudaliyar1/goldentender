@@ -115,7 +115,7 @@ export const Attachment = model('Attachment', {
   filename: String, mediaType: String,
   storageId: Schema.Types.ObjectId,
   scan: { type: String, enum: ['quarantined', 'clean', 'blocked'], default: 'quarantined' },
-  released: { type: Boolean, default: false }, scannedAt: Date,
+  released: { type: Boolean, default: false }, scannedAt: Date, scanAttemptedAt: Date,
 });
 Attachment.schema.index({ tender: 1, checksum: 1 }, { unique: true });
 Attachment.schema.index({ tender: 1, scan: 1, released: 1 });
@@ -145,6 +145,11 @@ export const SiteSettings = model('SiteSettings', {
   attachmentLimit: Number, attachmentMaxMb: Number, attachmentSizeUnit: String,
   mfaRequired: Boolean,
   logoVersion: String, logoBytes: { type: Buffer, select: false },
+  wordmarkVersion: String, wordmarkBytes: { type: Buffer, select: false }, wordmarkMode: String,
+  wordmarkWidth: Number, wordmarkHeight: Number, wordmarkMobileWidth: Number, wordmarkMobileHeight: Number,
+  showSiteName: Boolean, logoWidth: Number, logoHeight: Number, logoMobileWidth: Number, logoMobileHeight: Number,
+  siteNameSize: Number, siteNameMobileSize: Number, brandOffsetX: Number, brandOffsetY: Number,
+  brandMobileOffsetX: Number, brandMobileOffsetY: Number, logoPlacement: String, brandAlignment: String, brandVerticalAlignment: String,
 });
 export const Audit = model('Audit', { actor: ref('User'), action: String, target: String, detail: String });
 Audit.schema.index({ createdAt: -1 });

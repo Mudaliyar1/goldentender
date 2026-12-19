@@ -4,22 +4,14 @@
       <h1 id="home-title">Find tenders <span>in India.</span></h1>
       <p>Discover the right procurement opportunities for your business.</p>
     </div>
-    <div class="home-search-wrap" data-suggestion-root>
+    <div class="home-search-wrap" data-suggestion-root data-phrases="<%= JSON.stringify(suggestionPhrases) %>">
       <form class="home-search-console" action="/tenders" method="get" role="search" data-home-search autocomplete="off">
         <label class="sr-only" for="home-search">Search tenders</label>
-        <div class="home-search-input"><span class="home-search-icon" aria-hidden="true"></span><input id="home-search" name="q" type="search" maxlength="120" placeholder="Search keyword or reference" role="combobox" aria-autocomplete="list" aria-controls="home-suggestions" aria-expanded="false" autocomplete="off"></div>
+        <div class="home-search-input"><span class="home-search-icon" aria-hidden="true"></span><div class="home-input-field"><span class="home-input-completion" aria-hidden="true"><span data-completion-prefix></span><span data-completion-suffix></span></span><input id="home-search" name="q" type="search" maxlength="120" placeholder="Search keyword or reference" aria-autocomplete="inline" autocomplete="off"></div><button class="home-use-suggestion" type="button" data-use-suggestion hidden aria-label="Use suggested search" title="Use suggested search">↵</button></div>
         <button type="submit" class="button">Search tenders <span aria-hidden="true">→</span></button>
       </form>
-      <div class="home-suggestion-panel" data-suggestion-panel hidden>
-        <p class="home-suggestion-label">Suggested tenders and categories</p>
-        <ul id="home-suggestions" role="listbox" aria-label="Search suggestions"></ul>
-        <p class="home-suggestion-empty" data-suggestion-empty hidden>No matching suggestions. Try searching for all matching tenders.</p>
-      </div>
       <span class="sr-only" role="status" data-suggestion-status></span>
     </div>
-    <% if (popularCategories.length) { %><nav class="home-search-topics" aria-label="Popular categories"><span>Popular categories</span>
-      <% for (const category of popularCategories) { %><a href="<%= searchUrl({ category: category.name }) %>"><%= category.name %></a><% } %>
-    </nav><% } %>
   </div>
 </section>
 

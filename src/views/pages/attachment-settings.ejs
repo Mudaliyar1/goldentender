@@ -22,7 +22,7 @@
   </section>
   <section class="workspace-panel reading section-space">
     <h2>Document scanner</h2>
-    <% if (config.attachmentScannerEnabled) { %><p><strong><%= config.attachmentScannerName %></strong> detected. Uploaded documents must pass scanning and be released before users can download them.</p>
-    <% } else { %><p>Scanner not configured. Set <code>CLAMSCAN_PATH</code> to enable scanning and release of PDF and Word uploads.</p><% } %>
+    <% if (config.attachmentScannerEnabled) { %><p><strong><%= config.attachmentScannerName %></strong> detected. Pending documents are automatically scanned and released for download when clean.</p>
+    <% } else { %><p>Scanner not detected on this server. Run a scanner-enabled worker connected to the same database, or configure <code>CLAMSCAN_PATH</code> here.</p><% } %>
     <% if (config.attachmentScannerKind === 'clamav') { %><p class="muted">ClamAV scans documents up to 2 GB. Documents above its scanning capacity remain private.</p><% } %>
   </section>

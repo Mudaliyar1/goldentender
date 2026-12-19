@@ -1,2 +1,10 @@
-<% if (site.logoUrl) { %><img class="site-logo" src="<%= site.logoUrl %>" alt="" width="42" height="36"><% } else if (site.siteName === 'Golden Tender') { %><span class="brand-initial" aria-hidden="true">GT</span><% } %>
-<% if (site.siteName === 'Golden Tender') { %><span class="brand-text">Golden <b>Tender</b></span><% } else { %><span class="custom-site-name"><%= site.siteName %></span><% } %>
+<% const liveBrand = typeof brandPreview !== 'undefined' && brandPreview;
+   const imageName = site.wordmarkMode === 'image' && !!site.wordmarkUrl; %>
+<span class="site-brand" data-logo-placement="<%= site.logoPlacement %>">
+  <% if (site.logoUrl) { %><img class="site-logo" src="<%= site.logoUrl %>" alt="" width="<%= site.logoWidth %>" height="<%= site.logoHeight %>" <% if (liveBrand) { %>data-preview-saved-logo<% } %>>
+  <% } else if (liveBrand || site.siteName === 'Golden Tender' || !site.showSiteName) { %><span class="brand-initial" aria-hidden="true" <% if (liveBrand) { %>data-preview-initial <% if (site.siteName !== 'Golden Tender' && site.showSiteName) { %>hidden<% } %><% } %>><%= site.siteName.split(/\s+/).slice(0, 2).map(word => word[0]).join('').toUpperCase() %></span><% } %>
+  <% if (liveBrand) { %><canvas class="site-logo" data-preview-upload="logo" hidden aria-hidden="true"></canvas><% } %>
+  <% if ((site.showSiteName && !imageName) || liveBrand) { %><span class="site-brand-name <%= site.siteName === 'Golden Tender' ? 'brand-text' : 'custom-site-name' %>" <% if (liveBrand && (!site.showSiteName || imageName)) { %>hidden<% } %>><% if (site.siteName === 'Golden Tender') { %>Golden <b>Tender</b><% } else { %><%= site.siteName %><% } %></span><% } %>
+  <% if (site.wordmarkUrl && ((site.showSiteName && imageName) || liveBrand)) { %><img class="site-wordmark" src="<%= site.wordmarkUrl %>" alt="<%= site.siteName %>" width="<%= site.wordmarkWidth %>" height="<%= site.wordmarkHeight %>" <% if (liveBrand) { %>data-preview-saved-wordmark <%= !site.showSiteName || !imageName ? 'hidden' : '' %><% } %>><% } %>
+  <% if (liveBrand) { %><canvas class="site-wordmark" data-preview-upload="wordmark" hidden aria-hidden="true"></canvas><% } %>
+</span>

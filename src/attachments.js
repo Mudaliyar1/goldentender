@@ -237,7 +237,7 @@ export async function saveAttachments(actor, tender, files, session) {
   }
   const records = await Attachment.insertMany(files.map(file => ({
     tender, uploader: actor, label: file.label, filename: file.filename, mediaType: file.mediaType,
-    size: file.size, storageId: file.storageId, checksum: file.checksum, scan: file.scan,
+    size: file.size, storageId: file.storageId, checksum: file.checksum, scan: file.scan, released: file.scan === 'clean',
   })), { session });
   await Audit.insertMany(records.map(record => ({
     actor, action: 'attachment.uploaded', target: String(record._id), detail: String(tender),
@@ -282,6 +282,51 @@ async function scanWithDefender(executable, file) {
       return 'clean';
     } finally { clearTimeout(timeout); }
   } finally { await removeTemp(path); }
+}
+
+async function scanDocument(config, file) {
+  return config.scannerKind === 'defender' ? scanWithDefender(config.scanner, file) : scanFile(config.scanner, file);
+}
+
+export async function scanPendingAttachments(config, limit = 5) {
+  if (!config.scanner) return { scanned: 0, released: 0, failed: 0 };
+  const counts = { scanned: 0, released: 0, failed: 0 };
+  const filter = { scan: 'quarantined', $or: [{ scanAttemptedAt: null }, { scanAttemptedAt: { $lt: new Date(Date.now() - 15 * 60_000) } }] };
+  if (config.scannerKind !== 'defender') filter.size = { $lte: 2 * 1024 * mb };
+  for (let i = 0; i < limit; i++) {
+    const file = await Attachment.findOneAndUpdate(filter, { $set: { scanAttemptedAt: new Date() } }, { sort: { createdAt: 1 }, returnDocument: 'after' }).select('+bytes');
+    if (!file) break;
+    try {
+      const scan = await scanDocument(config, file);
+      const updated = await recordChange(file.uploader, file.tender, 'scan-release', async session => {
+        const result = await Attachment.updateOne({ _id: file._id, scan: 'quarantined' }, {
+          $set: { scan, scannedAt: new Date(), released: scan === 'clean' },
+        }, { session });
+        return result.matchedCount && file._id;
+      });
+      if (updated) {
+        counts.scanned++;
+        if (scan === 'clean') counts.released++;
+      }
+    } catch (error) {
+      counts.failed++;
+      console.error('Attachment scan did not complete', error.code || error.name);
+    }
+  }
+  return counts;
+}
+
+export async function runAttachmentScanner(config, signal) {
+  if (!config.scanner) return;
+  while (!signal.aborted) {
+    await scanPendingAttachments(config).catch(error => console.error('Attachment scanning failed', error.code || error.name));
+    if (signal.aborted) break;
+    await new Promise(resolve => {
+      const finish = () => { clearTimeout(timer); signal.removeEventListener('abort', finish); resolve(); };
+      const timer = setTimeout(finish, 30_000);
+      signal.addEventListener('abort', finish, { once: true });
+    });
+  }
 }
 
 async function recordChange(actor, tender, action, mutation) {
@@ -352,8 +397,7 @@ export function attachmentRouter(config) {
       if (config.scannerKind !== 'defender' && file.size > 2 * 1024 * mb) return feedback(res, 'This file exceeds the document scanner’s 2 GB capacity and remains private.', 422);
       try {
         req.setTimeout(0);
-        const scan = config.scannerKind === 'defender'
-          ? await scanWithDefender(config.scanner, file) : await scanFile(config.scanner, file);
+        const scan = await scanDocument(config, file);
         values = { scan, scannedAt: new Date(), released: scan === 'clean' && action === 'scan-release' };
       } catch {
         return feedback(res, 'The scanner did not complete. This document remains in quarantine.', 503);
