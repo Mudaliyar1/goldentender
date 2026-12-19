@@ -86,6 +86,14 @@ export function createApp(config, options = {}) {
       next();
     });
   }
+  const verificationFiles = express.static(fileURLToPath(new URL('../public/', import.meta.url)), {
+    index: false, redirect: false,
+    setHeaders: (res) => res.setHeader('X-Robots-Tag', 'noindex'),
+  });
+  app.use((req, res, next) => {
+    if (/^\/google[a-z0-9_-]+\.html$/i.test(req.path)) return verificationFiles(req, res, next);
+    next();
+  });
   app.use('/assets', express.static(fileURLToPath(assetDirectory), { maxAge: config.production ? '1h' : 0, index: false, redirect: false }));
   app.use((req, res, next) => {
     res.set('Cache-Control', 'private, no-store');

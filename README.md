@@ -42,6 +42,7 @@ Golden Tender is an English-language tender research application for India. Visi
 | 18 Dec 2026 | Refined the image-free discovery portal after reviewing established tender services. Added a compact live search overview, bid values in notice listings, grouped search filters, a structured tender detail sheet with section navigation and document actions, and locally hosted Inter typography. |
 | 18 Dec 2026 | Refined the homepage into a split search and live activity layout, with collapsible mobile filters, directory shortcuts and counts, a concise recent-tender register, and an expandable popular-listings panel. |
 | 19 Dec 2026 | Simplified the homepage around a centered search, live autocomplete based on visible tenders, three recent notices, and service guidance. Added an approved homepage testimonial editor under Public Content; the section only renders after real testimonials are published. |
+| 19 Dec 2026 | Added hosting-independent Google Search Console HTML verification at the website root. Verification files are served directly from `public/` without a hardcoded hostname. |
 
 This file is the project guide and change log. Keep the table current when you change application behavior, infrastructure, or verification status.
 
@@ -175,6 +176,9 @@ The browser displays the native XML tree. Each eligible URL includes its locatio
 `APP_ORIGIN` is the canonical host. The production site uses `/sitemap.xml` at that origin. The unfiltered `/tenders` directory and eligible `/browse` pages can be indexed. Search queries, filters, sorting, pagination, account pages and staff pages carry `noindex`. Query and pagination variants carry the canonical directory or landing URL. Browse category indexes need at least one approved directory entry with a genuine published notice. Individual browse landings need at least three genuine published notices in scope. Closed and expired published notices remain available for research. Drafts, archived, deleted and restricted notices return 404. Use a permanent redirect only when an old URL has an equivalent replacement.
 
 Sitemaps use published public data and cache each result in the web instance for `SITEMAP_CACHE_MS`, 60 seconds by default. An unpublished URL leaves every cached sitemap within one cache interval and its detail page returns 404 immediately. XML files contain up to 5,000 URLs per part. Tender `lastmod` uses the public publication timestamp when recorded. Query URLs remain crawlable so crawlers can read `noindex`. [Google indexing directives](https://developers.google.com/search/docs/crawling-indexing/block-indexing)
+
+
+Google Search Console HTML verification files can be placed unchanged in `public/` using their original `google…html` filenames. They are available at the root of the configured public host, independent of the hosting provider. Keep the files deployed after verification. The sitemap and canonical origin continue to use `APP_ORIGIN`.
 
 For private staging, leave `ALLOW_INDEXING=false` and set `STAGING_PASSWORD` to a separate secret over HTTPS. The Basic authentication username is `staging`. `/healthz` remains available for the host. After deploying production, verify the canonical HTTPS property in Search Console, open **Sitemaps**, and submit `/sitemap.xml`. Submission is pending. [Search Console sitemap submission](https://developers.google.com/search/docs/crawling-indexing/sitemaps/build-sitemap#submit)
 
