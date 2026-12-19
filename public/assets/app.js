@@ -5,6 +5,86 @@ if (homeSearch) {
   });
 }
 
+// Live tender completion on the homepage. Results are plain text and same-origin links.
+const suggestionRoot = document.querySelector('[data-suggestion-root]');
+if (suggestionRoot && homeSearch) {
+  const input = homeSearch.querySelector('input[name="q"]');
+  const panel = suggestionRoot.querySelector('[data-suggestion-panel]');
+  const list = suggestionRoot.querySelector('[role="listbox"]');
+  const empty = suggestionRoot.querySelector('[data-suggestion-empty]');
+  const status = suggestionRoot.querySelector('[data-suggestion-status]');
+  let request, timer, active = -1, suggestions = [];
+  const close = () => {
+    panel.hidden = true;
+    input.setAttribute('aria-expanded', 'false');
+    input.removeAttribute('aria-activedescendant');
+    active = -1;
+  };
+  const activate = index => {
+    active = index;
+    [...list.children].forEach((option, position) => option.setAttribute('aria-selected', String(position === active)));
+    if (active >= 0) {
+      input.setAttribute('aria-activedescendant', list.children[active].id);
+      list.children[active].scrollIntoView({ block: 'nearest' });
+    } else input.removeAttribute('aria-activedescendant');
+  };
+  const render = items => {
+    if (document.activeElement !== input) return;
+    suggestions = items.filter(item => typeof item.href === 'string' && /^\/tenders(?:[/?]|$)/.test(item.href));
+    list.replaceChildren(...suggestions.map((item, index) => {
+      const option = document.createElement('li');
+      option.id = `home-suggestion-${index}`;
+      option.setAttribute('role', 'option');
+      option.setAttribute('aria-selected', 'false');
+      const label = document.createElement('strong');
+      label.textContent = item.label;
+      const meta = document.createElement('small');
+      meta.textContent = item.meta;
+      option.append(label, meta);
+      option.addEventListener('pointerdown', event => event.preventDefault());
+      option.addEventListener('click', () => window.location.assign(item.href));
+      return option;
+    }));
+    activate(-1);
+    empty.hidden = suggestions.length > 0;
+    panel.hidden = false;
+    input.setAttribute('aria-expanded', 'true');
+    status.textContent = `${suggestions.length} suggestions available`;
+  };
+  const update = () => {
+    window.clearTimeout(timer);
+    request?.abort();
+    close();
+    const q = input.value.trim();
+    if (q.length < 2) return;
+    timer = window.setTimeout(async () => {
+      request = new window.AbortController();
+      const signal = request.signal;
+      try {
+        const response = await window.fetch(`/api/tender-suggestions?q=${encodeURIComponent(q)}`, { signal, headers: { Accept: 'application/json' } });
+        if (!response.ok) return;
+        const data = await response.json();
+        if (!signal.aborted && input.value.trim() === q && Array.isArray(data.suggestions)) render(data.suggestions);
+      } catch { /* The ordinary search form remains available. */ }
+    }, 220);
+  };
+  input.addEventListener('input', update);
+  input.addEventListener('focus', update);
+  input.addEventListener('blur', () => { window.clearTimeout(timer); request?.abort(); close(); });
+  input.addEventListener('keydown', event => {
+    if (event.key === 'Escape') { window.clearTimeout(timer); request?.abort(); close(); return; }
+    if (panel.hidden || !suggestions.length) return;
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      const next = event.key === 'ArrowDown' ? (active + 1) % suggestions.length : active <= 0 ? suggestions.length - 1 : active - 1;
+      activate(next);
+    } else if (event.key === 'Enter' && active >= 0) {
+      event.preventDefault();
+      window.location.assign(suggestions[active].href);
+    }
+  });
+}
+
 const noticeSections = document.querySelector('.notice-section-nav');
 if (noticeSections) {
   const syncNoticeSection = () => {

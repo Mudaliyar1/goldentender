@@ -1,17 +1,17 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { Attachment, Content, Directory, Enquiry, Tender } from './db.js';
-import { contentTitles } from './admin.js';
+import { contentTitles, parseTestimonials } from './admin.js';
 import { emailField, nameField } from './auth.js';
 import { objectId } from './security.js';
 import { guard } from './traffic.js';
-import { directoryKinds, findTenders, listFields, publicFields, publicNotice, publicScope, redactReference, slugify, statuses, textFilters, urlSafe } from './tenders.js';
+import { clean, directoryKinds, escapePattern, findTenders, listFields, publicFields, publicNotice, publicScope, redactReference, searchUrl, slugify, statuses, tenderQuery, textFilters, urlSafe } from './tenders.js';
 import { attachmentFields, sendAttachment } from './attachments.js';
 import { createSeo, geoMeta, indexableKinds, landingLink, parentKind, seoScope } from './seo.js';
 
 const browseLabels = { state: 'States', city: 'Cities and districts', dept: 'Departments', category: 'Categories',
   subcategory: 'Subcategories', authority: 'Issuing authorities', source: 'Sources' };
-const homeDirectory = ['state', 'dept', 'category', 'authority'];
+const homeDirectory = ['category'];
 const childKind = { state: 'city', category: 'subcategory' };
 const homeCrumb = { href: '/', name: 'Home' };
 const browseCrumb = { href: '/browse', name: 'Browse tenders' };
@@ -91,7 +91,7 @@ const contentSections = {
   ],
 };
 
-const homePageSize = 6;
+const homePageSize = 3;
 const browsePageSize = 24;
 const parsePageNumber = (value) => typeof value === 'string' && /^[1-9]\d{0,3}$/.test(value) ? Math.min(200, Number(value)) : 1;
 
@@ -134,8 +134,8 @@ async function noticeBrowseLinks(tender) {
 }
 
 const optionOrder = new Intl.Collator('en-IN', { numeric: true });
-async function searchOptions(scope, fixed = {}, requested = [...Object.keys(textFilters), 'status']) {
-  const fields = requested.filter((field) => !Object.hasOwn(fixed, field));
+async function searchOptions(scope, fixed = {}) {
+  const fields = [...Object.keys(textFilters), 'status'].filter((field) => !Object.hasOwn(fixed, field));
   const entries = await Promise.all(fields.map(async (field) => {
     const condition = field === 'status' ? { $in: statuses } : { $type: 'string', $ne: '' };
     const values = await Tender.distinct(field, { ...scope, ...fixed, [field]: condition }).maxTimeMS(3000);
@@ -151,25 +151,48 @@ export function publicRouter(config) {
   const indexed = (req) => !req.query || Object.keys(req.query).length === 0;
   router.get('/', async (req, res) => {
     const scope = visibility();
-    const todayIst = todayInIndia.format(new Date());
     const page = parsePageNumber(req.query.page);
-    const [notices, groups, totalCount, openCount, activeClosingCount, homeOptions] = await Promise.all([
+    const [notices, groups, totalCount, testimonialContent] = await Promise.all([
       Tender.find(scope, listFields).sort({ publishedAt: -1, _id: -1 }).skip((page - 1) * homePageSize).limit(homePageSize).lean(),
-      directories(homeDirectory, 5, scope),
+      directories(homeDirectory, 4, scope),
       Tender.countDocuments(scope).maxTimeMS(3000),
-      Tender.countDocuments({ ...scope, status: 'open' }).maxTimeMS(3000),
-      Tender.countDocuments({ ...scope, status: 'open', closingDay: { $gte: todayIst } }).maxTimeMS(3000),
-      searchOptions(scope, {}, ['department', 'category', 'state']),
+      Content.findOne({ slug: 'homepage-testimonials', publishedAt: { $ne: null } }, 'title body').lean(),
     ]);
     const pages = Math.min(200, Math.ceil(totalCount / homePageSize));
     const pager = pages > 1 || page > 1 ? {
-      page,
-      pages: Math.max(1, pages),
-      previous: page > 1 ? (page - 1 === 1 ? '/' : `/?page=${page - 1}`) : '',
+      page, pages: Math.max(1, pages), previous: page > 1 ? (page - 1 === 1 ? '/' : `/?page=${page - 1}`) : '',
       next: page < pages ? `/?page=${page + 1}` : '',
     } : null;
     res.page('home', { title: 'Find tenders in India', description: 'Search Indian tender notices by keyword, reference, location or issuing authority.',
-      canonical: '/', index: indexed(req), notices: notices.map(publicNotice), groups, homeOptions, pager, stats: { totalCount, openCount, activeClosingCount, todayIst }, section: 'home' });
+      canonical: '/', index: indexed(req), notices: notices.map(publicNotice), popularCategories: groups[0]?.values || [], pager, totalCount,
+      testimonials: parseTestimonials(testimonialContent?.body) || [], testimonialTitle: testimonialContent?.title || 'Customer testimonials', section: 'home' });
+  });
+  router.get('/api/tender-suggestions', guard('SEARCH'), async (req, res) => {
+    const q = clean(req.query.q, 80);
+    res.set('Cache-Control', 'no-store').set('X-Robots-Tag', 'noindex');
+    if (q.length < 2) return res.json({ suggestions: [] });
+    const now = new Date();
+    const filter = tenderQuery({ q }, 'regex', now);
+    const pattern = new RegExp(escapePattern(q), 'i');
+    if (filter.$or?.some(clause => clause.title)) filter.$or.push(...['category', 'department', 'state', 'city'].map(field => ({ [field]: pattern })));
+    const rows = await Tender.find({ ...filter, ...visibility(now) }, listFields).sort({ publishedAt: -1, _id: -1 }).limit(12).maxTimeMS(3000).lean();
+    const suggestions = [];
+    const seen = new Set();
+    for (const record of rows) {
+      for (const field of ['category', 'department', 'state', 'city']) {
+        const value = record[field];
+        const key = `${field}:${value}`;
+        if (!value || redactReference(value, record) !== value || !pattern.test(value) || seen.has(key) || suggestions.length >= 3) continue;
+        seen.add(key);
+        suggestions.push({ label: value, meta: textFilters[field], href: searchUrl({ [field]: value }) });
+      }
+    }
+    for (const record of rows.slice(0, 5).map(publicNotice)) {
+      if (!record.slug || !record.title) continue;
+      suggestions.push({ label: record.title, meta: [record.publicReference, record.authority].filter(Boolean).join(' · '), href: `/tenders/${record.slug}` });
+      if (suggestions.length >= 6) break;
+    }
+    return res.json({ suggestions });
   });
   router.get('/tenders', guard('SEARCH'), async (req, res) => {
     const [results, options] = await Promise.all([

@@ -9,7 +9,7 @@ import { MemoryStore } from 'express-session';
 import { Secret, TOTP } from 'otpauth';
 import { createApp } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
-import { Attachment, Audit, ClientRequest, Directory, Enquiry, ImportRun, Job, migrateAccountRoles, migrateMfaPreferences, SavedSearch, SavedTender, SiteSettings, Tender, TrafficCounter, User } from '../src/db.js';
+import { Attachment, Audit, ClientRequest, Content, Directory, Enquiry, ImportRun, Job, migrateAccountRoles, migrateMfaPreferences, SavedSearch, SavedTender, SiteSettings, Tender, TrafficCounter, User } from '../src/db.js';
 import { findAlertMatches, processMail, queueVerificationCode } from '../src/mail.js';
 import { readImport } from '../src/imports.js';
 import { buildXlsx } from '../src/workbook.js';
@@ -152,12 +152,15 @@ test('public filter options follow published tenders and respect visibility and 
   assert.doesNotMatch(initial.text, /<option value="(?:New State|Restricted State)"/);
 
   const home = await publicSite.get('/').expect(200);
-  assert.match(home.text, /<option value="Facet Department"/);
-  assert.match(home.text, /<option value="Facet Category"/);
-  assert.match(home.text, /<option value="Facet State"/);
-  assert.doesNotMatch(home.text, /<option value="(?:New State|New Department|Restricted State)"/);
+  assert.match(home.text, /Popular categories/);
+  const suggestions = await publicSite.get('/api/tender-suggestions').query({ q: 'Facet' }).expect(200);
+  assert.ok(suggestions.body.suggestions.some(item => item.href === '/tenders/facet-first'));
+  assert.ok(suggestions.body.suggestions.some(item => item.label === 'Facet Department'));
+  assert.ok(!suggestions.body.suggestions.some(item => item.href === '/tenders/facet-restricted'));
+  await publicSite.get('/api/tender-suggestions').query({ q: 'New Department' }).expect(200, { suggestions: [] });
 
   const production = request(createApp({ ...runtime.config, production: true }, { store: new MemoryStore() }));
+  await production.get('/api/tender-suggestions').query({ q: 'Demo State' }).expect(200, { suggestions: [] });
   await production.get('/tenders').expect(200).expect((response) => {
     assert.match(response.text, /<option value="Facet State"/);
     assert.doesNotMatch(response.text, /<option value="Demo State"/);
@@ -170,9 +173,9 @@ test('public filter options follow published tenders and respect visibility and 
   await Tender.updateOne({ _id: draft._id }, { publication: 'published' });
   await publicSite.get('/tenders').expect(200).expect(/<option value="New State"/).expect(/<option value="New City"/)
     .expect(/<option value="New Category"/);
-  await publicSite.get('/').expect(200).expect(/<option value="New Department"/);
+  await publicSite.get('/api/tender-suggestions').query({ q: 'New Department' }).expect(200).expect(response => assert.ok(response.body.suggestions.some(item => item.label === 'New Department')));
   await Tender.updateOne({ _id: first._id }, { publication: 'archived' });
-  await publicSite.get('/').expect(200).expect(response => assert.doesNotMatch(response.text, /<option value="Facet Department"/));
+  await publicSite.get('/api/tender-suggestions').query({ q: 'Facet Department' }).expect(200, { suggestions: [] });
   await publicSite.get('/tenders').expect(200).expect((response) => {
     assert.match(response.text, /<option value="Facet State"/);
     assert.doesNotMatch(response.text, /<option value="(?:Facet City|Facet Category)"/);
@@ -1561,15 +1564,31 @@ test('workspace filter panels apply scoped filters and expired tenders follow 1-
   assert.equal(await Tender.findById(bulkDelOld._id).lean(), null);
 });
 
-test('redesigned homepage, expanded about us, and dpdp act policy page render cleanly', async () => {
+test('redesigned homepage, expanded about us, and dpdp act policy page render cleanly', async (t) => {
   const app = createApp({ ...runtime.config, indexing: true, sitemapCacheMs: 0 }, { store: new MemoryStore() });
   const home = await request(app).get('/').expect(200);
-  assert.match(home.text, /Find tenders in India/);
+  assert.match(home.text, /Find tenders <span>in India\.<\/span>/);
   assert.match(home.text, /Recently published tenders/);
-  assert.match(home.text, /Departments and portals/);
+  assert.match(home.text, /From discovery to your shortlist/);
+  assert.doesNotMatch(home.text, /home-testimonials/);
   assert.doesNotMatch(home.text, /Privacy standard|DPDP Act, 2023 Compliance/);
   assert.match(home.text, /href="\/dpdp-policy"/);
   assert.match(home.text, /DPDP Act policy/);
+  const editor = request.agent(app);
+  const manager = await testUser('homepage-content@example.org', 'admin');
+  await login(editor, manager.email);
+  t.after(() => Content.deleteOne({ slug: 'homepage-testimonials' }));
+  const testimonialPath = '/admin/content/homepage-testimonials';
+  const fields = { title: 'Customer testimonials', body: 'Test Fixture | Fixture Company\nTest-only quote for publication workflow.' };
+  await post(editor, '/admin/content', testimonialPath, { ...fields, body: 'Invalid entry', action: 'publish' }, 422);
+  await post(editor, '/admin/content', testimonialPath, { ...fields, action: 'save' });
+  await request(app).get('/').expect(200).expect(response => assert.doesNotMatch(response.text, /Test-only quote/));
+  await post(editor, '/admin/content', testimonialPath, { ...fields, action: 'publish' });
+  await request(app).get('/').expect(200).expect(/Test-only quote for publication workflow/).expect(/Fixture Company/);
+  await post(editor, '/admin/content', testimonialPath, { ...fields, action: 'unpublish' });
+  await request(app).get('/').expect(200).expect(response => assert.doesNotMatch(response.text, /Test-only quote/));
+  await request(app).get('/homepage-testimonials').expect(404);
+
 
   const about = await request(app).get('/about').expect(200);
   assert.match(about.text, /Structured Indian tender discovery/);

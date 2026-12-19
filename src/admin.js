@@ -17,6 +17,20 @@ import { accountControls, auditControls, byName, byTime, contentControls, direct
 
 export const contentTitles = { about: 'About', help: 'Help and FAQ', privacy: 'Privacy', terms: 'Terms', disclaimer: 'Disclaimer',
   'refund-policy': 'Refund policy', 'dpdp-policy': 'DPDP Act policy' };
+const editableContentTitles = { ...contentTitles, 'homepage-testimonials': 'Homepage testimonials' };
+export function parseTestimonials(body) {
+  const blocks = String(body || '').trim().split(/\r?\n\s*\r?\n/).filter(Boolean);
+  if (!blocks.length || blocks.length > 12) return null;
+  const testimonials = blocks.map(block => {
+    const [identity, ...lines] = block.split(/\r?\n/);
+    const [name, company, ...extra] = identity.split('|').map(value => value.trim());
+    const quote = lines.join('\n').trim();
+    return name && company && !extra.length && name.length <= 120 && company.length <= 120 && quote && quote.length <= 1500
+      ? { name, company, quote } : null;
+  });
+  return testimonials.every(Boolean) ? testimonials : null;
+}
+
 const enquiriesStates = ['new', 'in-progress', 'resolved'];
 const tendersStates = { publish: 'published', unpublish: 'draft', archive: 'archived' };
 const directoryTypes = Object.keys(directoryKinds).filter((kind) => ![deptKind, 'category', 'subcategory'].includes(kind));
@@ -340,7 +354,7 @@ export function adminRouter(config) {
     const records = await Content.find({}, 'slug title draftTitle draftBody publishedAt').lean();
     const bySlug = new Map(records.map((record) => [record.slug, record]));
     const query = values.q?.toLowerCase();
-    const pages = Object.fromEntries(Object.entries(contentTitles).filter(([slug, title]) => {
+    const pages = Object.fromEntries(Object.entries(editableContentTitles).filter(([slug, title]) => {
       const record = bySlug.get(slug);
       const state = record?.publishedAt ? 'published' : record ? 'draft' : 'unconfigured';
       const matches = !query || [slug, title, record?.title, record?.draftTitle].some((value) => value?.toLowerCase().includes(query));
@@ -353,8 +367,9 @@ export function adminRouter(config) {
     const title = clean(req.body.title, 120);
     const body = typeof req.body.body === 'string' ? req.body.body.trim() : '';
     const action = clean(req.body.action);
-    if (!Object.hasOwn(contentTitles, slug)) return missing(res);
+    if (!Object.hasOwn(editableContentTitles, slug)) return missing(res);
     if (!title || !body || body.length > 25_000 || !['save', 'publish', 'unpublish'].includes(action)) return invalid(res, 'Enter a title and 1 to 25,000 characters of plain text.');
+    if (slug === 'homepage-testimonials' && action === 'publish' && !parseTestimonials(body)) return invalid(res, 'Enter each approved testimonial as Name | Company on the first line, followed by the exact quote. Separate entries with a blank line.');
     await auditable(req, `content.${action}`, async (session) => {
       const data = { slug, draftTitle: title, draftBody: body };
       if (action === 'publish') Object.assign(data, { title, body, publishedAt: new Date() });

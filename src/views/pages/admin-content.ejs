@@ -15,7 +15,7 @@
           <form method="post" action="/admin/content/<%= slug %>" class="stack-form reading">
             <%- include('../partials/csrf') %>
             <label><span>Title</span><input required name="title" maxlength="120" value="<%= record?.draftTitle || label %>"></label>
-            <label><span>Plain text</span><textarea required name="body" rows="8" maxlength="25000"><%= record?.draftBody || '' %></textarea></label>
+            <% if (slug === 'homepage-testimonials') { %><p class="muted">Use only genuine customer quotes with permission to publish. Enter Name | Company on the first line, followed by the exact quote. Separate testimonials with a blank line. The homepage section is visible after publication.</p><% } %><label><span><%= slug === 'homepage-testimonials' ? 'Approved customer testimonials' : 'Plain text' %></span><textarea required name="body" rows="8" maxlength="25000"><%= record?.draftBody || '' %></textarea></label>
             <div class="publication-actions">
               <button class="button secondary" name="action" value="save">Save draft</button>
               <button class="button" name="action" value="publish">Publish</button>

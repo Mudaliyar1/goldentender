@@ -41,6 +41,7 @@ Golden Tender is an English-language tender research application for India. Visi
 | 18 Dec 2026 | Rebuilt the public and workspace layouts with the specified amber `#F5A000`, charcoal `#252525`, grey `#F2F3F5` and white `#FFFFFF` palette. The image-free homepage includes a search console with live department, category and state selectors, an organized tender register, and a light workspace navigation rail. |
 | 18 Dec 2026 | Refined the image-free discovery portal after reviewing established tender services. Added a compact live search overview, bid values in notice listings, grouped search filters, a structured tender detail sheet with section navigation and document actions, and locally hosted Inter typography. |
 | 18 Dec 2026 | Refined the homepage into a split search and live activity layout, with collapsible mobile filters, directory shortcuts and counts, a concise recent-tender register, and an expandable popular-listings panel. |
+| 19 Dec 2026 | Simplified the homepage around a centered search, live autocomplete based on visible tenders, three recent notices, and service guidance. Added an approved homepage testimonial editor under Public Content; the section only renders after real testimonials are published. |
 
 This file is the project guide and change log. Keep the table current when you change application behavior, infrastructure, or verification status.
 

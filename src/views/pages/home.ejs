@@ -1,67 +1,52 @@
-<section class="shell home-hero" aria-labelledby="home-title">
-  <div class="home-hero-main">
+<section class="home-hero" aria-labelledby="home-title">
+  <div class="shell home-hero-inner">
     <div class="home-hero-copy">
       <h1 id="home-title">Find tenders <span>in India.</span></h1>
-      <p class="home-lead">Discover relevant procurement opportunities by department, industry and location.</p>
+      <p>Discover the right procurement opportunities for your business.</p>
     </div>
-    <form method="get" action="/tenders" role="search" class="home-search-console" data-home-search>
-      <div class="home-search-primary">
-        <label class="home-keyword"><span>Keyword or tender reference</span><input name="q" type="search" maxlength="120" placeholder="Search tender notices"></label>
+    <div class="home-search-wrap" data-suggestion-root>
+      <form class="home-search-console" action="/tenders" method="get" role="search" data-home-search autocomplete="off">
+        <label class="sr-only" for="home-search">Search tenders</label>
+        <div class="home-search-input"><span class="home-search-icon" aria-hidden="true"></span><input id="home-search" name="q" type="search" maxlength="120" placeholder="Search keyword or reference" role="combobox" aria-autocomplete="list" aria-controls="home-suggestions" aria-expanded="false" autocomplete="off"></div>
         <button type="submit" class="button">Search tenders <span aria-hidden="true">→</span></button>
+      </form>
+      <div class="home-suggestion-panel" data-suggestion-panel hidden>
+        <p class="home-suggestion-label">Suggested tenders and categories</p>
+        <ul id="home-suggestions" role="listbox" aria-label="Search suggestions"></ul>
+        <p class="home-suggestion-empty" data-suggestion-empty hidden>No matching suggestions. Try searching for all matching tenders.</p>
       </div>
-      <details class="home-refinements" data-desktop-open open>
-        <summary>Refine your search <span class="filter-chevron" aria-hidden="true"></span></summary>
-        <div class="home-search-selects">
-          <% for (const [field, label, placeholder] of [['department', 'Department', 'All departments'], ['category', 'Category', 'All categories'], ['state', 'State', 'All states']]) { %>
-            <label for="home-filter-<%= field %>"><span id="home-filter-label-<%= field %>"><%= label %></span><select id="home-filter-<%= field %>" name="<%= field %>" aria-labelledby="home-filter-label-<%= field %>"><option value=""><%= placeholder %></option><% for (const value of homeOptions[field]) { %><option value="<%= value %>"><%= value %></option><% } %></select></label>
-          <% } %>
-        </div>
-      </details>
-    </form>
-    <nav class="hero-quicklinks" aria-label="Quick searches"><span>Quick search</span><a href="/tenders?status=open">Open notices</a><a href="/tenders?sort=closing-soon">Closing soon</a><a href="/tenders?sort=highest-value">Highest value</a></nav>
-  </div>
-  <aside class="home-activity" aria-labelledby="activity-heading">
-    <header class="home-activity-heading"><h2 id="activity-heading">Tender activity</h2><a class="activity-mobile-link" href="/tenders">All tenders <span aria-hidden="true">↗</span></a></header>
-    <dl class="home-activity-metrics">
-      <div><dt><a href="/tenders">Published notices</a></dt><dd><%= stats.totalCount.toLocaleString('en-IN') %></dd></div>
-      <div><dt><a href="/tenders?status=open">Open for bidding</a></dt><dd><%= stats.openCount.toLocaleString('en-IN') %></dd></div>
-      <div><dt><a href="/tenders?status=open&amp;closingFrom=<%= stats.todayIst %>&amp;sort=closing-soon">Closing from today</a></dt><dd><%= stats.activeClosingCount.toLocaleString('en-IN') %></dd></div>
-    </dl>
-    <a class="home-activity-link" href="/tenders">Explore all tenders <span aria-hidden="true">↗</span></a>
-  </aside>
-</section>
-<section class="shell home-discovery" aria-labelledby="home-discovery-heading">
-  <div class="home-discovery-title"><h2 id="home-discovery-heading">Browse tenders</h2><a href="/browse" class="section-link">All listings <span aria-hidden="true">→</span></a></div>
-  <nav class="home-browse-links" aria-label="Browse tender directory">
-    <a href="/browse/dept"><span><strong>Departments and portals</strong><small><%= homeOptions.department.length.toLocaleString('en-IN') %> <%= homeOptions.department.length === 1 ? 'department' : 'departments' %></small></span><span aria-hidden="true">↗</span></a>
-    <a href="/browse/category"><span><strong>Categories</strong><small><%= homeOptions.category.length.toLocaleString('en-IN') %> <%= homeOptions.category.length === 1 ? 'category' : 'categories' %></small></span><span aria-hidden="true">↗</span></a>
-    <a href="/browse/state"><span><strong>States and districts</strong><small><%= homeOptions.state.length.toLocaleString('en-IN') %> <%= homeOptions.state.length === 1 ? 'state' : 'states' %></small></span><span aria-hidden="true">↗</span></a>
-    <a href="/browse/authority"><span><strong>Issuing authorities</strong><small>Browse by organisation</small></span><span aria-hidden="true">↗</span></a>
-  </nav>
-</section>
-<div class="shell home-content">
-  <section class="home-notices" aria-labelledby="recent-heading">
-    <div class="home-list-heading"><div><h2 id="recent-heading">Recently published tenders</h2><p>Explore the latest notices added to Golden Tender.</p></div><a href="/tenders" class="section-link">View all tenders <span aria-hidden="true">→</span></a></div>
-    <%- include('../partials/tender-list', { items: notices, emptyText: pager ? 'No notices on this page.' : 'There are no published tender notices yet.' }) %>
-    <% if (pager) { %><nav class="pagination" aria-label="Home tender pages">
-      <% if (pager.previous) { %><a class="button secondary" href="<%= pager.previous %>">Previous</a><% } %>
-      <span class="muted tabular">Page <%= pager.page %> of <%= pager.pages %></span>
-      <% if (pager.next) { %><a class="button secondary" href="<%= pager.next %>">Next</a><% } %>
-    </nav><% } %>
-  </section>
-  <% const popularGroups = groups.filter(group => group.values.length); %>
-  <% if (popularGroups.length) { %>
-  <aside class="home-directory" aria-labelledby="active-directory-heading">
-    <header><h2 id="active-directory-heading">Popular listings</h2><p>Browse notices by category or location.</p></header>
-    <div class="directory-popular">
-      <% for (const [index, group] of popularGroups.entries()) { %>
-        <details class="home-directory-group" <%= index === 0 ? 'open' : '' %>>
-          <summary><%= group.label %><span class="filter-chevron" aria-hidden="true"></span></summary>
-          <ul><% for (const item of group.values) { %><li><a href="<%= item.slug ? '/browse/' + group.kind + '/' + item.slug : searchUrl({ [group.kind === 'dept' ? 'department' : group.kind]: item.name }) %>"><span><%= item.name %></span><span class="tabular"><%= item.count %></span></a></li><% } %></ul>
-          <a class="directory-view-all" href="/browse/<%= group.kind %>">View all <span aria-hidden="true">→</span></a>
-        </details>
-      <% } %>
+      <span class="sr-only" role="status" data-suggestion-status></span>
     </div>
-  </aside>
-  <% } %>
-</div>
+    <% if (popularCategories.length) { %><nav class="home-search-topics" aria-label="Popular categories"><span>Popular categories</span>
+      <% for (const category of popularCategories) { %><a href="<%= searchUrl({ category: category.name }) %>"><%= category.name %></a><% } %>
+    </nav><% } %>
+  </div>
+</section>
+
+<section class="shell home-recent" aria-labelledby="recent-heading">
+  <div class="home-section-heading"><div><h2 id="recent-heading">Recently published tenders</h2><p><%= totalCount.toLocaleString('en-IN') %> <%= totalCount === 1 ? 'published notice' : 'published notices' %> available</p></div><a href="/tenders" class="section-link">View all tenders <span aria-hidden="true">→</span></a></div>
+  <%- include('../partials/tender-list', { items: notices, emptyText: pager ? 'No notices on this page.' : 'New tender notices will appear here when published.' }) %>
+  <% if (pager) { %><nav class="pagination" aria-label="Home tender pages">
+    <% if (pager.previous) { %><a class="button secondary" href="<%= pager.previous %>">Previous</a><% } %>
+    <span class="muted tabular">Page <%= pager.page %> of <%= pager.pages %></span>
+    <% if (pager.next) { %><a class="button secondary" href="<%= pager.next %>">Next</a><% } %>
+  </nav><% } %>
+</section>
+
+<% if (testimonials.length) { %>
+<section class="home-testimonials" aria-labelledby="testimonials-heading">
+  <div class="shell"><div class="home-section-heading"><h2 id="testimonials-heading"><%= testimonialTitle %></h2></div>
+    <div class="home-testimonial-grid"><% for (const item of testimonials) { %><figure class="home-testimonial"><blockquote><p><%= item.quote %></p></blockquote><figcaption><strong><%= item.name %></strong><span><%= item.company %></span></figcaption></figure><% } %></div>
+  </div>
+</section>
+<% } %>
+
+<section class="shell home-workflow" aria-labelledby="workflow-heading">
+  <div class="home-section-heading"><div><h2 id="workflow-heading">From discovery to your shortlist</h2><p>Manage the opportunities relevant to your business.</p></div></div>
+  <div class="home-workflow-grid">
+    <article><h3>Discover relevant tenders</h3><p>Explore procurement notices by category, department, location and closing date.</p><a href="/browse">Browse tenders <span aria-hidden="true">→</span></a></article>
+    <article><h3>Review before you bid</h3><p>Check tender values, deadlines and available supporting documents in one place.</p><a href="/tenders">Explore latest notices <span aria-hidden="true">→</span></a></article>
+    <article><h3>Stay organized</h3><p>Save opportunities, manage your searches and opt in to tender updates from your account.</p><a href="<%= user ? '/account' : '/login' %>"><%= user ? 'Go to my account' : 'Sign in to your account' %> <span aria-hidden="true">→</span></a></article>
+  </div>
+  <div class="home-support"><div><h3>Need help finding an opportunity?</h3><p>Talk to our support team.</p></div><a class="button" href="/callback">Request a callback</a></div>
+</section>

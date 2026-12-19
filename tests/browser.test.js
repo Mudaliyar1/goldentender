@@ -48,16 +48,28 @@ test('desktop and mobile discovery, responsive navigation, saving and dashboard'
       assert.equal(await page.getByRole('button', { name: 'Search tenders' }).evaluate(element => window.getComputedStyle(element).backgroundColor), 'rgb(245, 160, 0)');
       assert.equal(await page.locator('.tender-card').first().evaluate(element => window.getComputedStyle(element).backgroundColor), 'rgb(242, 243, 245)');
       assert.equal(await page.locator('.home-hero img').count(), 0);
-      assert.equal(await page.locator('.home-search-console select').count(), 3);
-      const refinements = page.locator('.home-refinements');
-      assert.equal(await refinements.evaluate(element => element.open), width === 1280);
-      if (width === 320) {
-        await refinements.getByText('Refine your search').click();
-        await refinements.getByLabel('State', { exact: true }).selectOption('Maharashtra');
-        await refinements.getByLabel('State', { exact: true }).selectOption('');
-        await refinements.getByText('Refine your search').click();
+      assert.equal(await page.locator('.home-search-console select').count(), 0);
+      const search = page.getByRole('combobox', { name: 'Search tenders' });
+      await search.fill('water');
+      await page.getByRole('listbox', { name: 'Search suggestions' }).getByRole('option').first().waitFor();
+      await snapshot('home-suggestions');
+      await search.press('ArrowDown');
+      assert.ok(await search.getAttribute('aria-activedescendant'));
+      await search.press('Escape');
+      assert.equal(await search.getAttribute('aria-expanded'), 'false');
+      if (width === 1280 || width === 320) {
+        await search.fill('solar');
+        const option = page.getByRole('listbox', { name: 'Search suggestions' }).getByRole('option').first();
+        await option.waitFor();
+        if (width === 320) await option.click();
+        else { await search.press('ArrowDown'); await search.press('Enter'); }
+        await page.waitForURL(/\/tenders(?:[/?]|$)/);
+        await page.goto(origin);
       }
+      await search.fill('');
+      await search.blur();
       await snapshot('home');
+      if (width === 1280) await page.screenshot({ path: 'var/screens/home-full-1280.png', fullPage: true });
       if (width === 320) {
         const menu = page.locator('.mobile-nav > summary');
         await menu.focus();
@@ -69,7 +81,7 @@ test('desktop and mobile discovery, responsive navigation, saving and dashboard'
         await page.keyboard.press('Escape');
         assert.equal(await menu.evaluate((element) => element.parentElement.open), false);
       }
-      await page.getByRole('searchbox').fill('water');
+      await page.getByRole('combobox', { name: 'Search tenders' }).fill('water');
       await page.getByRole('button', { name: 'Search tenders' }).click();
       await page.waitForURL('**/tenders?q=water');
       const filters = page.locator('details.filter-panel');

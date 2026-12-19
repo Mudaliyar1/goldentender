@@ -172,7 +172,7 @@ export function readFilters(query) {
   return filters;
 }
 
-const escapePattern = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+export const escapePattern = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 export function redactReference(value, record) {
   if (typeof value !== 'string') return value;
   const references = [record.reference, ...(record.referenceHistory || [])].filter(reference => typeof reference === 'string' && reference.length >= 3)
