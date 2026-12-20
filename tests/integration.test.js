@@ -9,7 +9,7 @@ import { MemoryStore } from 'express-session';
 import { Secret, TOTP } from 'otpauth';
 import { createApp } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
-import { Attachment, Audit, ClientRequest, Content, Directory, Enquiry, ImportRun, Job, migrateAccountRoles, migrateMfaPreferences, SavedSearch, SavedTender, SiteSettings, Tender, TrafficCounter, User } from '../src/db.js';
+import { Attachment, Audit, BrandingVersion, ClientRequest, Content, Directory, Enquiry, ImportRun, Job, migrateAccountRoles, migrateMfaPreferences, SavedSearch, SavedTender, SiteSettings, Tender, TrafficCounter, User } from '../src/db.js';
 import { findAlertMatches, processMail, queueVerificationCode } from '../src/mail.js';
 import { readImport } from '../src/imports.js';
 import { buildXlsx } from '../src/workbook.js';
@@ -154,6 +154,10 @@ test('public filter options follow published tenders and respect visibility and 
   const home = await publicSite.get('/').expect(200);
   assert.match(home.text, /data-phrases=/);
   assert.doesNotMatch(home.text, /Popular categories/);
+  assert.match(home.text, /Explore opportunities/);
+  assert.match(home.text, /By category/);
+  assert.match(home.text, /By state/);
+  assert.doesNotMatch(home.text, /New State|Restricted State/);
   const suggestions = await publicSite.get('/api/tender-suggestions').query({ q: 'Facet' }).expect(200);
   assert.ok(suggestions.body.suggestions.some(item => item.href === '/tenders/facet-first'));
   assert.ok(suggestions.body.suggestions.some(item => item.label === 'Facet Department'));
@@ -166,9 +170,10 @@ test('public filter options follow published tenders and respect visibility and 
     assert.match(response.text, /<option value="Facet State"/);
     assert.doesNotMatch(response.text, /<option value="Demo State"/);
   });
-  await publicSite.get('/browse/state/facet-state').expect(200).expect((response) => {
+  await publicSite.get('/browse/state/facet-state').expect(301).expect('Location', '/tenders?state=Facet+State');
+  await publicSite.get('/tenders?state=Facet+State').expect(200).expect((response) => {
     assert.match(response.text, /<option value="Facet City"/);
-    assert.doesNotMatch(response.text, /<select name="state"|<option value="Demo State"/);
+    assert.match(response.text, /<option value="Facet State" selected/);
   });
 
   await Tender.updateOne({ _id: draft._id }, { publication: 'published' });
@@ -215,8 +220,7 @@ test('published discovery pages and sitemap use the same canonical and indexing 
   const origin = 'https://tenders.example.org';
   const config = { ...runtime.config, origin, production: true, indexing: true, sitemapCacheMs: 500 };
   const site = request(createApp(config, { store: new MemoryStore() }));
-  const expected = ['/browse/state', '/browse/city', '/browse/category', '/browse/authority', '/browse/state/coverage-state',
-    '/browse/city/coverage-city', '/browse/category/coverage-category', '/browse/authority/coverage-authority', '/help'];
+  const expected = ['/services', '/about', '/help'];
   const robots = await site.get('/robots.txt').set('Host', 'wrong.example.org').expect(200).expect('Content-Type', /text\/plain/)
     .expect(/User-agent: OAI-SearchBot/)
     .expect(/Sitemap: https:\/\/tenders\.example\.org\/sitemap\.xml/);
@@ -227,7 +231,9 @@ test('published discovery pages and sitemap use the same canonical and indexing 
     assert.doesNotMatch(response.text, /coverage-(private|draft|demo)/);
   });
   await site.get('/').expect(200).expect('Link', `<${origin}/>; rel="canonical"`).expect(/hreflang="en-IN"/).expect(/SearchAction/);
-  await site.get('/help').expect(200).expect(/"@type":"FAQPage"/);
+  await site.get('/help').expect(200).expect(/"@type":"FAQPage"/).expect(/class="help-accordion"/)
+    .expect(/Find a tender/).expect(/Read the notice fields/).expect(/Check amendments and deadlines/).expect(/Save a search/)
+    .expect(/href="\/callback"/);
   const sitemapXml = await site.get('/sitemap.xml').expect(200).expect('Content-Type', /application\/xml/).expect(/<urlset/);
   assert.match(sitemapXml.headers['content-security-policy'], /default-src 'none'; style-src 'unsafe-inline'; img-src data:/);
   assert.doesNotMatch(sitemapXml.text, /sitemapindex|xml-stylesheet/);
@@ -238,16 +244,20 @@ test('published discovery pages and sitemap use the same canonical and indexing 
       assert.ok(response.text.includes(`rel="canonical" href="${origin}${path}"`), path);
       assert.match(response.text, /name="robots" content="index,follow"/);
       assert.match(response.text, /name="description" content="[^"]+"/);
-      assert.match(response.text, /schema\.org\/BreadcrumbList/);
+      assert.match(response.text, /"@type":"BreadcrumbList"/);
     });
   }
-  await site.get('/browse/state/coverage-state').expect(200).expect(/href="\/browse\/city\/coverage-city"/).expect(/Upcoming closing dates/);
-  await site.get('/browse/city/coverage-city').expect(200).expect(/href="\/browse\/state\/coverage-state"/);
-  await site.get('/browse/category/coverage-category').expect(200).expect(/href="\/browse\/subcategory\/coverage-subcategory"/);
-  await site.get('/browse/authority/coverage-authority').expect(200).expect(/https:\/\/example\.org\/authority/);
-  await site.get('/tenders/coverage-closed').expect(200).expect(/href="\/browse\/city\/coverage-city"/).expect(/index,follow/)
+  assert.doesNotMatch(sitemapXml.text, /\/browse(?:\/|<)/);
+  await site.get('/browse').expect(301).expect('Location', '/tenders');
+  await site.get('/browse/state').expect(301).expect('Location', '/tenders');
+  await site.get('/browse/state/coverage-state').expect(301).expect('Location', '/tenders?state=Coverage+State');
+  await site.get('/browse/city/coverage-city').expect(301).expect('Location', '/tenders?city=Coverage+City&state=Coverage+State');
+  await site.get('/browse/category/coverage-category').expect(301).expect('Location', '/tenders?category=Coverage+Category');
+  await site.get('/browse/authority/coverage-authority').expect(301).expect('Location', '/tenders?authority=Coverage+Authority');
+  await site.get('/tenders/coverage-closed').expect(200).expect(/href="\/tenders\?city=Coverage\+City&amp;state=Coverage\+State"/).expect(/index,follow/)
     .expect(/"@type":"GovernmentService"/).expect(/name="geo\.placename" content="Coverage City, Coverage State, India"/);
-  await site.get('/browse/state/empty-coverage').expect(200).expect(/Browse all published tenders/).expect(/noindex,nofollow/);
+  await site.get('/browse/state/empty-coverage').expect(301).expect('Location', '/tenders?state=Empty+coverage');
+  await site.get('/tenders?state=Empty+coverage').expect(200).expect(/No tenders found/).expect(/noindex,nofollow/);
   await site.get('/browse/state/unknown-coverage').expect(404).expect(/HTTP 404/);
   await site.get('/tenders?page=1&state=Coverage+State').expect(200).expect(/noindex,nofollow/);
   await site.get('/assets/social-preview.png').expect(200).expect('Content-Type', /image\/png/);
@@ -262,12 +272,12 @@ test('published discovery pages and sitemap use the same canonical and indexing 
   const nonIndexed = request(createApp({ ...config, indexing: false }, { store: new MemoryStore() }));
   await nonIndexed.get('/robots.txt').expect(200).expect('X-Robots-Tag', 'noindex, nofollow').expect(/^User-agent: \*\nDisallow: \/\n$/);
   const failingSite = request(createApp({ ...config, sitemapCacheMs: 0 }, { store: new MemoryStore() }));
-  const origAggregate = Directory.find;
-  Directory.find = () => ({ sort: () => ({ lean: () => Promise.reject(new Error('Simulated DB outage')) }) });
+  const originalContentFind = Content.find;
+  Content.find = () => ({ lean: () => Promise.reject(new Error('Simulated DB outage')) });
   try {
     await failingSite.get('/sitemap.xml').expect(500);
   } finally {
-    Directory.find = origAggregate;
+    Content.find = originalContentFind;
   }
   const privateSite = request(createApp({ ...config, indexing: false, stagingPassword: 'staging-test-long-password' }, { store: new MemoryStore() }));
   await privateSite.get('/').expect(401).expect('X-Robots-Tag', 'noindex, nofollow');
@@ -290,7 +300,7 @@ test('shared production traffic limits preserve normal browsing, isolate search 
   await visit(one, '/assets/app.js?v=1', repeat).expect(200);
   await visit(two, '/healthz', repeat).expect(200);
   await visit(two, '/tenders', repeat).expect(200);
-  await visit(one, '/browse', repeat).expect(200);
+  await visit(one, '/browse', repeat).expect(301);
   const blocked = await visit(two, '/', repeat, '203.0.113.99').expect(429).expect(/HTTP 429/).expect(/Too many requests/);
   assert.ok(Number(blocked.headers['retry-after']) >= 1 && Number(blocked.headers['retry-after']) <= 3);
   const search = '198.51.100.33';
@@ -1059,7 +1069,7 @@ test('staff manage depts, manual categories with suggestions, and permanently de
   assert.equal((await Tender.findById(record._id).lean()).category, 'Electrical Works');
   await post(support, deptPath + '/edit', deptPath + '/edit', { name: 'GeM Portal' });
   assert.equal((await Tender.findById(record._id).lean()).department, 'GeM Portal');
-  await request(app).get('/browse/dept/' + existingDept.slug).expect(200).expect(/GeM Portal/);
+  await request(app).get('/browse/dept/' + existingDept.slug).expect(301).expect('Location', '/tenders?department=GeM+Portal');
   const register = await admin.get('/admin/tenders').expect(200);
   assert.ok(register.text.includes('href="' + tenderPath + '/delete"'));
   assert.match(register.text, />Edit<\/a>/);
@@ -1112,7 +1122,7 @@ test('staff manage depts, manual categories with suggestions, and permanently de
     const response = await admin.get(path).expect(200);
     assert.match(response.text, /workspace-body/, path);
   }
-  for (const path of ['/', '/tenders', '/browse', '/browse/state', '/browse/city', '/browse/category', '/browse/authority', '/about',
+  for (const path of ['/', '/tenders', '/services', '/about',
     '/help', '/contact', '/callback', '/login', '/recover', '/verify-code', '/privacy', '/terms', '/disclaimer',
     '/refund-policy', '/dpdp-policy', '/robots.txt', '/sitemap.xml']) await request(app).get(path).expect(200);
 });
@@ -1206,6 +1216,24 @@ test('website settings update shared contact and branding, protect maintenance c
     wordmarkWidth: 180, wordmarkHeight: 40, wordmarkMobileWidth: 120, wordmarkMobileHeight: 30 });
   await request(app).get('/assets/site-brand.css').expect(200).expect(/--brand-wordmark-width:180px/);
   const currentBrand = await SiteSettings.findById('site').lean();
+  const versionPath = path + '/logo/versions';
+  const versionData = { ...layout, revision: currentBrand.revision, showSiteName: 'on', wordmarkMode: 'image',
+    siteName: 'Saved Meridian Brand', wordmarkWidth: 195, wordmarkHeight: 42, wordmarkMobileWidth: 126, wordmarkMobileHeight: 32,
+    versionName: 'PNG layout version' };
+  await post(operator, '/account', versionPath, versionData, 403);
+  await post(manager, logoTab, versionPath, { ...versionData, versionName: '' }, 422);
+  await post(manager, logoTab, versionPath, versionData);
+  const original = await BrandingVersion.findOne({ number: 1 }).lean();
+  assert.equal(original.name, 'PNG layout version');
+  assert.equal(original.settings.wordmarkWidth, 195);
+  assert.equal(original.logoVersion, stored.logoVersion);
+  assert.equal(original.wordmarkVersion, nameSettings.wordmarkVersion);
+  assert.equal((await SiteSettings.findById('site').lean()).revision, currentBrand.revision);
+  await request(app).get('/assets/site-brand.css').expect(200).expect(/--brand-wordmark-width:180px/);
+  await post(manager, logoTab, versionPath, { ...versionData, versionName: 'Typed layout version', wordmarkMode: 'text', siteName: 'Meridian Tenders' });
+  const typed = await BrandingVersion.findOne({ number: 2 }).lean();
+  assert.equal(typed.settings.wordmarkMode, 'text');
+  await manager.get(logoTab).expect(200).expect(/PNG layout version/).expect(/Typed layout version/);
   await post(manager, logoTab, path + '/logo/layout', { ...layout, revision: currentBrand.revision, showSiteName: 'on', wordmarkMode: 'text', siteName: 'Meridian Tenders' });
   const textBranding = await request(app).get('/').expect(200).expect(/site-brand-name/);
   assert.ok(!textBranding.text.includes(wordmarkUrl));
@@ -1214,6 +1242,28 @@ test('website settings update shared contact and branding, protect maintenance c
   await request(app).get(wordmarkUrl).expect(404);
   await post(manager, path, path + '/logo/remove', { confirm: 'yes' });
   await request(app).get(image).expect(404);
+  const removedBrand = await SiteSettings.findById('site').lean();
+  await post(manager, logoTab, versionPath + '/' + original._id + '/restore', { revision: currentBrand.revision }, 409);
+  await post(manager, logoTab, versionPath + '/' + original._id + '/restore', { revision: removedBrand.revision });
+  const restored = await SiteSettings.findById('site').lean();
+  assert.equal(restored.siteName, 'Saved Meridian Brand');
+  assert.equal(restored.address, '89 Updated Street, Pune');
+  assert.equal(restored.logoVersion, stored.logoVersion);
+  assert.equal(restored.wordmarkVersion, nameSettings.wordmarkVersion);
+  await request(app).get(image).expect(200);
+  await request(app).get(wordmarkUrl).expect(200);
+  await request(app).get('/assets/site-brand.css').expect(200).expect(/--brand-wordmark-width:195px/).expect(/--brand-wordmark-mobile-width:126px/);
+  await request(app).get('/').expect(200).expect(response => assert.ok(response.text.includes(wordmarkUrl)));
+  await post(manager, logoTab, versionPath + '/' + original._id + '/delete', {}, 422);
+  await post(manager, logoTab, versionPath + '/' + original._id + '/delete', { confirm: 'yes' });
+  await request(app).get(wordmarkUrl).expect(200);
+  await post(manager, logoTab, versionPath + '/' + typed._id + '/restore', { revision: restored.revision });
+  await request(app).get('/').expect(200).expect(/site-brand-name/).expect(response => assert.ok(!response.text.includes(wordmarkUrl)));
+  await post(manager, logoTab, versionPath + '/' + typed._id + '/delete', { confirm: 'yes' });
+  await post(manager, logoTab, path + '/wordmark/remove', { confirm: 'yes' });
+  await post(manager, logoTab, path + '/logo/remove', { confirm: 'yes' });
+  assert.ok(await Audit.exists({ action: 'site.brand-version.saved' }));
+  assert.ok(await Audit.exists({ action: 'site.brand-version.restored' }));
   assert.ok(await Audit.exists({ action: 'site.logo.removed' }));
   assert.ok(await Audit.exists({ action: 'site.settings.updated' }));
 });
@@ -1538,7 +1588,8 @@ test('workspace filter panels apply scoped filters and expired tenders follow 1-
   await SavedTender.insertMany(pageBatch.map((item) => ({ owner: ordinary._id, tender: item._id })));
   await request(app).get('/').expect(200).expect(/Home tender pages/).expect(/href="\/\?page=2"/);
   await request(app).get('/?page=2').expect(200).expect(/Page 2 of/);
-  await request(app).get('/browse/state?page=2').expect(200).expect(/Page 2/);
+  await request(app).get('/browse/state?page=2').expect(301).expect('Location', '/tenders');
+  await request(app).get('/tenders?page=2').expect(200).expect(/Page 2 of/);
   const pagedSaves = await customer.get('/account').expect(200);
   assert.match(pagedSaves.text, /Saved tender pages/);
   assert.match(pagedSaves.text, /savedPage=2#saved-tenders/);
@@ -1604,9 +1655,9 @@ test('workspace filter panels apply scoped filters and expired tenders follow 1-
 test('redesigned homepage, expanded about us, and dpdp act policy page render cleanly', async (t) => {
   const app = createApp({ ...runtime.config, indexing: true, sitemapCacheMs: 0 }, { store: new MemoryStore() });
   const home = await request(app).get('/').expect(200);
-  assert.match(home.text, /Find tenders <span>in India\.<\/span>/);
+  assert.match(home.text, /Find your next <span>tender\.<\/span>/);
   assert.match(home.text, /Recently published tenders/);
-  assert.match(home.text, /From discovery to your shortlist/);
+  assert.match(home.text, /From discovery<br>to your shortlist/);
   assert.doesNotMatch(home.text, /home-testimonials/);
   assert.doesNotMatch(home.text, /Privacy standard|DPDP Act, 2023 Compliance/);
   assert.match(home.text, /href="\/dpdp-policy"/);
@@ -1641,4 +1692,201 @@ test('redesigned homepage, expanded about us, and dpdp act policy page render cl
 
   const sitemap = await request(app).get('/sitemap.xml').expect(200);
   assert.match(sitemap.text, /\/dpdp-policy<\/loc>/);
+});
+
+test('homepage statistics reflect published, live and disclosed tender values', async (t) => {
+  const app = createApp(runtime.config, { store: new MemoryStore() });
+  const liveApp = createApp({ ...runtime.config, production: true }, { store: new MemoryStore() });
+  async function statistics(target) {
+    const { text } = await request(target).get('/').expect(200);
+    const metric = name => text.match(new RegExp(`data-home-stat="${name}">([^<]+)`))[1];
+    const amount = metric('value');
+    return { active: Number(metric('active').replaceAll(',', '')), published: Number(metric('published').replaceAll(',', '')),
+      value: amount === 'Not disclosed' ? 0 : Math.round(Number(amount.replace(/[^0-9.]/g, '')) * 100) };
+  }
+  const baseline = await statistics(app);
+  const liveBaseline = await statistics(liveApp);
+  const base = { title: 'Statistics fixture', publication: 'published', visibility: 'public', status: 'open',
+    closingDate: new Date(Date.now() + 86_400_000 * 10).toISOString() };
+  const amount = { minor: 12_345_678, currency: 'INR' };
+  const rows = await Tender.insertMany([
+    { ...base, slug: 'stats-open-value', value: amount },
+    { ...base, slug: 'stats-open-unknown' },
+    { ...base, slug: 'stats-closed', status: 'closed', value: amount },
+    { ...base, slug: 'stats-expired', closingDate: new Date(Date.now() - 86_400_000).toISOString(), value: amount },
+    { ...base, slug: 'stats-draft', publication: 'draft', value: amount },
+    { ...base, slug: 'stats-archived', publication: 'archived', value: amount },
+    { ...base, slug: 'stats-restricted', visibility: 'restricted', value: amount },
+    { ...base, slug: 'stats-deleted', deletedAt: new Date(), value: amount },
+    { ...base, slug: 'stats-demo', demo: true, value: amount },
+  ]);
+  t.after(() => Tender.deleteMany({ _id: { $in: rows.map(row => row._id) } }));
+  assert.deepEqual(await statistics(app), { active: baseline.active + 3, published: baseline.published + 5,
+    value: baseline.value + amount.minor * 2 });
+  assert.deepEqual(await statistics(liveApp), { active: liveBaseline.active + 2, published: liveBaseline.published + 4,
+    value: liveBaseline.value + amount.minor });
+  await Tender.updateOne({ _id: rows[0]._id }, { $set: { publication: 'archived' } });
+  assert.deepEqual(await statistics(liveApp), { active: liveBaseline.active + 1, published: liveBaseline.published + 3,
+    value: liveBaseline.value });
+});
+
+test('password recovery preserves the request website origin when a differently configured worker sends mail', async () => {
+  const canonical = 'https://tenders.example.org';
+  const alias = 'https://www.tenders.example.org';
+  const config = { ...runtime.config, origin: canonical, originAliases: [alias], trustProxy: 1, mailTransport: 'brevo' };
+  const app = createApp(config, { store: new MemoryStore() });
+  const users = await Promise.all(['alias', 'unapproved'].map(kind => testUser(`reset-origin-${kind}@example.org`)));
+  for (const [user, host] of [[users[0], 'www.tenders.example.org'], [users[1], 'unapproved.example.org']]) {
+    const agent = request.agent(app);
+    const page = await agent.get('/recover').set('X-Forwarded-Host', host).set('X-Forwarded-Proto', 'https').expect(200);
+    await agent.post('/recover').set('X-Forwarded-Host', host).set('X-Forwarded-Proto', 'https').type('form')
+      .send({ _csrf: csrfToken(page.text), email: user.email }).expect(200);
+  }
+  const jobs = await Job.find({ kind: 'recovery', user: { $in: users.map(user => user._id) } }).lean();
+  assert.equal(jobs.length, 2);
+  assert.equal(jobs.find(job => String(job.user) === String(users[0]._id)).linkOrigin, alias);
+  assert.equal(jobs.find(job => String(job.user) === String(users[1]._id)).linkOrigin, canonical);
+  const messages = new Map();
+  const workerConfig = { ...config, origin: 'http://localhost:3000', originAliases: [] };
+  for (let i = 0; i < 30 && messages.size < 2; i++) {
+    if (!await processMail(workerConfig, async message => {
+      if (users.some(user => user.email === message.to)) messages.set(message.to, message.text);
+      return 'test-delivery';
+    })) break;
+  }
+  for (const [user, origin] of [[users[0], alias], [users[1], canonical]]) {
+    const text = messages.get(user.email);
+    assert.ok(text);
+    assert.ok(text.includes(`${origin}/reset/`));
+    assert.doesNotMatch(text, /localhost|unapproved\.example\.org/);
+    await request(app).get(`/reset/${text.match(/\/reset\/([A-Za-z0-9_-]{43})/)[1]}`).expect(200);
+  }
+});
+
+test('super administrators manage service cards with separate draft and published content', async (t) => {
+  t.after(() => Content.deleteOne({ slug: 'services' }));
+  const app = createApp({ ...runtime.config, indexing: true, sitemapCacheMs: 0 }, { store: new MemoryStore() });
+  const root = request.agent(app);
+  const admin = request.agent(app);
+  await testUser('services-root@example.org', 'superadmin');
+  await testUser('services-admin@example.org', 'admin');
+  await login(root, 'services-root@example.org');
+  await login(admin, 'services-admin@example.org');
+  const path = '/admin/services';
+  await request(app).get('/services').expect(200).expect(/Tender discovery and support/).expect(/Tender information and documents/);
+  await admin.get(path).expect(403);
+  await root.get(path).expect(200).expect(/Add service card/).expect(/Publish services page/);
+  await request(app).get('/sitemap.xml').expect(200).expect(/\/services<\/loc>/);
+  const fields = {
+    revision: 0, heading: 'Procurement services', intro: 'Find relevant notices and prepare your shortlist.', cardsHeading: 'Services available',
+    cardTitle: ['Bid research', 'Document review'], cardDescription: ['Research published procurement notices.', 'Read supporting notice documents.'],
+    cardLabel: ['View tenders', ''], cardHref: ['/tenders', ''],
+    showCallout: 'on', calloutHeading: 'Speak with our team', calloutText: 'Contact us for further information.',
+    calloutLabel: 'Contact us', calloutHref: '/contact',
+  };
+  async function submit(agent, source, values, status = 303) {
+    const page = await agent.get(source).expect(200);
+    const form = new URLSearchParams({ _csrf: csrfToken(page.text) });
+    for (const [key, value] of Object.entries(values)) {
+      for (const entry of Array.isArray(value) ? value : [value]) form.append(key, String(entry));
+    }
+    return agent.post(path).type('form').send(form.toString()).expect(status);
+  }
+  await submit(admin, '/account', { ...fields, action: 'publish' }, 403);
+  await submit(root, path, { ...fields, action: 'save' });
+  await request(app).get('/services').expect(200).expect(response => assert.doesNotMatch(response.text, /Procurement services/));
+  await root.get(path).expect(200).expect(/Bid research/);
+  await submit(root, path, { ...fields, revision: 1, cardHref: ['javascript:alert(1)', ''], action: 'publish' }, 422);
+  await submit(root, path, { ...fields, revision: 1, action: 'publish' });
+  const published = await request(app).get('/services').expect(200).expect(/Procurement services/).expect(/Speak with our team/);
+  assert.ok(published.text.indexOf('Bid research') < published.text.indexOf('Document review'));
+  assert.match(published.text, /href="\/tenders">View tenders/);
+  await submit(root, path, { ...fields, revision: 1, action: 'publish' }, 409);
+  await submit(root, path, { ...fields, revision: 2, cardTitle: ['Document review'], cardDescription: ['Updated document service.'],
+    cardLabel: [''], cardHref: [''], showCallout: '', action: 'publish' });
+  const updated = await request(app).get('/services').expect(200).expect(/Updated document service/);
+  assert.doesNotMatch(updated.text, /Bid research|Speak with our team/);
+  const sitemap = await request(app).get('/sitemap.xml').expect(200);
+  assert.equal((sitemap.text.match(/\/services<\/loc>/g) || []).length, 1);
+  assert.ok(await Audit.exists({ action: 'services.published' }));
+});
+
+test('contact and callback forms retain validation and save the correct enquiry type', async (t) => {
+  const email = 'contact-ui-test@example.org';
+  t.after(() => Enquiry.deleteMany({ email }));
+  const app = createApp(runtime.config, { store: new MemoryStore() });
+  const visitor = request.agent(app);
+  const contact = { name: 'Test Visitor', email, message: 'Please share more information about tender discovery.' };
+  await visitor.get('/contact').expect(200).expect(/Send us a message/).expect(/Request a callback/);
+  await visitor.get('/callback').expect(200).expect(/Your callback details/).expect(/name="phone"/);
+  await post(visitor, '/callback', '/callback', { ...contact, phone: '123' }, 422);
+  assert.equal(await Enquiry.countDocuments({ email }), 0);
+  await post(visitor, '/contact', '/contact', contact).then(response => assert.equal(response.headers.location, '/contact/received'));
+  await post(visitor, '/callback', '/callback', { ...contact, phone: '+91 90000 00000' });
+  const records = await Enquiry.find({ email }).lean();
+  assert.equal(records.length, 2);
+  assert.equal(records.find(record => record.kind === 'callback').phone, '+91 90000 00000');
+  assert.ok(records.some(record => record.kind === 'contact'));
+  await visitor.get('/contact/received').expect(200).expect(/Request received/).expect(/Your request has been received/);
+});
+
+test('super administrators configure individual staff and administrator feature access', async (t) => {
+  const app = createApp(runtime.config, { store: new MemoryStore() });
+  const rootUser = await testUser('permissions-root@example.org', 'superadmin');
+  const staffUser = await testUser('permissions-staff@example.org', 'staff', 'enquiries');
+  const adminUser = await testUser('permissions-admin@example.org', 'admin');
+  const enquiry = await Enquiry.create({ name: 'Permissions enquiry', email: 'permissions-contact@example.org', kind: 'contact', message: 'Permission details test.' });
+  t.after(() => Enquiry.deleteOne({ _id: enquiry._id }));
+  const root = request.agent(app);
+  const employee = request.agent(app);
+  const admin = request.agent(app);
+  assert.equal((await login(root, rootUser.email)).status, 303);
+  assert.equal((await login(employee, staffUser.email)).status, 303);
+  assert.equal((await login(admin, adminUser.email)).status, 303);
+  const staffPath = '/admin/team/' + staffUser._id + '/permissions';
+  const adminPath = '/admin/team/' + adminUser._id + '/permissions';
+  await root.get('/admin/team').expect(200).expect(/Configure access/);
+  await root.get('/admin/enquiries').expect(200).expect(/View details/);
+  await root.get('/admin/enquiries/' + enquiry._id).expect(200).expect(/Permission details test/);
+  await root.get(staffPath).expect(200).expect(/Feature access/).expect(/Select all/);
+  await admin.get(staffPath).expect(403);
+  await post(admin, '/admin/team', staffPath, { action: 'save', permissions: 'enquiries' }, 403);
+  await post(root, staffPath, staffPath, { action: 'save', permissions: 'superadmin' }, 422);
+  async function grant(path, keys, action = 'save') {
+    const page = await root.get(path).expect(200);
+    const form = new URLSearchParams({ _csrf: csrfToken(page.text), action });
+    for (const key of keys) form.append('permissions', key);
+    return root.post(path).type('form').send(form.toString()).expect(303);
+  }
+  await grant(staffPath, ['enquiries', 'imports', 'content', 'services']);
+  await employee.get('/api/workspace-access').expect(200, { access: 'imports,enquiries,content,services' });
+  await employee.get('/admin/enquiries').expect(200);
+  for (const route of ['/admin/enquiries', '/admin/imports', '/admin/content', '/admin/services']) await employee.get(route).expect(200);
+  for (const route of ['/admin/tenders', '/admin/directory', '/admin/accounts', '/admin/team', '/admin/settings']) await employee.get(route).expect(403);
+  const dashboard = await employee.get('/staff').expect(200);
+  assert.match(dashboard.text, /Your recent imports/);
+  assert.doesNotMatch(dashboard.text, /Draft notices|href="\/admin\/tenders"/);
+
+  await grant(adminPath, ['tenders', 'categories', 'team']);
+  await admin.get('/api/workspace-access').expect(200, { access: 'tenders,categories,team' });
+  await admin.get('/admin/tenders').expect(200);
+  await admin.get('/admin/categories').expect(200);
+  await admin.get('/admin/team').expect(200);
+  for (const route of ['/admin/imports', '/admin/enquiries', '/admin/accounts', '/admin/settings', '/admin/client-requests']) await admin.get(route).expect(403);
+  await admin.get('/admin').expect(200).expect(response => assert.doesNotMatch(response.text, /Open enquiries|Manage accounts|New enquiries/));
+  await post(admin, '/admin/team/new', '/admin/team/new', { name: 'Restricted invite', role: 'staff', email: 'limited-permission-invite@example.org' }, 201);
+  const invited = await User.findOne({ email: 'limited-permission-invite@example.org' }).lean();
+  assert.deepEqual(invited.featurePermissions.sort(), ['categories', 'tenders']);
+
+  await grant(staffPath, []);
+  await employee.get('/api/workspace-access').expect(200, { access: '' });
+  await employee.get('/staff').expect(200);
+  await employee.get('/admin/enquiries').expect(403);
+  await grant(staffPath, [], 'reset');
+  await employee.get('/admin/enquiries').expect(200);
+  await employee.get('/admin/imports').expect(403);
+  assert.equal((await User.findById(staffUser._id).lean()).sessionVersion, staffUser.sessionVersion);
+  assert.equal((await User.findById(adminUser._id).lean()).sessionVersion, adminUser.sessionVersion);
+  await request(app).get('/api/workspace-access').expect(401);
+  assert.ok(await Audit.exists({ action: 'account.permissions.updated', target: String(staffUser._id) }));
 });

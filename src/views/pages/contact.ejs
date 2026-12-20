@@ -1,0 +1,48 @@
+<div class="contact-page">
+  <section class="shell contact-hero" aria-labelledby="contact-title">
+    <h1 id="contact-title"><%= title %></h1>
+    <p><%= contactKind === 'callback' ? 'Share your contact details and tell us what you would like to discuss.' : 'Get in touch with ' + site.siteName + ' about tender opportunities, account access or other enquiries.' %></p>
+  </section>
+
+  <div class="shell contact-body">
+    <section class="contact-form-card" aria-labelledby="contact-form-title">
+      <header class="contact-card-heading">
+        <h2 id="contact-form-title"><%= contactKind === 'callback' ? 'Your callback details' : 'Send us a message' %></h2>
+        <p><%= contactKind === 'callback' ? 'Enter your preferred contact number and the reason for your request.' : 'Fill in your details and let us know how we can help.' %></p>
+      </header>
+      <% if (error) { %><p class="form-error" role="alert"><%= error %></p><% } %>
+      <form class="contact-form" action="<%= action %>" method="post" aria-label="<%= title %>">
+        <%- include('../partials/csrf') %>
+        <% for (const field of fields) { %>
+          <label class="contact-field <%= ['textarea', 'tel'].includes(field.type) ? 'contact-field-wide' : '' %>">
+            <span><%= field.label %></span>
+            <% if (field.type === 'textarea') { %><textarea name="<%= field.name %>" maxlength="<%= field.max %>" minlength="5" rows="5" required placeholder="<%= contactKind === 'callback' ? 'Tell us what you would like to discuss' : 'How can we help?' %>"><%= clean(values[field.name], field.max) %></textarea>
+            <% } else { %><input name="<%= field.name %>" type="<%= field.type || 'text' %>" autocomplete="<%= field.autocomplete %>" maxlength="<%= field.max %>" value="<%= clean(values[field.name], field.max) %>" required placeholder="<%= field.type === 'email' ? 'you@example.com' : field.type === 'tel' ? 'Your phone number' : 'Your full name' %>"><% } %>
+          </label>
+        <% } %>
+        <div class="contact-form-actions">
+          <button class="button" type="submit"><%= submit %> <span aria-hidden="true">&#8594;</span></button>
+        </div>
+      </form>
+    </section>
+
+    <aside class="contact-aside" aria-label="Contact information and support">
+      <% if (site.hasContact) { %>
+        <section class="contact-info-card">
+          <h2>Company contact details</h2>
+          <%- include('../partials/company-contact') %>
+        </section>
+      <% } %>
+      <section class="contact-info-card">
+        <h2><%= contactKind === 'callback' ? 'Prefer to send a message?' : 'Prefer a conversation?' %></h2>
+        <p><%= contactKind === 'callback' ? 'Send your enquiry directly through our contact form.' : 'Request a callback to talk to our team about your requirements.' %></p>
+        <a class="contact-support-link" href="<%= contactKind === 'callback' ? '/contact' : '/callback' %>"><%= contactKind === 'callback' ? 'Contact us' : 'Request a callback' %> <span aria-hidden="true">&#8594;</span></a>
+      </section>
+      <section class="contact-info-card">
+        <h2>Help and FAQs</h2>
+        <p>Find answers to common questions about using the tender platform.</p>
+        <a class="contact-support-link" href="/help">Visit help center <span aria-hidden="true">&#8594;</span></a>
+      </section>
+    </aside>
+  </div>
+</div>

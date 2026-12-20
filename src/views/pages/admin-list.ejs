@@ -7,7 +7,7 @@
     <% if (kind === 'tenders') { %>
       <div class="workspace-actions">
         <a href="<%= oldView ? '/admin/tenders' : '/admin/tenders?lifecycle=old' %>" class="button secondary"><%= oldView ? 'Active tenders' : 'Old tenders' %></a>
-        <a href="/admin/imports" class="button secondary">Import CSV/XLSX</a>
+        <% if (can('imports')) { %><a href="/admin/imports" class="button secondary">Import CSV/XLSX</a><% } %>
         <a href="/admin/tenders/new" class="button">Add tender</a>
       </div>
     <% } %>
@@ -55,7 +55,7 @@
                   <td><%= row.kind %></td>
                   <td><span class="badge badge-<%= row.status %>"><%= row.status %></span></td>
                   <td class="tabular"><%= formatDate(row.createdAt) %></td>
-                  <td><%- include('../partials/entry-actions', { entryPath: '/admin/enquiries/' + row._id, editPath: '/admin/enquiries/' + row._id }) %></td>
+                  <td><%- include('../partials/entry-actions', { entryPath: '/admin/enquiries/' + row._id, viewPath: '/admin/enquiries/' + row._id }) %></td>
                 </tr>
               <% } %>
             </tbody>

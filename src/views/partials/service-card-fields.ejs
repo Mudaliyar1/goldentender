@@ -1,0 +1,14 @@
+<fieldset class="service-editor-card" data-service-card>
+  <legend>Service <span data-service-number><%= number %></span></legend>
+  <div class="service-card-editor-actions">
+    <button class="button secondary button-sm" type="button" data-service-move="up">Move up</button>
+    <button class="button secondary button-sm" type="button" data-service-move="down">Move down</button>
+    <button class="button secondary button-sm danger-text" type="button" data-service-remove>Remove card</button>
+  </div>
+  <label><span>Service title</span><input name="cardTitle" maxlength="100" value="<%= card.title %>" required></label>
+  <label><span>Description</span><textarea name="cardDescription" rows="3" maxlength="600" required><%= card.description %></textarea></label>
+  <div class="settings-grid">
+    <label><span>Button label (optional)</span><input name="cardLabel" maxlength="70" value="<%= card.linkLabel %>" placeholder="Learn more"></label>
+    <label><span>Button link (optional)</span><input name="cardHref" maxlength="500" value="<%= card.linkHref %>" placeholder="/tenders or https://..."></label>
+  </div>
+</fieldset>

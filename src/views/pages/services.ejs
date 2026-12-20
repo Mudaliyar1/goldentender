@@ -1,0 +1,36 @@
+<div class="services-page">
+  <section class="shell services-hero" aria-labelledby="services-title">
+    <div class="services-hero-content">
+      <h1 id="services-title"><%= services.heading %></h1>
+      <p><%= services.intro %></p>
+    </div>
+    <% if (services.cards.length) { %><a class="button services-hero-link" href="#service-cards">Explore services <span aria-hidden="true">&#8595;</span></a><% } %>
+  </section>
+
+  <% if (services.cards.length) { %>
+  <section class="shell services-offerings" id="service-cards" aria-labelledby="service-cards-title">
+    <h2 id="service-cards-title"><%= services.cardsHeading %></h2>
+    <div class="services-grid">
+      <% for (const card of services.cards) { %>
+        <article class="service-card">
+          <div class="service-card-copy">
+            <h3><%= card.title %></h3>
+            <p><%= card.description %></p>
+          </div>
+          <% if (card.linkLabel && card.linkHref) { %><a class="service-card-link" href="<%= card.linkHref %>"><%= card.linkLabel %><span aria-hidden="true">&#8594;</span></a><% } %>
+        </article>
+      <% } %>
+    </div>
+  </section>
+  <% } %>
+
+  <% if (services.showCallout) { %>
+  <section class="shell services-contact" aria-labelledby="services-contact-title">
+    <div>
+      <h2 id="services-contact-title"><%= services.calloutHeading %></h2>
+      <p><%= services.calloutText %></p>
+    </div>
+    <a class="button" href="<%= services.calloutHref %>"><%= services.calloutLabel %> <span aria-hidden="true">&#8594;</span></a>
+  </section>
+  <% } %>
+</div>

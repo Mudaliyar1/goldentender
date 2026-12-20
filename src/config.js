@@ -1,17 +1,30 @@
 import { isIP } from 'node:net';
 import { trafficSettings } from './traffic.js';
 
+function parseOrigin(value, name, production) {
+  const origin = URL.parse(value);
+  if (!origin || !['http:', 'https:'].includes(origin.protocol) || origin.href !== origin.origin + '/') {
+    throw new Error(`${name} must be an HTTP(S) origin without credentials, a path, query, or fragment.`);
+  }
+  if (production && origin.protocol !== 'https:') throw new Error(`Production requires an HTTPS ${name}.`);
+  return origin;
+}
+
+export function requestOrigin(req, config) {
+  const incoming = URL.parse(`${req.protocol}://${req.host}`);
+  const allowed = [config.origin, ...(config.originAliases || [])];
+  return incoming?.href === incoming?.origin + '/' && allowed.includes(incoming.origin) ? incoming.origin : config.origin;
+}
+
 export function loadConfig(env = process.env) {
   const production = env.NODE_ENV === 'production';
   const configuredOrigin = env.APP_ORIGIN?.trim();
   if (production && !configuredOrigin) {
     throw new Error('Production requires an HTTPS APP_ORIGIN. Set it to the public website origin, such as https://tenders.example.org.');
   }
-  const origin = URL.parse(configuredOrigin || 'http://localhost:3000');
-  if (!origin || !['http:', 'https:'].includes(origin.protocol) || origin.href !== origin.origin + '/') {
-    throw new Error('APP_ORIGIN must be an HTTP(S) origin without credentials, a path, query, or fragment.');
-  }
-  if (production && origin.protocol !== 'https:') throw new Error('Production requires an HTTPS APP_ORIGIN.');
+  const origin = parseOrigin(configuredOrigin || 'http://localhost:3000', 'APP_ORIGIN', production);
+  const originAliases = [...new Set((env.APP_ORIGIN_ALIASES || '').split(',').map(value => value.trim()).filter(Boolean)
+    .map(value => parseOrigin(value, 'APP_ORIGIN_ALIASES', production).origin))];
   if (!env.MONGODB_URI) throw new Error('MONGODB_URI is required.');
   if ((env.SESSION_SECRET || '').length < 32) throw new Error('Set a shared SESSION_SECRET of at least 32 characters.');
   const mailTransport = env.MAIL_TRANSPORT || (production ? 'brevo' : 'local');
@@ -50,7 +63,7 @@ export function loadConfig(env = process.env) {
     throw new Error('Private staging requires an HTTPS APP_ORIGIN, a STAGING_PASSWORD of at least 16 characters, and indexing disabled.');
   }
   return {
-    production, origin: origin.origin, port, bindHost: env.APP_BIND_HOST?.trim() || undefined,
+    production, origin: origin.origin, originAliases, port, bindHost: env.APP_BIND_HOST?.trim() || undefined,
     trustProxy: proxyRanges?.length ? proxyRanges : proxyHops, searchMode,
     traffic: trafficSettings(env), sitemapCacheMs, importConcurrency, stagingPassword,
     mongoUri: env.MONGODB_URI, database: env.MONGODB_DB_NAME || 'golden_tender',

@@ -1,4 +1,5 @@
 <div class="workspace-row-actions">
+  <% if (typeof viewPath !== 'undefined' && viewPath) { %><a class="button secondary button-sm" href="<%= viewPath %>">View details</a><% } %>
   <% if (typeof editPath !== 'undefined' && editPath) { %><a class="button secondary button-sm" href="<%= editPath %>">Edit</a><% } %>
   <a class="button secondary button-sm danger-text" href="<%= entryPath %>/delete">Delete</a>
 </div>

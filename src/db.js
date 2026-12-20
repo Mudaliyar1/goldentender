@@ -14,6 +14,7 @@ export const User = model('User', {
   googleSubject: { type: String, select: false },
   role: { type: String, enum: accountRoles, default: 'user' },
   staffDuty: { type: String, enum: ['enquiries', 'tenders'] },
+  featurePermissions: { type: [String], default: undefined },
   employeeId: String, phone: String, state: String, city: String,
   firstName: String, lastName: String, businessName: String,
   verifiedAt: Date, suspendedAt: Date, sessionVersion: { type: Number, default: 0 },
@@ -136,6 +137,7 @@ Enquiry.schema.index({ deletedAt: 1, createdAt: -1, _id: -1 });
 export const Content = model('Content', {
   slug: { type: String, unique: true }, title: String, body: String,
   draftTitle: String, draftBody: String, publishedAt: Date,
+  serviceDraft: Schema.Types.Mixed, servicePublished: Schema.Types.Mixed, serviceRevision: { type: Number, default: 0 },
 });
 export const SiteSettings = model('SiteSettings', {
   _id: String, revision: { type: Number, default: 0 }, siteName: String, legalName: String, tagline: String, seoDescription: String,
@@ -150,6 +152,12 @@ export const SiteSettings = model('SiteSettings', {
   showSiteName: Boolean, logoWidth: Number, logoHeight: Number, logoMobileWidth: Number, logoMobileHeight: Number,
   siteNameSize: Number, siteNameMobileSize: Number, brandOffsetX: Number, brandOffsetY: Number,
   brandMobileOffsetX: Number, brandMobileOffsetY: Number, logoPlacement: String, brandAlignment: String, brandVerticalAlignment: String,
+});
+export const BrandingVersion = model('BrandingVersion', {
+  number: { type: Number, required: true, unique: true }, name: { type: String, required: true },
+  settings: { type: Schema.Types.Mixed, required: true }, actor: ref('User'),
+  logoVersion: String, logoBytes: { type: Buffer, select: false },
+  wordmarkVersion: String, wordmarkBytes: { type: Buffer, select: false },
 });
 export const Audit = model('Audit', { actor: ref('User'), action: String, target: String, detail: String });
 Audit.schema.index({ createdAt: -1 });
@@ -166,7 +174,7 @@ ImportRun.schema.index({ actor: 1, checksum: 1 }, {
 
 export const Job = model('Job', {
   key: { type: String, unique: true }, kind: String, user: ref('User'), tender: ref('Tender', false),
-  payload: String, status: { type: String, default: 'queued' }, nextAt: Date,
+  payload: String, linkOrigin: String, status: { type: String, default: 'queued' }, nextAt: Date,
   leaseUntil: Date, leaseId: String, attempts: { type: Number, default: 0 }, outcome: String,
   providerId: String, firstAttemptAt: Date, expiresAt: Date, priority: { type: Number, default: 0 }, channel: String,
 });
@@ -190,7 +198,7 @@ export async function connectDatabase(config) {
   }
 }
 
-export const models = [User, ClientRequest, Directory, Tender, Attachment, SavedTender, SavedSearch, Enquiry, Content, SiteSettings, Audit, AccessLock, ImportRun, Job, TrafficCounter];
+export const models = [User, ClientRequest, Directory, Tender, Attachment, SavedTender, SavedSearch, Enquiry, Content, SiteSettings, BrandingVersion, Audit, AccessLock, ImportRun, Job, TrafficCounter];
 
 export function closingEndFor(value) {
   if (!value) return null;

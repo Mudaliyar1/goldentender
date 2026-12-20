@@ -1,5 +1,6 @@
 <div class="table-actions-cell workspace-actions">
   <a href="/admin/accounts/<%= row._id %>" class="button secondary button-sm">View details</a>
+  <% if (canConfigurePermissions(user, row)) { %><a href="/admin/team/<%= row._id %>/permissions" class="button secondary button-sm">Configure access</a><% } %>
   <% if (canEditRole(user, row)) { %>
     <a href="/admin/accounts/<%= row._id %>/edit" class="button secondary button-sm">Edit role</a>
   <% } %>

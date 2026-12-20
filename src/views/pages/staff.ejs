@@ -4,9 +4,9 @@
     <div class="workspace-actions">
       <% if (tenders) { %><a href="/admin/tenders/new" class="button">Add tender</a><% } %>
       <% if (enquiries) { %><a href="/admin/enquiries" class="button secondary">All enquiries</a><% } %>
-      <a href="/admin/depts" class="button secondary">Depts</a>
-      <a href="/admin/categories" class="button secondary">Categories</a>
-      <% if (tenders) { %><a href="/admin/imports" class="button secondary">Import CSV/XLSX</a><% } %>
+      <% if (can('depts')) { %><a href="/admin/depts" class="button secondary">Depts</a><% } %>
+      <% if (can('categories')) { %><a href="/admin/categories" class="button secondary">Categories</a><% } %>
+      <% if (imports) { %><a href="/admin/imports" class="button secondary">Import CSV/XLSX</a><% } %>
     </div>
   </header>
 
@@ -42,16 +42,17 @@
           </ul>
         <% } %>
       </section>
-
+    <% } %>
+    <% if (imports) { %>
       <section class="workspace-panel" aria-labelledby="recent-imports-heading">
         <div class="panel-header">
           <h2 id="recent-imports-heading">Your recent imports</h2>
           <a href="/admin/imports" class="section-link">All imports <span aria-hidden="true">→</span></a>
         </div>
-        <% if (!tenders.imports.length) { %><p class="empty">You have not started any imports yet.</p>
+        <% if (!imports.imports.length) { %><p class="empty">You have not started any imports yet.</p>
         <% } else { %>
           <ul class="management-list">
-            <% for (const run of tenders.imports) { %>
+            <% for (const run of imports.imports) { %>
               <li>
                 <div class="row-main"><a href="/admin/imports/<%= run._id %>"><%= run.name %></a><p class="muted"><%= formatDate(run.updatedAt) %></p></div>
                 <span class="badge badge-<%= run.status %>"><%= run.status %></span>
@@ -73,7 +74,7 @@
             <% for (const item of enquiries.assignedEnquiries) { %>
               <li>
                 <div class="row-main"><a href="/admin/enquiries/<%= item._id %>"><%= item.name %></a><p class="muted"><%= item.kind %> · <%= formatDate(item.createdAt) %></p></div>
-                <span class="badge badge-<%= item.status %>"><%= item.status %></span>
+                <div class="workspace-row-controls"><span class="badge badge-<%= item.status %>"><%= item.status %></span><a class="button secondary button-sm" href="/admin/enquiries/<%= item._id %>">View details</a></div>
               </li>
             <% } %>
           </ul>
@@ -91,7 +92,7 @@
             <% for (const item of enquiries.newEnquiries) { %>
               <li>
                 <div class="row-main"><a href="/admin/enquiries/<%= item._id %>"><%= item.name %></a><p class="muted"><%= item.kind %> · <%= formatDate(item.createdAt) %></p></div>
-                <span class="badge badge-<%= item.status %>"><%= item.status %></span>
+                <div class="workspace-row-controls"><span class="badge badge-<%= item.status %>"><%= item.status %></span><a class="button secondary button-sm" href="/admin/enquiries/<%= item._id %>">View details</a></div>
               </li>
             <% } %>
           </ul>

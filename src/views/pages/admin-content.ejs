@@ -4,6 +4,7 @@
       <h1><%= title %></h1>
       <p class="muted">Save draft text for review and publish approved copy when it is ready.</p>
     </div>
+    <% if (can('services')) { %><a class="button secondary" href="/admin/services">Edit services page</a><% } %>
   </header>
   <%- include('../partials/workspace-filters') %>
   <% if (!Object.keys(pages).length) { %><p class="empty">No content pages match these filters.</p><% } %>

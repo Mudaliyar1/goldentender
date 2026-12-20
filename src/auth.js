@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { Secret } from 'otpauth';
 import { z } from 'zod';
 import { User } from './db.js';
+import { requestOrigin } from './config.js';
 import { queueAccountEmail, queueVerificationCode, verificationMinutes, verifyEmailCode } from './mail.js';
 import { authenticatorFilter, digest, finishSession, hashPassword, mfaUserFields, objectId, requiresMfa, rotateSession, saveSession, seal,
   staffProfile, unseal, verifiedAuthenticatorStep, verifyPassword } from './security.js';
@@ -91,7 +92,7 @@ export function authRouter(config) {
     const parsed = emailField.safeParse(req.body?.email);
     const user = parsed.success && await User.findOne({ email: parsed.data, suspendedAt: null,
       verifiedAt: { $ne: null }, passwordHash: { $type: 'string' } }, '_id').lean();
-    if (user) await queueAccountEmail(user, 'recovery', config);
+    if (user) await queueAccountEmail(user, 'recovery', config, requestOrigin(req, config));
     res.page('message', { title: 'Check your email', message: 'If the address is eligible, a reset link will arrive shortly.' });
   });
   router.post('/resend', ...mailLimits, async (req, res) => {

@@ -1,0 +1,45 @@
+<div class="workspace-page">
+  <header class="workspace-header">
+    <div><h1><%= title %></h1><p class="muted">Edit the service page content, manage service cards and publish changes when ready.</p></div>
+    <a class="button secondary" href="/services">View published page <span aria-hidden="true">&#8599;</span></a>
+  </header>
+  <% if (saved) { %><p class="settings-feedback" role="status"><%= saved %></p><% } %>
+  <% if (serviceError) { %><p class="form-error" role="alert"><%= serviceError %></p><% } %>
+  <form class="site-settings-form service-page-editor" method="post" action="/admin/services" data-service-editor data-max-cards="<%= maxServiceCards %>">
+    <%- include('../partials/csrf') %>
+    <input type="hidden" name="revision" value="<%= revision %>">
+    <section class="workspace-panel settings-block">
+      <div class="service-editor-heading">
+        <div><h2>Page introduction</h2><p class="muted"><%= publishedAt ? 'Custom page published' : 'Default page is currently published' %></p></div>
+      </div>
+      <label><span>Hero heading</span><input name="heading" required maxlength="120" value="<%= values.heading %>"></label>
+      <label><span>Introduction</span><textarea name="intro" required rows="3" maxlength="600"><%= values.intro %></textarea></label>
+    </section>
+    <section class="workspace-panel settings-block">
+      <div class="service-editor-heading">
+        <div><h2>Service cards</h2><p class="muted"><span data-service-count><%= values.cards.length %></span> of <%= maxServiceCards %> cards</p></div>
+        <button class="button secondary" type="button" data-service-add>Add service card</button>
+      </div>
+      <label><span>Section heading</span><input name="cardsHeading" maxlength="100" required value="<%= values.cardsHeading %>"></label>
+      <div class="service-editor-list" data-service-list>
+        <% for (const [i, card] of values.cards.entries()) { %><%- include('../partials/service-card-fields', { card, number: i + 1 }) %><% } %>
+      </div>
+      <p class="muted" data-service-empty <%= values.cards.length ? 'hidden' : '' %>>No service cards. Add a card to create a new service.</p>
+      <template data-service-template><%- include('../partials/service-card-fields', { card: { title: '', description: '', linkLabel: '', linkHref: '' }, number: '' }) %></template>
+    </section>
+    <section class="workspace-panel settings-block">
+      <h2>Contact section</h2>
+      <label class="checkbox"><input type="checkbox" name="showCallout" <%= values.showCallout ? 'checked' : '' %>> Show contact section</label>
+      <label><span>Heading</span><input name="calloutHeading" maxlength="120" value="<%= values.calloutHeading %>"></label>
+      <label><span>Description</span><textarea name="calloutText" rows="3" maxlength="400"><%= values.calloutText %></textarea></label>
+      <div class="settings-grid">
+        <label><span>Button label</span><input name="calloutLabel" maxlength="70" value="<%= values.calloutLabel %>"></label>
+        <label><span>Button link</span><input name="calloutHref" maxlength="500" value="<%= values.calloutHref %>" placeholder="/callback or https://..."></label>
+      </div>
+    </section>
+    <div class="publication-actions">
+      <button class="button secondary" type="submit" name="action" value="save">Save draft</button>
+      <button class="button" type="submit" name="action" value="publish">Publish services page</button>
+    </div>
+  </form>
+</div>

@@ -1,10 +1,7 @@
 import { Router } from 'express';
-import { Content, Directory, Tender } from './db.js';
-import { directoryKinds, formatDate, formatMoney, publicNotice, publicScope, publicTender, slugify } from './tenders.js';
+import { Content, Tender } from './db.js';
+import { formatDate, formatMoney, publicNotice, publicScope, publicTender, searchUrl } from './tenders.js';
 
-export const indexableKinds = ['state', 'city', 'dept', 'category', 'subcategory', 'authority'];
-export const parentKind = { city: 'state', subcategory: 'category' };
-export const landingLink = (record) => ({ href: `/browse/${record.kind}/${record.slug}`, name: record.name });
 export const seoFilter = { ...publicTender, demo: false };
 export const seoScope = (now = new Date()) => ({ ...publicScope(now), demo: false });
 const sitemapSize = 5000;
@@ -51,7 +48,6 @@ function sitemapHints(path) {
   if (path === '/') return ['daily', '1.0'];
   if (path === '/tenders') return ['daily', '0.9'];
   if (path.startsWith('/tenders/')) return ['weekly', '0.7'];
-  if (path === '/browse' || path.startsWith('/browse/')) return ['weekly', '0.8'];
   return ['monthly', '0.5'];
 }
 
@@ -177,53 +173,13 @@ export function buildJsonLd({ origin, canonical, title, description, site, bread
 }
 
 async function sitemapPages(contentSlugs) {
-  const entries = ['/', '/tenders', '/browse', '/about', '/help', '/dpdp-policy'].map((path) => [path, null]);
+  const staticPaths = ['/', '/tenders', '/services', '/about', '/help', '/dpdp-policy'];
   const content = await Content.find(
     { publishedAt: { $ne: null }, slug: { $in: contentSlugs.filter((slug) => !['about', 'help', 'dpdp-policy'].includes(slug)) } },
     'slug publishedAt',
   ).lean();
-  entries.push(...content.map((page) => [`/${page.slug}`, page.publishedAt]));
-  const activeFilter = seoScope();
-  const groups = await Promise.all(indexableKinds.map(async (kind) => {
-    const values = await Directory.find({ kind }, 'kind name slug parent').sort({ name: 1, _id: 1 }).lean();
-    if (!values.length) return [];
-    const field = directoryKinds[kind] || kind;
-    const parent = parentKind[kind];
-    const eligible = await Tender.aggregate([
-      { $match: { ...activeFilter, [field]: { $type: 'string', $ne: '' } } },
-      { $group: {
-        _id: { name: `$${field}`, parent: parent ? `$${parent}` : null },
-        count: { $sum: 1 },
-        latest: { $max: '$publishedAt' },
-      } },
-    ]).option({ maxTimeMS: 5000 });
-    const totals = new Map();
-    const latestByName = new Map();
-    const scoped = new Map();
-    const scopedLatest = new Map();
-    let kindLatest = null;
-    for (const { _id, count, latest } of eligible) {
-      totals.set(_id.name, (totals.get(_id.name) || 0) + count);
-      const prevNameLatest = latestByName.get(_id.name);
-      if (latest && (!prevNameLatest || latest > prevNameLatest)) latestByName.set(_id.name, latest);
-      const key = JSON.stringify([_id.name, _id.parent]);
-      scoped.set(key, count);
-      if (latest) scopedLatest.set(key, latest);
-      if (latest && (!kindLatest || latest > kindLatest)) kindLatest = latest;
-    }
-    const covered = values.filter((value) => slugify(value.slug) === value.slug && (totals.get(value.name) || 0) > 0);
-    return [
-      ...(covered.length ? [[`/browse/${kind}`, kindLatest]] : []),
-      ...covered.filter((value) => (
-        value.parent && parent ? scoped.get(JSON.stringify([value.name, value.parent])) : totals.get(value.name)
-      ) >= 3).map((value) => {
-        const key = JSON.stringify([value.name, value.parent]);
-        const updated = value.parent && parent ? scopedLatest.get(key) : latestByName.get(value.name);
-        return [landingLink(value).href, updated || null];
-      }),
-    ];
-  }));
-  entries.push(...groups.flat());
+  const contentDates = new Map(content.map(page => [`/${page.slug}`, page.publishedAt]));
+  const entries = [...new Set([...staticPaths, ...contentDates.keys()])].map(path => [path, contentDates.get(path) || null]);
   return entries;
 }
 
@@ -267,18 +223,7 @@ async function buildLlmsDigest(origin, site, full = false) {
       : Promise.resolve([]),
   ]);
 
-  const registered = await Directory.find({
-    $or: [
-      { kind: 'state', name: { $in: topStates.map((item) => item._id) } },
-      { kind: 'category', name: { $in: topCategories.map((item) => item._id) } },
-      { kind: 'authority', name: { $in: topAuthorities.map((item) => item._id) } },
-    ],
-  }, 'kind name slug').lean();
-  const slugLookup = new Map(registered.map((item) => [`${item.kind}:${item.name}`, item.slug]));
-  const linkFor = (kind, name) => {
-    const slug = slugLookup.get(`${kind}:${name}`);
-    return slug ? `${origin}/browse/${kind}/${slug}` : `${origin}/tenders?${kind}=${encodeURIComponent(name)}`;
-  };
+  const linkFor = (kind, name) => origin + searchUrl({ [kind]: name });
 
   const name = site?.siteName || 'Golden Tender';
   const summary = site?.seoDescription || 'Indian public procurement tender search and research index.';
@@ -294,11 +239,7 @@ async function buildLlmsDigest(origin, site, full = false) {
     '',
     '## Core Pages',
     `- [Search tenders](${origin}/tenders): Filter published notices by keyword, reference, state, city, category, authority, status, closing date, and value.`,
-    `- [Browse directory](${origin}/browse): Explore tenders by state, district, category, subcategory, and issuing authority.`,
-    `- [States](${origin}/browse/state): State and union territory tender listings.`,
-    `- [Categories](${origin}/browse/category): Sector and procurement category listings.`,
-    `- [Issuing authorities](${origin}/browse/authority): Government departments and public sector buyers.`,
-    `- [About](${origin}/about) | [Help & FAQ](${origin}/help) | [Contact](${origin}/contact)`,
+    `- [About](${origin}/about) | [Services](${origin}/services) | [Help & FAQ](${origin}/help) | [Contact](${origin}/contact)`,
     '',
   ];
 
@@ -428,9 +369,5 @@ export function createSeo(config, contentSlugs) {
     res.type('text/plain; charset=utf-8').send(body);
   });
 
-  async function hasDirectory(kind) {
-    return config.indexing && indexableKinds.includes(kind)
-      && (await pageEntries()).some(([path]) => path === `/browse/${kind}`);
-  }
-  return { router, hasDirectory };
+  return { router };
 }

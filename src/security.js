@@ -1,15 +1,62 @@
 import { argon2, createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import { TOTP, Secret } from 'otpauth';
-import { User } from './db.js';
+import { User, staffRoles } from './db.js';
 export { staffRoles } from './db.js';
 
+export const permissionGroups = [
+  { title: 'Tender operations', features: [
+    ['tenders', 'Tender register', 'View, create, edit, publish and manage tender documents.'],
+    ['imports', 'Imports and exports', 'Import tender files and export tender records.'],
+    ['directory', 'Directory', 'Manage directory entries.'],
+    ['depts', 'Departments', 'Manage tender departments.'],
+    ['categories', 'Categories', 'Manage tender categories and subcategories.'],
+  ] },
+  { title: 'Customer and sales operations', features: [
+    ['enquiries', 'Enquiries', 'View, assign, update and manage contact and callback requests.'],
+    ['client-submit', 'Manage clients', 'Submit and manage their own client onboarding requests.'],
+    ['client-review', 'Client requests', 'Review and approve or reject client onboarding requests.'],
+    ['salesmen', 'Salesmen', 'Create salesmen and view their activity.'],
+  ] },
+  { title: 'Administration', features: [
+    ['accounts', 'Accounts', 'View and manage customer accounts.'],
+    ['team', 'Staff access', 'Manage eligible staff accounts within the role hierarchy.'],
+    ['content', 'Public content', 'Edit and publish general website content.'],
+    ['services', 'Services page', 'Edit, reorder and publish website service cards.'],
+    ['audit', 'Audit history', 'View the administrative audit register.'],
+    ['settings', 'Website settings', 'Manage branding, contact settings and maintenance.'],
+  ] },
+];
+export const configurablePermissions = permissionGroups.flatMap(group => group.features.map(([key]) => key));
+const adminPermissions = configurablePermissions.filter(permission => permission !== 'services');
+const staffPermissions = ['tenders', 'imports', 'directory', 'depts', 'categories', 'enquiries', 'client-submit'];
 const permissions = {
-  staff: ['staff', 'enquiries', 'tenders', 'categories', 'depts', 'client-submit'],
-  salesman: ['staff', 'client-submit'],
-  admin: ['staff', 'enquiries', 'tenders', 'categories', 'depts', 'accounts', 'content', 'audit', 'settings', 'client-submit', 'client-review'],
-  superadmin: ['staff', 'enquiries', 'tenders', 'categories', 'depts', 'accounts', 'content', 'audit', 'settings', 'client-submit', 'client-review'],
+  staff: staffPermissions,
+  salesman: ['client-submit'],
+  admin: adminPermissions,
+  superadmin: configurablePermissions,
 };
+
+export function defaultFeaturePermissions(user) {
+  const defaults = permissions[user?.role] || [];
+  if (user?.role !== 'staff' || !user.staffDuty) return defaults;
+  return defaults.filter(permission => user.staffDuty === 'enquiries'
+    ? !['tenders', 'imports', 'directory'].includes(permission) : permission !== 'enquiries');
+}
+
+export function effectivePermissions(user) {
+  if (['staff', 'admin'].includes(user?.role) && Array.isArray(user.featurePermissions)) {
+    return configurablePermissions.filter(permission => user.featurePermissions.includes(permission));
+  }
+  return defaultFeaturePermissions(user);
+}
+
+export function delegatedPermissions(actor, role) {
+  if (actor.role === 'superadmin' || !['staff', 'admin'].includes(role)) return undefined;
+  const defaults = defaultFeaturePermissions({ role });
+  const allowed = defaults.filter(permission => can(actor, permission));
+  return allowed.length === defaults.length ? undefined : allowed;
+}
 const staffProfiles = {
   staff: { home: '/staff', title: 'Staff workspace', dashboard: 'Staff dashboard', role: 'Staff' },
   salesman: { home: '/salesman', title: 'Salesman workspace', dashboard: 'Salesman dashboard', role: 'Salesman' },
@@ -17,11 +64,9 @@ const staffProfiles = {
   superadmin: { home: '/super-admin', title: 'Super admin workspace', dashboard: 'Super admin dashboard', role: 'Super administrator' },
 };
 export function can(user, permission) {
-  if (!permissions[user?.role]?.includes(permission)) return false;
-  if (user.role === 'staff' && user.staffDuty && ['enquiries', 'tenders'].includes(permission)) {
-    return user.staffDuty === permission;
-  }
-  return true;
+  if (!staffRoles.includes(user?.role)) return false;
+  if (permission === 'staff') return true;
+  return effectivePermissions(user).includes(permission);
 }
 export const isStaff = (user) => can(user, 'staff');
 export const staffProfile = (user) => isStaff(user) ? staffProfiles[user.role] : undefined;
@@ -83,7 +128,7 @@ export const objectId = (value) => typeof value === 'string' && /^[a-f0-9]{24}$/
 
 export async function loadUser(req, res, next) {
   if (objectId(req.session.uid)) {
-    const user = await User.findById(req.session.uid, 'name email role staffDuty alerts alertsConsentAt verifiedAt suspendedAt sessionVersion mfaPersonalEnabled +googleSubject').lean();
+    const user = await User.findById(req.session.uid, 'name email role staffDuty featurePermissions alerts alertsConsentAt verifiedAt suspendedAt sessionVersion mfaPersonalEnabled +googleSubject').lean();
     if (user && !user.suspendedAt && user.verifiedAt && user.sessionVersion === req.session.version) {
       const { googleSubject, ...profile } = user;
       req.user = { ...profile, googleConnected: Boolean(googleSubject) };

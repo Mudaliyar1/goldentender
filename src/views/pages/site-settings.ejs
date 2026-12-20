@@ -23,7 +23,7 @@
     <%- include('attachment-settings') %>
   <% } else if (tab === 'logo') { %>
   <section class="workspace-panel settings-block" aria-labelledby="logo-title">
-    <h2 id="logo-title">Website logo</h2>
+    <div class="branding-section-heading"><h2 id="logo-title">Website logo</h2><a class="button secondary button-sm" href="#branding-versions">Saved versions</a></div>
     <% if (site.logoUrl) { %><img class="settings-logo-preview" src="<%= site.logoUrl %>" alt="Current website logo">
     <% } else { %><p class="muted">Upload a separate logo image to display with your website name.</p><% } %>
     <% if (errors.logo) { %><p class="field-error"><%= errors.logo %></p><% } %>
@@ -118,9 +118,48 @@
             <p class="muted">Offset sliders fine-tune the spacing around the selected position within the available header space.</p>
           </fieldset>
           <div><button class="button" type="submit">Save logo layout</button></div>
+          <fieldset class="brand-slider-group branding-version-save">
+            <legend>Save as named version</legend>
+            <p class="muted">Save the current layout and uploaded images as a version without publishing these layout changes. Save any newly selected image first.</p>
+            <label><span>Version name</span><input name="versionName" type="text" maxlength="80" placeholder="e.g. Standard branding" value="<%= values.versionName || '' %>"><% if (errors.versionName) { %><span class="field-error"><%= errors.versionName %></span><% } %></label>
+            <div><button class="button secondary" type="submit" formaction="/admin/settings/logo/versions" data-brand-version-save>Save as version</button></div>
+          </fieldset>
         </div>
       </div>
     </form>
+  </section>
+  <section class="workspace-panel settings-block" id="branding-versions" aria-labelledby="branding-versions-title">
+    <div class="branding-section-heading"><h2 id="branding-versions-title">Saved branding versions</h2><span class="muted"><%= brandVersions.length %> saved</span></div>
+    <p class="muted">Restoring a version applies its original images, website name, desktop and mobile dimensions, and header positioning. Save the current layout as a version first if you want to keep it.</p>
+    <% if (!brandVersions.length) { %><p class="branding-version-empty muted">No branding versions saved yet.</p><% } else { %>
+      <div class="branding-version-list">
+        <% for (const version of brandVersions) { %>
+          <article class="branding-version-row">
+            <div class="branding-version-info">
+              <span class="branding-version-number">Version <%= version.number %></span>
+              <h3><%= version.name %></h3>
+              <p class="muted"><%= version.settings.siteName %> · <%= version.settings.showSiteName ? (version.settings.wordmarkMode === 'image' ? 'Text PNG' : 'Typed text') : 'Name hidden' %> · <%= version.logoVersion ? 'Logo included' : 'No uploaded logo' %></p>
+              <p class="muted"><%= formatDate(version.createdAt.toISOString()) %></p>
+            </div>
+            <div class="branding-version-actions">
+              <form action="/admin/settings/logo/versions/<%= version._id %>/restore" method="post">
+                <%- include('../partials/csrf') %>
+                <input type="hidden" name="revision" value="<%= site.revision %>">
+                <button class="button button-sm" type="submit">Restore version</button>
+              </form>
+              <details class="branding-version-delete">
+                <summary class="button secondary button-sm">Delete</summary>
+                <form action="/admin/settings/logo/versions/<%= version._id %>/delete" method="post">
+                  <%- include('../partials/csrf') %>
+                  <label class="checkbox"><input type="checkbox" name="confirm" value="yes" required> Delete this saved version</label>
+                  <button class="button secondary button-sm danger-text" type="submit">Confirm deletion</button>
+                </form>
+              </details>
+            </div>
+          </article>
+        <% } %>
+      </div>
+    <% } %>
   </section>
   <% } else { %>
   <form action="/admin/settings" method="post" class="site-settings-form">

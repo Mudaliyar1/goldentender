@@ -53,7 +53,7 @@ export async function verifyEmailCode({ email, code, password }, config) {
     $unset: { verificationCode: '', verification: '' } })).modifiedCount);
 }
 
-export async function queueAccountEmail(user, kind, config) {
+export async function queueAccountEmail(user, kind, config, linkOrigin = config.origin) {
   const value = token();
   const expiresAt = new Date(Date.now() + (kind === 'verification' ? 24 * 60 : 45) * min);
   const hash = digest(value);
@@ -64,7 +64,7 @@ export async function queueAccountEmail(user, kind, config) {
     }, { $set: { [kind]: { hash, expiresAt, issuedAt: new Date() } } }, { session });
     if (!updated.modifiedCount) return;
     await Job.create([{
-      key: `${kind}:${hash}`, kind, user: user._id, payload: seal(value, config.sessionSecret, 'mail-token'),
+      key: `${kind}:${hash}`, kind, user: user._id, payload: seal(value, config.sessionSecret, 'mail-token'), linkOrigin,
       nextAt: new Date(), expiresAt, priority: accountPriority, channel: config.mailTransport,
     }], { session });
   });
@@ -148,7 +148,7 @@ async function messageFor(job, config) {
   const { siteName } = await readSite();
   return { to: user.email, subject: verification ? `Verify your ${siteName} email` : `Reset your ${siteName} password`,
     text: `Open this link to ${verification ? 'verify your email' : 'reset your password'}:\n`
-      + `${config.origin}/${verification ? 'verify' : 'reset'}/${value}\n\nIf you did not request this, you can ignore this email.` };
+      + `${job.linkOrigin || config.origin}/${verification ? 'verify' : 'reset'}/${value}\n\nIf you did not request this, you can ignore this email.` };
 }
 
 export async function sendMail(message, job, config) {

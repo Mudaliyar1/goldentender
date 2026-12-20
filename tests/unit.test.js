@@ -99,6 +99,9 @@ test('production uses an explicit HTTPS origin and trusts only configured proxy 
   };
   const config = loadConfig(env);
   assert.equal(config.origin, 'https://tenders.example.org');
+  assert.deepEqual(loadConfig({ ...env, APP_ORIGIN_ALIASES: ' https://www.tenders.example.org/ , https://www.tenders.example.org ' }).originAliases,
+    ['https://www.tenders.example.org']);
+  assert.throws(() => loadConfig({ ...env, APP_ORIGIN_ALIASES: 'http://www.tenders.example.org' }), /HTTPS APP_ORIGIN_ALIASES/);
   assert.equal(config.trustProxy, 0);
   assert.equal(config.port, 10000);
   assert.equal(config.mailTransport, 'brevo');

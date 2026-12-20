@@ -3,7 +3,7 @@ import mongoose from 'mongoose';
 import { z } from 'zod';
 import { emailField, nameField, passwordField } from './auth.js';
 import { AccessLock, accountRoles, Audit, Enquiry, Job, SavedSearch, SavedTender, User } from './db.js';
-import { digest, hashPassword, objectId, permit, staffRoles, token, verifyPassword } from './security.js';
+import { can, configurablePermissions, delegatedPermissions, digest, effectivePermissions, hashPassword, objectId, permissionGroups, permit, staffRoles, token, verifyPassword } from './security.js';
 import { guard } from './traffic.js';
 import { accountControls, byName, byTime, listPage, workspaceFilter } from './workspace-filters.js';
 
@@ -15,16 +15,21 @@ const teamPath = '/admin/team';
 const accountsPath = '/admin/accounts';
 const tokenPattern = /^[A-Za-z0-9_-]{43}$/;
 const roleInput = z.object({ role: z.enum(accountRoles) });
-export const staffGrants = (actor) => actor?.role === 'superadmin' ? staffRoles : actor?.role === 'admin' ? employees : [];
-const managedRoles = (actor) => ['admin', 'superadmin'].includes(actor?.role) ? [...customers, ...staffGrants(actor)] : [];
+export const staffGrants = (actor) => actor?.role === 'superadmin' ? staffRoles
+  : ['admin', 'staff'].includes(actor?.role) && can(actor, 'team') ? employees : [];
+const managedRoles = (actor) => [...(can(actor, 'accounts') ? customers : []), ...staffGrants(actor)];
+export const canViewAccount = (actor, account) => Boolean(account && (account.role === 'user'
+  ? can(actor, 'accounts')
+  : can(actor, 'team') && (actor.role !== 'staff' || employees.includes(account.role))));
 export const canManageAccount = (actor, account) => Boolean(account && String(actor?._id) !== String(account._id)
   && managedRoles(actor).includes(account.role));
 export const canDeleteAccount = (actor, account) => actor?.role === 'superadmin' && canManageAccount(actor, account);
+export const canConfigurePermissions = (actor, account) => actor?.role === 'superadmin' && ['staff', 'admin'].includes(account?.role);
 export const assignableRoles = (actor, account) => canManageAccount(actor, account)
   ? managedRoles(actor).filter((role) => role !== 'salesman' || account.role === 'salesman') : [];
 export const canEditRole = (actor, account) => canManageAccount(actor, account)
   && !account.suspendedAt && Boolean(account.verifiedAt || account.staffInvite?.expiresAt);
-const fields = 'name email role verifiedAt suspendedAt staffInvite.expiresAt';
+const fields = 'name email role staffDuty featurePermissions verifiedAt suspendedAt staffInvite.expiresAt';
 const detailFields = fields + ' firstName lastName businessName phone city state employeeId createdAt alerts alertsConsentAt';
 const issue = (res, status, message) => res.status(status).page('message', { title: status === 403 ? 'Access denied' : 'Access change unavailable', message });
 const invalid = (status, publicMessage) => Object.assign(new Error(publicMessage), { status, publicMessage });
@@ -35,8 +40,8 @@ async function accessChange(req, event, apply) {
     // A shared write ensures simultaneous changes observe a current super-admin count.
     await AccessLock.updateOne({ _id: 'staff-access' }, { $inc: { revision: 1 } }, { upsert: true, session });
     const actor = await User.findOne({ _id: req.user._id, suspendedAt: null, verifiedAt: { $ne: null },
-      sessionVersion: req.user.sessionVersion }, 'role').session(session).lean();
-    if (!staffGrants(actor).length) throw invalid(403, 'Sign in with an account that can manage access.');
+      sessionVersion: req.user.sessionVersion }, 'role staffDuty featurePermissions').session(session).lean();
+    if (!can(actor, 'accounts') && !can(actor, 'team')) throw invalid(403, 'Sign in with an account that can manage access.');
     const target = await apply(actor, session);
     if (target) await Audit.create([{ actor: actor._id, action: event, target: String(target._id) }], { session });
     return target;
@@ -65,7 +70,7 @@ export async function createStaffInvitation(req, res, config, input) {
   const value = token();
   const account = await accessChange(req, `account.invited.${input.role}`, async (actor, session) => {
     if (input.role === 'salesman' || !staffGrants(actor).includes(input.role)) throw invalid(403, 'Your role cannot invite this type of staff account.');
-    const [created] = await User.create([{ ...input, staffInvite: invite(value) }], { session });
+    const [created] = await User.create([{ ...input, featurePermissions: delegatedPermissions(actor, input.role), staffInvite: invite(value) }], { session });
     return { _id: created._id, email: created.email, role: created.role };
   });
   return showInvite(res, config, value, account);
@@ -73,7 +78,9 @@ export async function createStaffInvitation(req, res, config, input) {
 
 export function staffAccessRouter(config) {
   const router = Router();
-  const access = permit('accounts');
+  const teamAccess = permit('team');
+  const accountAccess = permit('accounts');
+  const access = (req, res, next) => (can(req.user, 'accounts') ? accountAccess : teamAccess)(req, res, next);
   const write = guard('STAFF_WRITE');
   function validId(req, res, next) {
     if (!objectId(req.params.id)) return issue(res, 404, 'This account could not be found.');
@@ -92,15 +99,15 @@ export function staffAccessRouter(config) {
     title: 'Create staff account', roles: staffGrants(req.user).filter((role) => role !== 'salesman'), values, error,
   });
 
-  router.get('/team', access, async (req, res) => {
+  router.get('/team', teamAccess, async (req, res) => {
     const roles = staffGrants(req.user);
     const query = { ...req.query, q: req.query.q || req.query.email };
     const { panel, filter, values } = workspaceFilter(query, '/admin/team', accountControls(roles, true), { role: { $in: roles } });
     const results = await listPage({ model: User, filter, fields, sort: values.sort === 'name' ? byName('name') : byTime('createdAt', values.sort), query, panel });
     res.page('staff-team', { title: 'Staff access', ...results, workspaceFilters: panel });
   });
-  router.get('/team/new', access, (req, res) => showCreate(req, res));
-  router.post('/team/new', access, write, async (req, res) => {
+  router.get('/team/new', teamAccess, (req, res) => showCreate(req, res));
+  router.post('/team/new', teamAccess, write, async (req, res) => {
     const parsed = z.object({ name: nameField, email: emailField, role: z.enum(staffRoles.filter((role) => role !== 'salesman')) }).safeParse(req.body);
     if (!parsed.success) return showCreate(req, res, req.body, 'Enter a name, valid email and staff role.', 422);
     try {
@@ -110,21 +117,52 @@ export function staffAccessRouter(config) {
       return showCreate(req, res, parsed.data, 'An account already uses this email. Use Accounts or Staff access to manage an existing account.', 409);
     }
   });
-  router.post('/team/:id/invitation', access, write, validId, async (req, res) => {
+  router.post('/team/:id/invitation', teamAccess, write, validId, async (req, res) => {
     const value = token();
     const account = await accessChange(req, 'account.invitation-renewed', async (actor, session) => {
       const target = await managedTarget(actor, req.params.id, session);
       if (!staffGrants(actor).includes(target.role) || target.verifiedAt || target.suspendedAt || !target.staffInvite?.expiresAt) {
         throw invalid(409, 'Only a pending staff invitation can be renewed.');
       }
+      if (actor.role !== 'superadmin' && effectivePermissions(target).some(permission => !can(actor, permission))) {
+        throw invalid(403, 'A super administrator must renew an invitation with greater feature access.');
+      }
       await User.updateOne({ _id: target._id, verifiedAt: null }, { $set: { staffInvite: invite(value) } }, { session });
       return target;
     });
     showInvite(res, config, value, account);
   });
+  const configureAccess = (req, res, next) => req.user.role === 'superadmin'
+    ? next() : issue(res, 403, 'Only super administrators can configure feature access.');
+  const permissionPage = (res, account, status = 200, error = '', saved = '') => res.status(status).page('staff-permissions', {
+    title: 'Configure feature access', account, permissionGroups, selected: effectivePermissions(account), error, saved,
+  });
+  router.get('/team/:id/permissions', teamAccess, configureAccess, validId, async (req, res) => {
+    const account = await managedTarget(req.user, req.params.id);
+    if (!canConfigurePermissions(req.user, account)) return issue(res, 403, 'Configure permissions for staff and administrators only.');
+    return permissionPage(res, account, 200, '', req.query.saved === '1' ? 'Feature access updated.' : '');
+  });
+  router.post('/team/:id/permissions', teamAccess, configureAccess, write, validId, async (req, res) => {
+    const account = await managedTarget(req.user, req.params.id);
+    if (!canConfigurePermissions(req.user, account)) return issue(res, 403, 'Configure permissions for staff and administrators only.');
+    const action = req.body.action;
+    const selected = req.body.permissions === undefined ? [] : [req.body.permissions].flat();
+    if (!['save', 'reset'].includes(action) || selected.some(permission => typeof permission !== 'string' || !configurablePermissions.includes(permission))) {
+      return permissionPage(res, account, 422, 'Choose valid features or restore the role defaults.');
+    }
+    await accessChange(req, action === 'reset' ? 'account.permissions.reset' : 'account.permissions.updated', async (actor, session) => {
+      const target = await managedTarget(actor, req.params.id, session);
+      if (!canConfigurePermissions(actor, target)) throw invalid(403, 'Only a super administrator can configure this account.');
+      const change = action === 'reset' ? { $unset: { featurePermissions: '' } } : { $set: { featurePermissions: [...new Set(selected)] } };
+      await User.updateOne({ _id: target._id }, change, { session });
+      return target;
+    });
+    res.redirect(303, teamPath + '/' + account._id + '/permissions?saved=1');
+  });
   router.get('/accounts/:id', access, validId, async (req, res) => {
     const account = await User.findById(req.params.id, detailFields).lean();
     if (!account) return issue(res, 404, 'This account could not be found.');
+    if (!canViewAccount(req.user, account)) return issue(res, 403, 'Your feature access does not include this account.');
     return showAccount(res, account, { created: req.query.created === '1' });
   });
   router.get('/accounts/:id/delete', access, requireSuperAdmin, validId, async (req, res) => {
@@ -184,9 +222,10 @@ export function staffAccessRouter(config) {
       if (!canEditRole(actor, target)) throw invalid(409, 'This account is not eligible for a role change.');
       if (target.role === role) return null;
       if (role !== 'superadmin') await activeSuperAdminGuard(target, session);
+      const granted = delegatedPermissions(actor, role);
       const update = {
-        $set: { role }, $inc: { sessionVersion: 1 },
-        $unset: { staffDuty: '', ...(customers.includes(role) ? { staffInvite: '' } : {}) },
+        $set: { role, ...(granted ? { featurePermissions: granted } : {}) }, $inc: { sessionVersion: 1 },
+        $unset: { staffDuty: '', ...(!granted ? { featurePermissions: '' } : {}), ...(customers.includes(role) ? { staffInvite: '' } : {}) },
       };
       await User.updateOne({ _id: target._id }, update, { session });
       return target;

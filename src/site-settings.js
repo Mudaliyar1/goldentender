@@ -2,11 +2,11 @@ import { createHash } from 'node:crypto';
 import multer from 'multer';
 import sharp from 'sharp';
 import { z } from 'zod';
-import { SiteSettings } from './db.js';
+import { AccessLock, BrandingVersion, SiteSettings } from './db.js';
 import { csrf, permit } from './security.js';
 import { guard } from './traffic.js';
 import { urlSafe } from './tenders.js';
-import { auditable, workspaceError } from './workspace-data.js';
+import { auditable, missingEntry, workspaceError } from './workspace-data.js';
 
 const id = 'site';
 const route = '/admin/settings';
@@ -164,12 +164,51 @@ function sendBrandImage(kind) {
 export const sendSiteLogo = sendBrandImage('logo');
 export const sendSiteWordmark = sendBrandImage('wordmark');
 
+const brandFields = ['siteName', 'showSiteName', 'wordmarkMode',
+  ...brandDimensions.map(([key]) => key), ...brandPositions.map(([key]) => key)];
+
+function validateBrandLayout(body, site) {
+  const values = { showSiteName: body.showSiteName === 'on' };
+  const errors = {};
+  const siteName = body.siteName ?? site.siteName;
+  if (typeof siteName !== 'string' || !siteName.trim() || siteName.trim().length > 80) errors.siteName = 'Enter a website name of up to 80 characters.';
+  else values.siteName = siteName.trim();
+  const mode = body.wordmarkMode ?? site.wordmarkMode;
+  if (!['text', 'image'].includes(mode) || (mode === 'image' && !site.wordmarkUrl)) errors.wordmarkMode = 'Upload and save a text PNG before choosing the image option.';
+  else values.wordmarkMode = mode;
+  for (const [key, , min, max] of brandDimensions) {
+    const raw = body[key];
+    const value = raw === undefined && (min < 0 || key.startsWith('wordmark')) ? site[key]
+      : typeof raw === 'string' && /^-?\d+$/.test(raw) ? Number(raw) : NaN;
+    if (!Number.isInteger(value) || value < min || value > max) errors[key] = 'Enter a value from ' + min + ' to ' + max + ' pixels.';
+    else values[key] = value;
+  }
+  for (const [key, , choices] of brandPositions) {
+    const raw = body[key];
+    const choice = choices.includes(raw) ? raw : typeof raw === 'string' && /^\d$/.test(raw) ? choices[Number(raw)] : undefined;
+    if (!choice) errors[key] = 'Choose a valid position.';
+    else values[key] = choice;
+  }
+  return { values, errors };
+}
+
+function brandRevision(body) {
+  const revision = typeof body.revision === 'string' && /^\d{1,12}$/.test(body.revision) ? Number(body.revision) : -1;
+  if (!Number.isSafeInteger(revision) || revision < 0) throw workspaceError(409, 'Reload website settings before saving.');
+  return revision;
+}
+
+function brandConflict() {
+  return workspaceError(409, 'Website settings changed. Reload the page before saving again.');
+}
+
 export function registerSiteSettings(router) {
   const access = permit('settings');
-  const render = (res, values = res.locals.site, errors = {}, status = 200, saved = '', tab = 'brand') => {
+  const render = async (res, values = res.locals.site, errors = {}, status = 200, saved = '', tab = 'brand') => {
     const tabs = settingTabs.filter(([key]) => res.locals.user.role === 'superadmin' || !['security', 'uploads'].includes(key));
     if (!tabs.some(([key]) => key === tab)) return res.status(403).page('message', { title: 'Access denied', message: 'This setting is restricted.' });
-    return res.status(status).page('site-settings', { title: 'Website settings', values, errors, groups: siteSections, saved, tabs, tab, brandDimensions, brandPositions });
+    const brandVersions = tab === 'logo' ? await BrandingVersion.find({}, 'number name createdAt settings.siteName settings.wordmarkMode settings.showSiteName logoVersion wordmarkVersion').sort({ number: -1 }).lean() : [];
+    return res.status(status).page('site-settings', { title: 'Website settings', values, errors, groups: siteSections, saved, tabs, tab, brandDimensions, brandPositions, brandVersions });
   };
   const superAdmin = (req, res, next) => req.user.role === 'superadmin' ? next()
     : res.status(403).page('message', { title: 'Access denied', message: 'Only super administrators can change this setting.' });
@@ -209,7 +248,9 @@ export function registerSiteSettings(router) {
     res.redirect(303, route + '?tab=uploads&saved=attachments');
   });
   router.get('/settings', access, (req, res) => render(res, res.locals.site, {}, 200,
-    req.query.saved === 'logo' ? 'Logo settings saved.' : req.query.saved === 'details' ? 'Website settings saved.'
+    req.query.saved === 'brand-version' ? 'Branding version saved. Restore it to apply its settings.'
+      : req.query.saved === 'brand-restored' ? 'Branding version restored.' : req.query.saved === 'brand-deleted' ? 'Branding version deleted.'
+      : req.query.saved === 'logo' ? 'Logo settings saved.' : req.query.saved === 'details' ? 'Website settings saved.'
       : req.query.saved === 'two-factor' ? 'Two-factor authentication settings saved.' : req.query.saved === 'attachments' ? 'Tender upload limits saved.' : '',
     req.query.tab || 'brand'));
   router.post('/settings', access, guard('STAFF_WRITE'), async (req, res) => {
@@ -239,30 +280,9 @@ export function registerSiteSettings(router) {
     res.redirect(303, route + `?tab=${tab || 'brand'}&saved=details`);
   });
   router.post('/settings/logo/layout', access, guard('STAFF_WRITE'), async (req, res) => {
-    const values = { showSiteName: req.body.showSiteName === 'on' };
-    const errors = {};
-    const siteName = req.body.siteName ?? res.locals.site.siteName;
-    if (typeof siteName !== 'string' || !siteName.trim() || siteName.trim().length > 80) errors.siteName = 'Enter a website name of up to 80 characters.';
-    else values.siteName = siteName.trim();
-    const mode = req.body.wordmarkMode ?? res.locals.site.wordmarkMode;
-    if (!['text', 'image'].includes(mode) || (mode === 'image' && !res.locals.site.wordmarkUrl)) errors.wordmarkMode = 'Upload and save a text PNG before choosing the image option.';
-    else values.wordmarkMode = mode;
-    for (const [key, , min, max] of brandDimensions) {
-      const raw = req.body[key];
-      const value = raw === undefined && (min < 0 || key.startsWith('wordmark')) ? res.locals.site[key]
-        : typeof raw === 'string' && /^-?\d+$/.test(raw) ? Number(raw) : NaN;
-      if (!Number.isInteger(value) || value < min || value > max) errors[key] = 'Enter a value from ' + min + ' to ' + max + ' pixels.';
-      else values[key] = value;
-    }
-    for (const [key, , choices] of brandPositions) {
-      const raw = req.body[key];
-      const choice = choices.includes(raw) ? raw : typeof raw === 'string' && /^\d$/.test(raw) ? choices[Number(raw)] : undefined;
-      if (!choice) errors[key] = 'Choose a valid position.';
-      else values[key] = choice;
-    }
+    const { values, errors } = validateBrandLayout(req.body, res.locals.site);
     if (Object.keys(errors).length) return render(res, { ...res.locals.site, ...values }, errors, 422, '', 'logo');
-    const revision = Number(req.body.revision);
-    if (!Number.isSafeInteger(revision) || revision < 0) throw workspaceError(409, 'Reload website settings before saving.');
+    const revision = brandRevision(req.body);
     try {
       const target = await auditable(req, 'site.brand-layout.updated', async session => {
         const result = await SiteSettings.updateOne({ _id: id, revision }, { $set: values, $inc: { revision: 1 } },
@@ -275,6 +295,71 @@ export function registerSiteSettings(router) {
       throw error;
     }
     res.redirect(303, route + '?tab=logo&saved=logo');
+  });
+  router.post('/settings/logo/versions', access, guard('STAFF_WRITE'), async (req, res) => {
+    const { values, errors } = validateBrandLayout(req.body, res.locals.site);
+    const name = typeof req.body.versionName === 'string' ? req.body.versionName.trim() : '';
+    if (!name || name.length > 80) errors.versionName = 'Enter a version name of up to 80 characters.';
+    if (Object.keys(errors).length) return render(res, { ...res.locals.site, ...values, versionName: name }, errors, 422, '', 'logo');
+    const revision = brandRevision(req.body);
+    await auditable(req, 'site.brand-version.saved', async session => {
+      const current = await SiteSettings.findById(id).select('+logoBytes +wordmarkBytes').session(session);
+      if ((current?.revision ?? 0) !== revision) throw brandConflict();
+      const images = {};
+      for (const kind of ['logo', 'wordmark']) {
+        const version = current?.[kind + 'Version'];
+        const bytes = current?.[kind + 'Bytes'];
+        if (version && !bytes?.length) throw workspaceError(409, 'A current branding image is unavailable. Upload it again before saving a version.');
+        if (version) Object.assign(images, { [kind + 'Version']: version, [kind + 'Bytes']: bytes });
+      }
+      const counter = await AccessLock.findOneAndUpdate({ _id: 'branding-version' }, { $inc: { revision: 1 } },
+        { upsert: true, returnDocument: 'after', session }).lean();
+      const [saved] = await BrandingVersion.create([{ number: counter.revision, name, settings: values, actor: req.user._id, ...images }], { session });
+      return saved._id;
+    });
+    res.redirect(303, route + '?tab=logo&saved=brand-version#branding-versions');
+  });
+  router.post('/settings/logo/versions/:id/restore', access, guard('STAFF_WRITE'), async (req, res) => {
+    const revision = brandRevision(req.body);
+    try {
+      await auditable(req, 'site.brand-version.restored', async session => {
+        const saved = await BrandingVersion.findById(req.params.id).select('+logoBytes +wordmarkBytes').session(session);
+        if (!saved) throw missingEntry();
+        const settings = Object.fromEntries(brandFields.map(key => [key, saved.settings[key] ?? siteDefaults[key]]));
+        const unset = {};
+        for (const kind of ['logo', 'wordmark']) {
+          const version = saved[kind + 'Version'];
+          const bytes = saved[kind + 'Bytes'];
+          if (version) {
+            if (!bytes?.length) throw workspaceError(409, 'An image in this branding version is unavailable.');
+            settings[kind + 'Version'] = version;
+            settings[kind + 'Bytes'] = bytes;
+          } else {
+            unset[kind + 'Version'] = '';
+            unset[kind + 'Bytes'] = '';
+          }
+        }
+        if (!settings.wordmarkVersion) settings.wordmarkMode = 'text';
+        const update = { $set: settings, $inc: { revision: 1 } };
+        if (Object.keys(unset).length) update.$unset = unset;
+        const result = await SiteSettings.updateOne({ _id: id, revision }, update, { upsert: revision === 0, session });
+        if (!result.matchedCount && !result.upsertedCount) throw brandConflict();
+        return saved._id;
+      });
+    } catch (error) {
+      if (error.code === 11000) throw brandConflict();
+      throw error;
+    }
+    res.redirect(303, route + '?tab=logo&saved=brand-restored');
+  });
+  router.post('/settings/logo/versions/:id/delete', access, guard('STAFF_WRITE'), async (req, res) => {
+    if (req.body.confirm !== 'yes') throw workspaceError(422, 'Confirm that you want to delete the branding version.');
+    await auditable(req, 'site.brand-version.deleted', async session => {
+      const removed = await BrandingVersion.deleteOne({ _id: req.params.id }, { session });
+      if (!removed.deletedCount) throw missingEntry();
+      return req.params.id;
+    });
+    res.redirect(303, route + '?tab=logo&saved=brand-deleted#branding-versions');
   });
   for (const kind of ['logo', 'wordmark']) {
     const wordmark = kind === 'wordmark';

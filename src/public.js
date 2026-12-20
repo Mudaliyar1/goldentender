@@ -2,22 +2,18 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { Attachment, Content, Directory, Enquiry, Tender } from './db.js';
 import { contentTitles, parseTestimonials } from './admin.js';
+import { readServices } from './services.js';
 import { emailField, nameField } from './auth.js';
 import { objectId } from './security.js';
 import { guard } from './traffic.js';
-import { clean, directoryKinds, escapePattern, findTenders, listFields, publicFields, publicNotice, publicScope, redactReference, searchUrl, slugify, statuses, tenderQuery, textFilters, urlSafe } from './tenders.js';
+import { activeWindow, clean, directoryKinds, escapePattern, findTenders, listFields, publicFields, publicNotice, publicScope, publicTender, readFilters, redactReference, searchUrl, slugify, statuses, tenderQuery, textFilters, sortOptions } from './tenders.js';
 import { attachmentFields, sendAttachment } from './attachments.js';
-import { createSeo, geoMeta, indexableKinds, landingLink, parentKind, seoScope } from './seo.js';
+import { createSeo, geoMeta, seoScope } from './seo.js';
 
-const browseLabels = { state: 'States', city: 'Cities and districts', dept: 'Departments', category: 'Categories',
-  subcategory: 'Subcategories', authority: 'Issuing authorities', source: 'Sources' };
-const homeDirectory = ['category'];
-const childKind = { state: 'city', category: 'subcategory' };
+const homeDirectory = ['category', 'state'];
+const parentField = { city: 'state', subcategory: 'category' };
 const homeCrumb = { href: '/', name: 'Home' };
-const browseCrumb = { href: '/browse', name: 'Browse tenders' };
 const tenderCrumb = { href: '/tenders', name: 'Tenders' };
-const kindCrumb = (kind) => ({ href: `/browse/${kind}`, name: browseLabels[kind] });
-const todayInIndia = new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit', timeZone: 'Asia/Kolkata' });
 const missing = (res) => res.status(404).page('message', { title: 'Page not found', message: 'This page may have moved or the address may be incorrect.',
   link: { href: '/tenders', text: 'Find tenders' } });
 const contentDefaults = {
@@ -26,7 +22,7 @@ const contentDefaults = {
   'dpdp-policy': 'This Digital Personal Data Protection (DPDP) Act Policy explains how Golden Tender collects, uses, stores, protects, and deletes personal data in compliance with India’s Digital Personal Data Protection Act, 2023 and applicable rules.',
 };
 const guides = [
-  { title: 'Find a tender', text: 'Use the keyword search for a notice title or reference number. Browse by state or category, then narrow the results with the available filters.', href: '/tenders', link: 'Search published tenders' },
+  { title: 'Find a tender', text: 'Use the keyword search for a notice title or reference number. Filter by state or category, then narrow the results with the available filters.', href: '/tenders', link: 'Search published tenders' },
   { title: 'Read the notice fields', text: 'Use the public reference to find a notice on Golden Tender. Open the official source for the authority’s submission instructions. Estimated value, earnest money deposit and document fees are shown separately when provided.' },
   { title: 'Check amendments and deadlines', text: 'Always verify the official notice on the issuing authority portal for corrigenda, amendments, revised closing deadlines and submission instructions before bidding. Dates include time and IST time zone when supplied by the source.', href: 'https://eprocure.gov.in/cppp/', link: 'Central Public Procurement Portal' },
   { title: 'Save a search', text: 'Sign in to save a set of filters. Enable email alerts in your account to receive matching published notices.', href: '/login', link: 'Sign in to save searches' },
@@ -42,8 +38,8 @@ const contentSections = {
     {
       title: 'Clear financial and deadline summaries',
       text: 'Each notice highlights estimated contract value, earnest money deposit (EMD), document fees, publication timestamp, and exact closing date and time in IST. Attached tender PDFs and supporting schedules can be inspected directly from the notice page.',
-      href: '/browse',
-      link: 'Explore the directory',
+      href: '/tenders',
+      link: 'Explore published tenders',
     },
     {
       title: 'Saved tender watchlists and alert filters',
@@ -92,45 +88,58 @@ const contentSections = {
 };
 
 const homePageSize = 3;
-const browsePageSize = 24;
+const hintConnectors = new Set(['a', 'an', 'and', 'at', 'by', 'for', 'from', 'in', 'of', 'on', 'or', 'the', 'to', 'with']);
+function homeSearchHint(value) {
+  const words = value.trim().split(/\s+/);
+  const meaningful = word => /[\p{L}\p{N}]/u.test(word) && !hintConnectors.has(word.toLowerCase());
+  const index = words.findIndex((word, position) => position < words.length - 1 && meaningful(word) && meaningful(words[position + 1]));
+  return index >= 0 ? words.slice(index, index + 2).join(' ') : words.find(meaningful) || '';
+}
 const parsePageNumber = (value) => typeof value === 'string' && /^[1-9]\d{0,3}$/.test(value) ? Math.min(200, Number(value)) : 1;
 
-async function browseGroup(kind, limit, visibility, skip = 0) {
-  const field = directoryKinds[kind];
-  return Tender.aggregate([
-    { $match: { ...visibility, [field]: { $type: 'string', $ne: '' } } },
-    { $group: { _id: `$${field}`, count: { $sum: 1 } } }, { $sort: { count: -1, _id: 1 } },
-    ...(skip ? [{ $skip: skip }] : []), { $limit: limit },
-  ]).option({ maxTimeMS: 3000 });
-}
-async function directories(kinds, limit, visibility, skip = 0) {
-  return Promise.all(kinds.map(async (kind) => {
-    const values = await browseGroup(kind, limit, visibility, skip);
-    const records = await Directory.find({ kind, name: { $in: values.map((value) => value._id) },
-      ...(visibility[parentKind[kind]] ? { $or: [{ parent: visibility[parentKind[kind]] }, { parent: null }, { parent: '' }] } : {}),
-    }, 'slug name parent').lean();
-    const registered = new Map(records.map((record) => [record.name, record]));
-    return { kind, label: browseLabels[kind], values: values.map(({ _id: name, count }) => ({
-      name, count, slug: registered.get(name)?.slug || null, parent: registered.get(name)?.parent,
-    })) };
+async function homeGroups(visibility) {
+  return Promise.all(homeDirectory.map(async kind => {
+    const values = await Tender.aggregate([
+      { $match: { ...visibility, [kind]: { $type: 'string', $ne: '' } } },
+      { $group: { _id: '$' + kind, count: { $sum: 1 } } }, { $sort: { count: -1, _id: 1 } }, { $limit: 4 },
+    ]).option({ maxTimeMS: 3000 });
+    return { kind, values: values.map(({ _id: name, count }) => ({ name, count })) };
   }));
 }
 
-function landingScope(record) {
-  const field = directoryKinds[record.kind] || record.kind;
-  const parent = parentKind[record.kind];
-  const parentField = parent ? directoryKinds[parent] || parent : null;
-  return { [field]: record.name, ...(parentField && record.parent ? { [parentField]: record.parent } : {}) };
+async function homeTenderStats(now, production) {
+  const knownValue = { $and: [{ $eq: ['$value.currency', 'INR'] }, { $isNumber: '$value.minor' }, { $gte: ['$value.minor', 0] }] };
+  const [stats] = await Tender.aggregate([
+    { $match: { ...publicTender, deletedAt: null, ...(production ? { demo: false } : {}) } },
+    { $facet: {
+      published: [{ $count: 'count' }],
+      available: [{ $match: activeWindow(now) }, { $count: 'count' }],
+      active: [{ $match: { ...activeWindow(now), status: 'open' } }, { $group: {
+        _id: null, count: { $sum: 1 }, valueCount: { $sum: { $cond: [knownValue, 1, 0] } },
+        valueMinor: { $sum: { $cond: [knownValue, '$value.minor', 0] } },
+      } }],
+    } },
+  ]).option({ maxTimeMS: 3000 });
+  return { published: stats.published[0]?.count || 0, available: stats.available[0]?.count || 0,
+    active: stats.active[0]?.count || 0, valued: stats.active[0]?.valueCount || 0, valueMinor: stats.active[0]?.valueMinor || 0 };
 }
 
-async function noticeBrowseLinks(tender) {
-  const keys = indexableKinds.filter((kind) => tender[directoryKinds[kind] || kind]);
-  if (!keys.length) return [];
-  const rows = await Directory.find({
-    $or: keys.map((kind) => ({ kind, name: tender[directoryKinds[kind] || kind] })),
-  }, 'kind name slug parent').lean();
-  return keys.flatMap((kind) => rows.filter((row) => row.kind === kind
-    && (!row.parent || row.parent === tender[parentKind[kind]])).map(landingLink));
+function relatedTenderLinks(tender, record) {
+  return ['state', 'city', 'department', 'category', 'subcategory', 'authority']
+    .filter(field => tender[field] && tender[field] === record[field])
+    .map(field => {
+      const parent = parentField[field];
+      const filters = { [field]: tender[field] };
+      if (parent && tender[parent] && tender[parent] === record[parent]) filters[parent] = tender[parent];
+      return { name: tender[field], href: searchUrl(filters) };
+    });
+}
+
+function legacyBrowseFilters(record) {
+  const field = directoryKinds[record.kind];
+  const parent = parentField[field];
+  if (!Object.hasOwn(textFilters, field)) return {};
+  return { [field]: record.name, ...(parent && record.parent ? { [parent]: record.parent } : {}) };
 }
 
 const optionOrder = new Intl.Collator('en-IN', { numeric: true });
@@ -147,28 +156,33 @@ async function searchOptions(scope, fixed = {}) {
 export function publicRouter(config) {
   const router = Router();
   const visibility = (now = new Date()) => config.production ? seoScope(now) : publicScope(now);
-  const seo = createSeo(config, Object.keys(contentTitles));
+  const seo = createSeo(config, [...Object.keys(contentTitles), 'services']);
   const indexed = (req) => !req.query || Object.keys(req.query).length === 0;
   router.get('/', async (req, res) => {
-    const scope = visibility();
+    const now = new Date();
+    const scope = { ...visibility(now), deletedAt: null };
     const page = parsePageNumber(req.query.page);
-    const [notices, groups, totalCount, testimonialContent] = await Promise.all([
+    const [notices, groups, stats, testimonialContent] = await Promise.all([
       Tender.find(scope, listFields).sort({ publishedAt: -1, _id: -1 }).skip((page - 1) * homePageSize).limit(homePageSize).lean(),
-      directories(homeDirectory, 4, scope),
-      Tender.countDocuments(scope).maxTimeMS(3000),
+      homeGroups(scope),
+      homeTenderStats(now, config.production),
       Content.findOne({ slug: 'homepage-testimonials', publishedAt: { $ne: null } }, 'title body').lean(),
     ]);
+    const totalCount = stats.available;
     const pages = Math.min(200, Math.ceil(totalCount / homePageSize));
     const pager = pages > 1 || page > 1 ? {
       page, pages: Math.max(1, pages), previous: page > 1 ? (page - 1 === 1 ? '/' : `/?page=${page - 1}`) : '',
       next: page < pages ? `/?page=${page + 1}` : '',
     } : null;
+    const publicNotices = notices.map(publicNotice);
+    const suggestionPhrases = [...new Set([
+      ...(groups[0]?.values || []).map(category => category.name),
+      ...publicNotices.map(record => record.title),
+    ].filter(Boolean).map(homeSearchHint).filter(Boolean))];
+    suggestionPhrases.sort((first, second) => Number(second.includes(' ')) - Number(first.includes(' ')));
     res.page('home', { title: 'Find tenders in India', description: 'Search Indian tender notices by keyword, reference, location or issuing authority.',
-      canonical: '/', index: indexed(req), notices: notices.map(publicNotice),
-      suggestionPhrases: [...new Set([
-        ...(groups[0]?.values || []).map(category => category.name),
-        ...notices.map(record => publicNotice(record).title),
-      ].filter(Boolean).map(value => value.split(/\s+/).slice(0, 2).join(' ')))], pager, totalCount,
+      canonical: '/', index: indexed(req), notices: publicNotices,
+      suggestionPhrases, pager, stats, discoveryGroups: groups.filter(group => group.values.length),
       testimonials: parseTestimonials(testimonialContent?.body) || [], testimonialTitle: testimonialContent?.title || 'Customer testimonials', section: 'home' });
   });
   router.get('/api/tender-suggestions', guard('SEARCH'), async (req, res) => {
@@ -203,7 +217,7 @@ export function publicRouter(config) {
     ]);
     res.page('search', { title: 'Tender search', description: 'Browse published tender notices and filter by location, authority, category and closing date.',
       canonical: '/tenders', index: indexed(req), section: 'tenders', results, options, heading: 'Find tenders', path: '/tenders', fixed: {},
-      breadcrumbs: [homeCrumb, tenderCrumb], browseLinks: ['state', 'city', 'dept', 'category', 'authority'].map(kindCrumb),
+      breadcrumbs: [homeCrumb, tenderCrumb],
       jsonLd: {
         '@type': 'CollectionPage',
         name: 'Indian Tender Search',
@@ -216,10 +230,8 @@ export function publicRouter(config) {
     const record = await Tender.findOne({ ...visibility(), slug: req.params.slug }, publicFields).lean();
     if (!record) return missing(res);
     const tender = publicNotice(record);
-    const [attachments, browseLinks] = await Promise.all([
-      Attachment.find({ tender: tender._id, scan: 'clean', released: true }, attachmentFields).limit(100).lean(),
-      noticeBrowseLinks(record),
-    ]);
+    const attachments = await Attachment.find({ tender: tender._id, scan: 'clean', released: true }, attachmentFields).limit(100).lean();
+    const browseLinks = relatedTenderLinks(tender, record);
     const canonical = `/tenders/${tender.slug}`;
     const location = [tender.city, tender.state].filter(Boolean).join(', ') || 'India';
     const description = tender.summary?.slice(0, 155) || `${tender.title}. ${tender.authority || 'Tender notice'} with key dates and tender details.`.slice(0, 165);
@@ -265,88 +277,34 @@ export function publicRouter(config) {
     document.filename = redactReference(document.filename, notice);
     return sendAttachment(res, document);
   });
-  router.get('/browse', async (req, res) => res.page('browse', { title: 'Browse tenders', section: 'browse',
-    description: 'Find notices by state, city, dept, category or issuing authority.', canonical: '/browse', index: indexed(req),
-    breadcrumbs: [homeCrumb, browseCrumb], groups: await directories(Object.keys(directoryKinds), 12, visibility()) }));
-  router.get('/browse/:kind', async (req, res) => {
-    const { kind } = req.params;
-    if (!Object.hasOwn(directoryKinds, kind)) return missing(res);
-    const scope = visibility();
-    const page = parsePageNumber(req.query.page);
-    const skip = (page - 1) * browsePageSize;
-    const [primary] = await directories([kind], browsePageSize + 1, scope, skip);
-    const hasNext = primary.values.length > browsePageSize && page < 200;
-    primary.values = primary.values.slice(0, browsePageSize);
-    const groups = [primary];
-    if (kind === 'category' && primary.values.length) {
-      const [sub] = await directories(['subcategory'], browsePageSize, { ...scope, category: { $in: primary.values.map((item) => item.name) } });
-      if (sub.values.length) groups.push(sub);
-    }
-    const eligible = await seo.hasDirectory(kind);
-    const pager = page > 1 || hasNext ? {
-      page,
-      previous: page > 1 ? (page - 1 === 1 ? `/browse/${kind}` : `/browse/${kind}?page=${page - 1}`) : '',
-      next: hasNext ? `/browse/${kind}?page=${page + 1}` : '',
-    } : null;
-    res.page('browse', { title: `${browseLabels[kind]} with published tenders`, section: 'browse', groups, pager,
-      description: `Browse ${browseLabels[kind].toLowerCase()} with published tenders and open a listing to see the available notices.`,
-      breadcrumbs: [homeCrumb, browseCrumb, kindCrumb(kind)], index: indexed(req) && eligible, canonical: `/browse/${kind}` });
+  // Keep older directory links usable after retiring the public Browse pages.
+  router.get('/browse', (req, res) => res.redirect(301, searchUrl(readFilters(req.query))));
+  router.get('/browse/:kind', (req, res) => {
+    if (!Object.hasOwn(directoryKinds, req.params.kind)) return missing(res);
+    return res.redirect(301, searchUrl(readFilters(req.query)));
   });
   router.get('/browse/:kind/:slug', guard('SEARCH'), async (req, res) => {
     const { kind, slug } = req.params;
     if (!Object.hasOwn(directoryKinds, kind) || !slug || slugify(slug) !== slug) return missing(res);
-    const record = await Directory.findOne({ kind, slug }, 'kind name slug parent url').lean();
+    const record = await Directory.findOne({ kind, slug }, 'kind name parent').lean();
     if (!record) return missing(res);
-    const fixed = landingScope(record);
-    const parent = parentKind[kind];
-    const related = childKind[kind] || (parent && record.parent ? kind : null);
-    const relatedScope = childKind[kind] ? fixed : { [parent]: record.parent };
-    const scope = visibility();
-    const [results, options, parentRecord, groups, confirmedCount] = await Promise.all([
-      findTenders(req.query, config.searchMode, fixed, !config.production), searchOptions(scope, fixed),
-      parent && record.parent ? Directory.findOne({ kind: parent, name: record.parent }, 'kind name slug').lean() : null,
-      related ? directories([related], 12, { ...scope, ...relatedScope }) : [],
-      config.indexing && indexed(req) && indexableKinds.includes(kind) ? Tender.countDocuments({ ...seoScope(), ...fixed }).maxTimeMS(3000) : 0,
-    ]);
-    if (related === kind) groups[0].values = groups[0].values.filter((value) => value.name !== record.name);
-    const path = landingLink(record).href;
-    const heading = kind === 'authority' ? `Tenders from ${record.name}` : ['dept', 'category', 'subcategory'].includes(kind) ? `${record.name} tenders` : `Tenders in ${record.name}`;
-    const location = parentRecord ? `${record.name}, ${parentRecord.name}` : record.name;
-    const pageDescription = `${heading}${location !== record.name ? ` (${location})` : ''}. Compare published notices, closing dates and source links.`;
-    const geo = geoMeta({
-      state: kind === 'state' ? record.name : kind === 'city' ? record.parent || '' : '',
-      city: kind === 'city' ? record.name : '',
-    });
-    res.page('search', { title: heading, heading, path, index: confirmedCount >= 3, canonical: path, geo,
-      description: pageDescription,
-      breadcrumbs: [homeCrumb, browseCrumb, parentRecord ? landingLink(parentRecord) : kindCrumb(kind), landingLink(record)],
-      landing: { groups, officialUrl: kind === 'authority' && urlSafe(record.url) ? record.url : '',
-        upcoming: `${path}?status=open&closingFrom=${todayInIndia.format(new Date())}&sort=closing-soon` },
-      jsonLd: {
-        '@type': 'CollectionPage',
-        name: heading,
-        description: pageDescription,
-        ...(kind === 'state' || kind === 'city' ? { spatialCoverage: { '@type': 'Place', name: geo.placename } } : {}),
-        mainEntity: {
-          '@type': 'ItemList',
-          numberOfItems: results.total,
-          itemListElement: results.items.slice(0, 10).map((item, position) => ({
-            '@type': 'ListItem',
-            position: position + 1,
-            url: `${config.origin}/tenders/${item.slug}`,
-            name: item.title,
-          })),
-        },
-      },
-      section: 'browse', results, options, fixed });
+    const sort = Object.hasOwn(sortOptions, req.query.sort) ? req.query.sort : '';
+    const page = parsePageNumber(req.query.page);
+    return res.redirect(301, searchUrl({ ...readFilters(req.query), ...legacyBrowseFilters(record) }, { sort, page: page > 1 ? page : '' }));
   });
 
+  router.get('/services', async (req, res) => {
+    const services = await readServices();
+    res.page('services', { title: 'Services', description: services.intro.replace(/\s+/g, ' ').slice(0, 160),
+      canonical: '/services', index: indexed(req), section: 'services', services,
+      breadcrumbs: [homeCrumb, { href: '/services', name: 'Services' }] });
+  });
   for (const [slug, title] of Object.entries(contentTitles)) {
     router.get(`/${slug}`, async (req, res) => {
       const content = await Content.findOne({ slug, publishedAt: { $ne: null } }, 'title body').lean();
       const body = content?.body || contentDefaults[slug] || 'This policy is awaiting approval and publication.';
       const sections = contentSections[slug] || [];
-      res.page('content', { title: content?.title || title, index: indexed(req) && Boolean(content || contentDefaults[slug]), canonical: `/${slug}`,
+      res.page(slug === 'help' ? 'help' : 'content', { title: content?.title || title, index: indexed(req) && Boolean(content || contentDefaults[slug]), canonical: `/${slug}`,
         description: body.replace(/\s+/g, ' ').slice(0, 160), breadcrumbs: [homeCrumb, { href: `/${slug}`, name: title }],
         section: slug === 'help' ? 'help' : '', body, guides: sections,
         jsonLd: slug === 'help'
@@ -364,26 +322,26 @@ export function publicRouter(config) {
   }
   for (const kind of ['contact', 'callback']) {
     const callback = kind === 'callback';
-    const form = (res) => ({ title: callback ? 'Request a callback' : `Contact ${res.locals.site.siteName}`,
-      canonical: `/${kind}`, description: callback ? 'Request a callback from Golden Tender about finding and managing tenders.' : 'Contact Golden Tender about tender listings, accounts or support.',
-      showCompanyContact: true, action: `/${kind}`, submit: 'Send request', fields: [
+    const form = (res) => ({ title: callback ? 'Request a callback' : 'Contact us',
+      canonical: `/${kind}`, description: callback ? `Request a callback from ${res.locals.site.siteName} about finding and managing tenders.` : `Contact ${res.locals.site.siteName} about tender listings, accounts or support.`,
+      section: 'contact', contactKind: kind, action: `/${kind}`, submit: callback ? 'Request callback' : 'Send message', fields: [
       { name: 'name', label: 'Name', max: 100, autocomplete: 'name' },
       { name: 'email', label: 'Email address', type: 'email', max: 254, autocomplete: 'email' },
       ...(callback ? [{ name: 'phone', label: 'Phone number', type: 'tel', max: 25, autocomplete: 'tel' }] : []),
       { name: 'message', label: callback ? 'What would you like to discuss?' : 'Message', type: 'textarea', max: 2000 },
     ] });
-    router.get(`/${kind}`, (_req, res) => res.page('form', form(res)));
+    router.get(`/${kind}`, (_req, res) => res.page('contact', form(res)));
     router.post(`/${kind}`, guard('CONTACT'), async (req, res) => {
       const result = z.object({ name: nameField, email: emailField,
         message: z.string().trim().min(5).max(2000),
         ...(callback ? { phone: z.string().trim().regex(/^\+?[\d ()-]{7,24}$/).refine((value) => value.replace(/\D/g, '').length >= 7) } : {}),
       }).safeParse(req.body);
-      if (!result.success) return res.status(422).page('form', { ...form(res), error: 'Check the fields and enter a message of 5 to 2,000 characters.', values: req.body });
+      if (!result.success) return res.status(422).page('contact', { ...form(res), error: 'Check your contact details and enter a message of 5 to 2,000 characters.', values: req.body });
       await Enquiry.create({ ...result.data, kind });
       res.redirect(303, '/contact/received');
     });
   }
-  router.get('/contact/received', (_req, res) => res.page('message', { title: 'Request received', message: `Your enquiry has been sent to ${res.locals.site.siteName} support.` }));
+  router.get('/contact/received', (_req, res) => res.page('contact-received', { title: 'Request received', message: `Your request has been received by ${res.locals.site.siteName}.` }));
 
   router.use(seo.router);
   return router;

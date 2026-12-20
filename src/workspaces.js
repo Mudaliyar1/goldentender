@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { Audit, Content, Enquiry, ImportRun, Tender, User } from './db.js';
 import { activeWindow, cleanupExpiredTenders, oldWindow, retainedWindow } from './tenders.js';
-import { can, permit, requireUser, staffProfile, staffRoles } from './security.js';
+import { can, effectivePermissions, permit, requireUser, staffProfile, staffRoles } from './security.js';
 import { activityFilter } from './workspace-filters.js';
 
 const staffOnly = [requireUser, permit('staff')];
@@ -11,17 +11,20 @@ const deny = (res) => res.status(403).page('message', {
 });
 
 async function adminDashboard(req, res) {
-  await cleanupExpiredTenders();
+  const tenderAccess = can(req.user, 'tenders');
+  const enquiryAccess = can(req.user, 'enquiries');
+  const accountAccess = can(req.user, 'accounts');
+  if (tenderAccess) await cleanupExpiredTenders();
   const now = new Date();
   const activity = activityFilter(req.query, '/admin');
   const [drafts, published, oldCount, newEnquiries, accounts, notices, enquiries] = await Promise.all([
-    Tender.countDocuments({ publication: 'draft', ...activeWindow(now) }),
-    Tender.countDocuments({ publication: 'published', ...activeWindow(now) }),
-    Tender.countDocuments(oldWindow(now)),
-    Enquiry.countDocuments({ status: 'new' }),
-    User.countDocuments({ role: 'user', suspendedAt: null, verifiedAt: { $ne: null } }),
-    Tender.find({ ...retainedWindow(now), ...activity.filter('updatedAt') }, 'title publication updatedAt').sort({ updatedAt: -1, _id: -1 }).limit(6).lean(),
-    Enquiry.find({ status: { $ne: 'resolved' }, ...activity.filter('createdAt') }, 'kind name status createdAt').sort({ createdAt: -1, _id: -1 }).limit(6).lean(),
+    tenderAccess ? Tender.countDocuments({ publication: 'draft', ...activeWindow(now) }) : null,
+    tenderAccess ? Tender.countDocuments({ publication: 'published', ...activeWindow(now) }) : null,
+    tenderAccess ? Tender.countDocuments(oldWindow(now)) : null,
+    enquiryAccess ? Enquiry.countDocuments({ status: 'new' }) : null,
+    accountAccess ? User.countDocuments({ role: 'user', suspendedAt: null, verifiedAt: { $ne: null } }) : null,
+    tenderAccess ? Tender.find({ ...retainedWindow(now), ...activity.filter('updatedAt') }, 'title publication updatedAt').sort({ updatedAt: -1, _id: -1 }).limit(6).lean() : null,
+    enquiryAccess ? Enquiry.find({ status: { $ne: 'resolved' }, ...activity.filter('createdAt') }, 'kind name status createdAt').sort({ createdAt: -1, _id: -1 }).limit(6).lean() : null,
   ]);
   res.page('admin', {
     title: 'Admin dashboard',
@@ -32,7 +35,7 @@ async function adminDashboard(req, res) {
       { label: 'Old tenders (1 mo)', value: oldCount, href: '/admin/tenders?lifecycle=old' },
       { label: 'New enquiries', value: newEnquiries, href: '/admin/enquiries' },
       { label: 'Enabled customer accounts', value: accounts, href: '/admin/accounts' },
-    ],
+    ].filter(metric => metric.value !== null),
     notices,
     enquiries,
   });
@@ -67,25 +70,29 @@ async function superDashboard(req, res) {
   });
 }
 
-async function tenderActivity(actor, activity, now = new Date()) {
-  const [drafts, published, oldCount, previews, notices, imports] = await Promise.all([
+async function tenderActivity(activity, now = new Date()) {
+  const [drafts, published, oldCount, notices] = await Promise.all([
     Tender.countDocuments({ publication: 'draft', ...activeWindow(now) }),
     Tender.countDocuments({ publication: 'published', ...activeWindow(now) }),
     Tender.countDocuments(oldWindow(now)),
-    ImportRun.countDocuments({ actor, status: 'preview' }),
     Tender.find({ publication: 'draft', ...retainedWindow(now), ...activity.filter('updatedAt') }, 'title publication updatedAt').sort({ updatedAt: -1, _id: -1 }).limit(6).lean(),
-    ImportRun.find({ actor, ...activity.filter('updatedAt') }, 'name status updatedAt').sort({ updatedAt: -1, _id: -1 }).limit(6).lean(),
   ]);
   return {
     metrics: [
       { label: 'Tender drafts', value: drafts, href: '/admin/tenders' },
       { label: 'Published notices', value: published, href: '/admin/tenders' },
       { label: 'Old tenders (1 mo)', value: oldCount, href: '/admin/tenders?lifecycle=old' },
-      { label: 'Your import previews', value: previews, href: '/admin/imports' },
     ],
     notices,
-    imports,
   };
+}
+
+async function importActivity(actor, activity) {
+  const [previews, imports] = await Promise.all([
+    ImportRun.countDocuments({ actor, status: 'preview' }),
+    ImportRun.find({ actor, ...activity.filter('updatedAt') }, 'name status updatedAt').sort({ updatedAt: -1, _id: -1 }).limit(6).lean(),
+  ]);
+  return { metrics: [{ label: 'Your import previews', value: previews, href: '/admin/imports' }], imports };
 }
 
 async function enquiryActivity(actor, activity) {
@@ -109,21 +116,28 @@ async function enquiryActivity(actor, activity) {
 }
 
 async function staffDashboard(req, res) {
-  await cleanupExpiredTenders();
+  if (can(req.user, 'tenders')) await cleanupExpiredTenders();
   const now = new Date();
   const activity = activityFilter(req.query, '/staff');
-  const [tenders, enquiries] = await Promise.all([
-    can(req.user, 'tenders') ? tenderActivity(req.user._id, activity, now) : null,
+  const [tenders, imports, enquiries] = await Promise.all([
+    can(req.user, 'tenders') ? tenderActivity(activity, now) : null,
+    can(req.user, 'imports') ? importActivity(req.user._id, activity) : null,
     can(req.user, 'enquiries') ? enquiryActivity(req.user._id, activity) : null,
   ]);
   res.page('staff', {
-    title: 'Staff dashboard', workspaceFilters: activity.panel, tenders, enquiries,
-    metrics: [...(tenders?.metrics ?? []), ...(enquiries?.metrics ?? [])],
+    title: 'Staff dashboard', workspaceFilters: activity.panel, tenders, imports, enquiries,
+    metrics: [...(tenders?.metrics ?? []), ...(imports?.metrics ?? []), ...(enquiries?.metrics ?? [])],
   });
 }
 
 export function workspaceRouter() {
   const router = Router();
+  router.get('/api/workspace-access', (req, res) => {
+    res.set('X-Robots-Tag', 'noindex, nofollow');
+    if (!req.user) return res.status(401).json({ error: 'Sign in required' });
+    if (!['admin', 'staff'].includes(req.user.role)) return res.status(403).json({ error: 'Access denied' });
+    return res.json({ access: effectivePermissions(req.user).join(',') });
+  });
   router.get('/admin', ...staffOnly, (req, res) => {
     const { home } = staffProfile(req.user);
     return home === '/admin' ? adminDashboard(req, res) : res.redirect(home);

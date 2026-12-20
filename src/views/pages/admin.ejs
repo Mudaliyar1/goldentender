@@ -2,10 +2,10 @@
   <header class="workspace-header">
     <h1><%= title %></h1>
     <div class="workspace-actions">
-      <a href="/admin/team/new" class="button">Create staff account</a>
-      <a href="/admin/accounts" class="button secondary">Manage accounts</a>
-      <a href="/admin/client-requests" class="button secondary">Client requests</a>
-      <a href="/admin/tenders/new" class="button secondary">Add tender</a>
+      <% if (can('team')) { %><a href="/admin/team/new" class="button">Create staff account</a><% } %>
+      <% if (can('accounts')) { %><a href="/admin/accounts" class="button secondary">Manage accounts</a><% } %>
+      <% if (can('client-review')) { %><a href="/admin/client-requests" class="button secondary">Client requests</a><% } %>
+      <% if (can('tenders')) { %><a href="/admin/tenders/new" class="button secondary">Add tender</a><% } %>
     </div>
   </header>
 
@@ -20,7 +20,7 @@
 
   <div class="workspace-panels">
     <%- include('../partials/workspace-filters', { filterTitle: 'Filter dashboard activity' }) %>
-    <section class="workspace-panel" aria-labelledby="admin-notices-heading">
+    <% if (notices) { %><section class="workspace-panel" aria-labelledby="admin-notices-heading">
       <div class="panel-header">
         <h2 id="admin-notices-heading">Recent tender updates</h2>
         <a href="/admin/tenders" class="section-link">All tenders <span aria-hidden="true">→</span></a>
@@ -39,9 +39,9 @@
           <% } %>
         </ul>
       <% } %>
-    </section>
+    </section><% } %>
 
-    <section class="workspace-panel" aria-labelledby="admin-enquiries-heading">
+    <% if (enquiries) { %><section class="workspace-panel" aria-labelledby="admin-enquiries-heading">
       <div class="panel-header">
         <h2 id="admin-enquiries-heading">Open enquiries</h2>
         <a href="/admin/enquiries" class="section-link">All enquiries <span aria-hidden="true">→</span></a>
@@ -54,12 +54,12 @@
               <div class="row-main"><a href="/admin/enquiries/<%= item._id %>"><%= item.name %></a><p class="muted"><%= item.kind %> · <%= formatDate(item.createdAt) %></p></div>
               <div class="workspace-row-controls">
                 <span class="badge badge-<%= item.status %>"><%= item.status %></span>
-                <%- include('../partials/entry-actions', { entryPath: '/admin/enquiries/' + item._id, editPath: '/admin/enquiries/' + item._id }) %>
+                <%- include('../partials/entry-actions', { entryPath: '/admin/enquiries/' + item._id, viewPath: '/admin/enquiries/' + item._id }) %>
               </div>
             </li>
           <% } %>
         </ul>
       <% } %>
-    </section>
+    </section><% } %>
   </div>
 </div>

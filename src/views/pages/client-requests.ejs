@@ -35,8 +35,8 @@
             <td><%= row.calledAt ? 'Called' : 'Not logged' %></td>
             <td><span class="badge badge-<%= row.status === 'pending' ? 'new' : row.status === 'approved' ? 'published' : 'rejected' %>"><%= row.status %></span></td>
             <td>
-              <% if (review) { %><a href="/admin/client-requests/<%= row._id %>"><%= row.status === 'pending' ? 'Review' : 'View' %></a>
-              <% } else if (!row.calledAt) { %>
+              <% if (review && can('client-review')) { %><a href="/admin/client-requests/<%= row._id %>"><%= row.status === 'pending' ? 'Review' : 'View' %></a>
+              <% } else if (!review && !row.calledAt) { %>
                 <form method="post" action="/staff/clients/<%= row._id %>/called">
                   <%- include('../partials/csrf') %><button class="button secondary button-sm" type="submit">Mark called</button>
                 </form>

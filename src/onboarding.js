@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { emailField, nameField } from './auth.js';
 import { AccessLock, ClientRequest, Job, User } from './db.js';
 import { dayInIndia, queueClientWelcome } from './mail.js';
-import { hashPassword, objectId, permit, requireUser } from './security.js';
+import { can, hashPassword, objectId, permit, requireUser } from './security.js';
 import { guard } from './traffic.js';
 import { createStaffInvitation, staffGrants } from './staff-access.js';
 import { auditable, missingEntry, workspaceError } from './workspace-data.js';
@@ -35,6 +35,7 @@ const ownPath = '/staff/clients';
 const states = ['pending', 'approved', 'rejected'];
 const submitAccess = [requireUser, permit('client-submit')];
 const reviewAccess = [requireUser, permit('client-review')];
+const salesAccess = [requireUser, permit('salesmen')];
 const accountAccess = [requireUser, permit('accounts')];
 const write = guard('STAFF_WRITE');
 const newest = { createdAt: -1, _id: -1 };
@@ -45,7 +46,7 @@ const formActions = {
   [accountsPath + '/new']: { returnPath: accountsPath, submit: 'Create account' },
 };
 const customerRoles = ['user'];
-const creationRoles = (actor) => [...customerRoles, ...staffGrants(actor)];
+const creationRoles = (actor) => [...customerRoles, ...staffGrants(actor).filter(role => role !== 'salesman' || can(actor, 'salesmen'))];
 
 async function createClientAccount(profile, passwordHash, session, role = 'user') {
   const [client] = await User.create([{ ...profile, name: `${profile.firstName} ${profile.lastName}`,
@@ -225,14 +226,14 @@ export function onboardingRouter(config) {
     return res.redirect(303, requestsPath + '/' + id);
   });
 
-  router.get(salesPath, ...reviewAccess, async (req, res) => {
+  router.get(salesPath, ...salesAccess, async (req, res) => {
     const data = await listPage({ model: User, filter: { role: 'salesman' }, fields: 'name email employeeId phone city state suspendedAt',
       sort: { employeeId: 1, _id: 1 }, query: req.query, panel: { path: salesPath } });
     res.page('salesmen', { title: 'Salesmen', ...data });
   });
-  router.get(salesPath + '/new', ...reviewAccess, (_req, res) =>
+  router.get(salesPath + '/new', ...salesAccess, (_req, res) =>
     showForm(res, 'Create salesman', salesPath + '/new', salesmanFields));
-  router.post(salesPath + '/new', ...reviewAccess, write, async (req, res) => {
+  router.post(salesPath + '/new', ...salesAccess, write, async (req, res) => {
     const form = (message, status) => showForm(res, 'Create salesman', salesPath + '/new', salesmanFields, req.body, message, status);
     const parsed = salesmanInput.safeParse(req.body);
     if (!parsed.success) return form(`Enter all staff details with a valid email and phone number. ${passwordHint}`, 422);
@@ -246,7 +247,7 @@ export function onboardingRouter(config) {
       return form('An account already uses this email.', 409);
     }
   });
-  router.get(salesPath + '/:id', ...reviewAccess, async (req, res) => {
+  router.get(salesPath + '/:id', ...salesAccess, async (req, res) => {
     const id = entryId(req);
     const person = await User.findOne({ _id: id, employeeId: { $type: 'string' } }, 'name email employeeId phone city state').lean();
     if (!person) throw missingEntry();

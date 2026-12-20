@@ -1,0 +1,32 @@
+<div class="workspace-page">
+  <header class="workspace-header">
+    <div><h1><%= title %></h1><p class="muted"><strong><%= account.name %></strong> · <%= account.email %> · <%= roleLabel(account.role) %></p></div>
+    <a class="button secondary" href="/admin/team">Back to staff access</a>
+  </header>
+  <% if (saved) { %><p class="settings-feedback" role="status"><%= saved %> Changes apply to the active session automatically.</p><% } %>
+  <% if (error) { %><p class="form-error" role="alert"><%= error %></p><% } %>
+  <form action="/admin/team/<%= account._id %>/permissions" method="post" class="site-settings-form permission-editor" data-permission-editor>
+    <%- include('../partials/csrf') %>
+    <section class="workspace-panel settings-block">
+      <div class="permission-toolbar">
+        <div><h2>Feature access</h2><p class="muted"><%= Array.isArray(account.featurePermissions) ? 'Custom access' : 'Role defaults' %> · <span data-permission-count><%= selected.length %></span> selected</p></div>
+        <div class="workspace-actions"><button class="button secondary button-sm" type="button" data-permission-all>Select all</button><button class="button secondary button-sm" type="button" data-permission-none>Clear all</button></div>
+      </div>
+      <p class="muted">Choose which features this account can use. Dashboard and personal account access remain available. Super Admin-only operations remain restricted.</p>
+      <% for (const group of permissionGroups) { %>
+        <fieldset class="permission-group">
+          <legend><%= group.title %></legend>
+          <div class="permission-grid">
+            <% for (const [key, label, description] of group.features) { %>
+              <label class="permission-option"><input type="checkbox" name="permissions" value="<%= key %>" <%= selected.includes(key) ? 'checked' : '' %>><span><strong><%= label %></strong><small><%= description %></small></span></label>
+            <% } %>
+          </div>
+        </fieldset>
+      <% } %>
+      <div class="publication-actions">
+        <button type="submit" class="button" name="action" value="save">Save access</button>
+        <button type="submit" class="button secondary" name="action" value="reset">Restore role defaults</button>
+      </div>
+    </section>
+  </form>
+</div>

@@ -1,44 +1,102 @@
-<section class="home-hero" aria-labelledby="home-title">
-  <div class="shell home-hero-inner">
-    <div class="home-hero-copy">
-      <h1 id="home-title">Find tenders <span>in India.</span></h1>
-      <p>Discover the right procurement opportunities for your business.</p>
+<div class="home-page">
+  <section class="shell home-hero" aria-labelledby="home-title">
+    <div class="home-hero-inner">
+      <div class="home-hero-copy">
+        <h1 id="home-title">Find your next <span>tender.</span></h1>
+        <p>Explore procurement opportunities across India. Search by keyword, reference, department or location.</p>
+      </div>
+      <div class="home-search-wrap" data-suggestion-root data-phrases="<%= JSON.stringify(suggestionPhrases) %>">
+        <form class="home-search-console" action="/tenders" method="get" role="search" data-home-search autocomplete="off">
+          <label class="sr-only" for="home-search">Search tenders</label>
+          <div class="home-search-input"><span class="home-search-icon" aria-hidden="true"></span><div class="home-input-field"><span class="home-input-completion" aria-hidden="true"><span data-completion-prefix></span><span data-completion-suffix></span></span><input id="home-search" name="q" type="search" maxlength="120" placeholder="Search keyword or reference" aria-autocomplete="inline" autocomplete="off"></div><button class="home-use-suggestion" type="button" data-use-suggestion hidden aria-label="Use suggested search" title="Use suggested search">&#8629;</button></div>
+          <button type="submit" class="button">Search tenders <span aria-hidden="true">&#8594;</span></button>
+        </form>
+        <span class="sr-only" role="status" data-suggestion-status></span>
+      </div>
     </div>
-    <div class="home-search-wrap" data-suggestion-root data-phrases="<%= JSON.stringify(suggestionPhrases) %>">
-      <form class="home-search-console" action="/tenders" method="get" role="search" data-home-search autocomplete="off">
-        <label class="sr-only" for="home-search">Search tenders</label>
-        <div class="home-search-input"><span class="home-search-icon" aria-hidden="true"></span><div class="home-input-field"><span class="home-input-completion" aria-hidden="true"><span data-completion-prefix></span><span data-completion-suffix></span></span><input id="home-search" name="q" type="search" maxlength="120" placeholder="Search keyword or reference" aria-autocomplete="inline" autocomplete="off"></div><button class="home-use-suggestion" type="button" data-use-suggestion hidden aria-label="Use suggested search" title="Use suggested search">↵</button></div>
-        <button type="submit" class="button">Search tenders <span aria-hidden="true">→</span></button>
-      </form>
-      <span class="sr-only" role="status" data-suggestion-status></span>
+  </section>
+
+  <section class="shell home-tender-stats" aria-labelledby="tender-stats-heading">
+    <h2 id="tender-stats-heading" class="sr-only">Tender statistics</h2>
+    <dl class="home-stats-card">
+      <div class="home-stat">
+        <dt><span class="home-stat-live" aria-hidden="true"></span>Live tenders</dt>
+        <dd data-home-stat="active"><%= stats.active.toLocaleString('en-IN') %></dd>
+        <dd class="home-stat-note"><a href="/tenders?status=open">Open for bidding <span aria-hidden="true">&#8594;</span></a></dd>
+      </div>
+      <div class="home-stat">
+        <dt>Total published tenders</dt>
+        <dd data-home-stat="published"><%= stats.published.toLocaleString('en-IN') %></dd>
+        <dd class="home-stat-note">All published notices</dd>
+      </div>
+      <div class="home-stat home-stat-value">
+        <dt>Active tender value</dt>
+        <dd data-home-stat="value"><%= stats.active && !stats.valued ? 'Not disclosed' : formatMoney({ minor: stats.valueMinor, currency: 'INR' }) %></dd>
+        <dd class="home-stat-note"><%= stats.valued.toLocaleString('en-IN') %> of <%= stats.active.toLocaleString('en-IN') %> live tenders with a disclosed value</dd>
+      </div>
+    </dl>
+  </section>
+
+  <section class="shell home-recent home-section" aria-labelledby="recent-heading">
+    <div class="home-section-heading">
+      <div><h2 id="recent-heading">Recently published tenders</h2><p>Discover the latest opportunities for your business.</p></div>
+      <a href="/tenders" class="home-section-link">View all tenders <span aria-hidden="true">&#8594;</span></a>
     </div>
-  </div>
-</section>
+    <%- include('../partials/tender-list', { items: notices, emptyText: pager ? 'No notices on this page.' : 'New tender notices will appear here when published.' }) %>
+    <% if (pager) { %><nav class="pagination home-pagination" aria-label="Home tender pages">
+      <% if (pager.previous) { %><a class="button secondary" href="<%= pager.previous %>">Previous</a><% } %>
+      <span class="muted tabular">Page <%= pager.page %> of <%= pager.pages %></span>
+      <% if (pager.next) { %><a class="button secondary" href="<%= pager.next %>">Next</a><% } %>
+    </nav><% } %>
+  </section>
 
-<section class="shell home-recent" aria-labelledby="recent-heading">
-  <div class="home-section-heading"><div><h2 id="recent-heading">Recently published tenders</h2><p><%= totalCount.toLocaleString('en-IN') %> <%= totalCount === 1 ? 'published notice' : 'published notices' %> available</p></div><a href="/tenders" class="section-link">View all tenders <span aria-hidden="true">→</span></a></div>
-  <%- include('../partials/tender-list', { items: notices, emptyText: pager ? 'No notices on this page.' : 'New tender notices will appear here when published.' }) %>
-  <% if (pager) { %><nav class="pagination" aria-label="Home tender pages">
-    <% if (pager.previous) { %><a class="button secondary" href="<%= pager.previous %>">Previous</a><% } %>
-    <span class="muted tabular">Page <%= pager.page %> of <%= pager.pages %></span>
-    <% if (pager.next) { %><a class="button secondary" href="<%= pager.next %>">Next</a><% } %>
-  </nav><% } %>
-</section>
+  <% if (discoveryGroups.length) { %>
+  <section class="shell home-discovery home-section" aria-labelledby="discovery-heading">
+    <div class="home-section-heading">
+      <div><h2 id="discovery-heading">Explore opportunities</h2><p>Find published tenders in the sectors and regions that matter to you.</p></div>
+      <a href="/tenders" class="home-section-link">Search all tenders <span aria-hidden="true">&#8594;</span></a>
+    </div>
+    <div class="home-directory-grid">
+      <% for (const group of discoveryGroups) { %>
+        <div class="home-directory">
+          <div class="home-directory-heading"><h3><%= group.kind === 'category' ? 'By category' : 'By state' %></h3></div>
+          <ul>
+            <% for (const entry of group.values) { %>
+              <li><a href="<%= searchUrl({ [group.kind]: entry.name }) %>"><strong><%= entry.name %></strong><span class="home-directory-count"><%= entry.count.toLocaleString('en-IN') %> <%= entry.count === 1 ? 'notice' : 'notices' %></span><span class="home-directory-arrow" aria-hidden="true">&#8250;</span></a></li>
+            <% } %>
+          </ul>
+        </div>
+      <% } %>
+    </div>
+  </section>
+  <% } %>
 
-<% if (testimonials.length) { %>
-<section class="home-testimonials" aria-labelledby="testimonials-heading">
-  <div class="shell"><div class="home-section-heading"><h2 id="testimonials-heading"><%= testimonialTitle %></h2></div>
+  <section class="shell home-workflow home-section" aria-labelledby="workflow-heading">
+    <div class="home-workflow-surface">
+      <div class="home-workflow-intro">
+        <h2 id="workflow-heading">From discovery<br>to your shortlist.</h2>
+        <p>Everything you need to discover, evaluate and organize relevant tenders in one place.</p>
+        <a class="button secondary" href="/services">Explore services <span aria-hidden="true">&#8594;</span></a>
+      </div>
+      <div class="home-workflow-grid">
+        <article><div><h3>Search with precision</h3><p>Narrow notices by category, department, location and closing date.</p></div><a href="/tenders" aria-label="Search tenders with filters"><span aria-hidden="true">&#8594;</span></a></article>
+        <article><div><h3>Review tender details</h3><p>Check contract values, deadlines and available documents before you bid.</p></div><a href="/tenders" aria-label="Browse tender details"><span aria-hidden="true">&#8594;</span></a></article>
+        <article><div><h3>Keep your shortlist ready</h3><p>Sign in to save opportunities, manage searches and receive optional email updates.</p></div><a href="<%= user ? '/account' : '/login' %>" aria-label="<%= user ? 'Go to my account' : 'Sign in to manage your shortlist' %>"><span aria-hidden="true">&#8594;</span></a></article>
+      </div>
+    </div>
+  </section>
+
+  <% if (testimonials.length) { %>
+  <section class="shell home-testimonials home-section" aria-labelledby="testimonials-heading">
+    <div class="home-section-heading"><h2 id="testimonials-heading"><%= testimonialTitle %></h2></div>
     <div class="home-testimonial-grid"><% for (const item of testimonials) { %><figure class="home-testimonial"><blockquote><p><%= item.quote %></p></blockquote><figcaption><strong><%= item.name %></strong><span><%= item.company %></span></figcaption></figure><% } %></div>
-  </div>
-</section>
-<% } %>
+  </section>
+  <% } %>
 
-<section class="shell home-workflow" aria-labelledby="workflow-heading">
-  <div class="home-section-heading"><div><h2 id="workflow-heading">From discovery to your shortlist</h2><p>Manage the opportunities relevant to your business.</p></div></div>
-  <div class="home-workflow-grid">
-    <article><h3>Discover relevant tenders</h3><p>Explore procurement notices by category, department, location and closing date.</p><a href="/browse">Browse tenders <span aria-hidden="true">→</span></a></article>
-    <article><h3>Review before you bid</h3><p>Check tender values, deadlines and available supporting documents in one place.</p><a href="/tenders">Explore latest notices <span aria-hidden="true">→</span></a></article>
-    <article><h3>Stay organized</h3><p>Save opportunities, manage your searches and opt in to tender updates from your account.</p><a href="<%= user ? '/account' : '/login' %>"><%= user ? 'Go to my account' : 'Sign in to your account' %> <span aria-hidden="true">→</span></a></article>
-  </div>
-  <div class="home-support"><div><h3>Need help finding an opportunity?</h3><p>Talk to our support team.</p></div><a class="button" href="/callback">Request a callback</a></div>
-</section>
+  <section class="shell home-support-section home-section" aria-labelledby="support-heading">
+    <div class="home-support">
+      <div><h2 id="support-heading">Need help finding the right opportunity?</h2><p>Our team can help you get started with <%= site.siteName %>.</p></div>
+      <a class="button" href="/callback">Request a callback <span aria-hidden="true">&#8594;</span></a>
+    </div>
+  </section>
+</div>

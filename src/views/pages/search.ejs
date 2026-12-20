@@ -4,13 +4,6 @@
     <div class="search-heading-copy"><h1><%= heading %></h1><p>Search by title, public reference or keyword.</p></div>
     <%- include('../partials/quick-search', { searchPath: path, searchId: 'new-search', term: results.filters.q || '', buttonText: 'Search' }) %>
   </div>
-  <% if (browseLinks.length || landing) { %>
-    <nav class="discovery-links" aria-label="Related tender listings">
-      <% for (const entry of browseLinks) { %><a href="<%= entry.href %>"><%= entry.name %></a><% } %>
-      <% if (landing && results.total) { %><a href="<%= landing.upcoming %>">Upcoming closing dates</a><% } %>
-      <% if (landing?.officialUrl) { %><a href="<%= landing.officialUrl %>" rel="external noopener noreferrer">Issuing authority website</a><% } %>
-    </nav>
-  <% } %>
   <div class="search-grid">
     <aside aria-label="Tender filters">
       <details class="filter-panel" data-desktop-open>
@@ -57,7 +50,6 @@
         </ul>
       <% } %>
       <%- include('../partials/tender-list', { items: results.items, emptyText: results.total ? 'No notices on this page. Try an earlier page.' : 'No tenders found. Try a different keyword or remove a filter.' }) %>
-      <% if (landing && !results.total) { %><p class="save-search"><a href="/tenders">Browse all published tenders</a></p><% } %>
       <% if (results.pages > 1 || results.page > 1) { const persisted = Object.fromEntries(applied); const params = { sort: results.sort === 'latest' ? '' : results.sort }; %>
         <nav class="pagination" aria-label="Search pages">
           <% if (results.page > 1) { %><a class="button secondary" href="<%= searchUrl(persisted, { ...params, page: results.page - 1 === 1 ? '' : results.page - 1 }, path) %>">Previous</a><% } %>
@@ -79,9 +71,4 @@
       <% } %>
     </section>
   </div>
-  <% if (landing?.groups.some((group) => group.values.length)) { %>
-    <section class="section-space" aria-labelledby="related-browse"><h2 id="related-browse">Related listings</h2>
-      <%- include('../partials/browse-groups', { groups: landing.groups }) %>
-    </section>
-  <% } %>
 </div>

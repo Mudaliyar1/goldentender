@@ -183,6 +183,23 @@ if (brandLayout) {
     if (device) showDevice(device);
     updatePreview();
   });
+  const versionName = brandLayout.elements.namedItem('versionName');
+  const saveVersion = brandLayout.querySelector('[data-brand-version-save]');
+  versionName?.addEventListener('keydown', event => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      brandLayout.requestSubmit(saveVersion);
+    }
+  });
+  brandLayout.addEventListener('submit', event => {
+    if (!event.submitter?.hasAttribute('data-brand-version-save')) return;
+    if (selectedImages.logo || selectedImages.wordmark) {
+      event.preventDefault();
+      uploadStatus.hidden = false;
+      uploadStatus.textContent = 'Save the selected logo or text PNG upload before creating a branding version.';
+      uploadStatus.scrollIntoView({ block: 'nearest' });
+    }
+  });
   for (const kind of ['logo', 'wordmark']) {
     const input = document.querySelector('input[name="' + kind + '"]');
     input?.addEventListener('change', async () => {
@@ -223,6 +240,44 @@ if (brandLayout) {
     }).observe(topbar);
   }
   updatePreview();
+}
+
+const serviceEditor = document.querySelector('[data-service-editor]');
+if (serviceEditor) {
+  const list = serviceEditor.querySelector('[data-service-list]');
+  const template = serviceEditor.querySelector('[data-service-template]');
+  const add = serviceEditor.querySelector('[data-service-add]');
+  const count = serviceEditor.querySelector('[data-service-count]');
+  const empty = serviceEditor.querySelector('[data-service-empty]');
+  const maxCards = Number(serviceEditor.dataset.maxCards);
+  const updateCards = () => {
+    const cards = [...list.querySelectorAll('[data-service-card]')];
+    cards.forEach((card, index) => {
+      card.querySelector('[data-service-number]').textContent = String(index + 1);
+      card.querySelector('[data-service-move="up"]').disabled = index === 0;
+      card.querySelector('[data-service-move="down"]').disabled = index === cards.length - 1;
+    });
+    count.textContent = String(cards.length);
+    add.disabled = cards.length >= maxCards;
+    empty.hidden = cards.length > 0;
+  };
+  add.addEventListener('click', () => {
+    if (list.children.length >= maxCards) return;
+    const card = template.content.firstElementChild.cloneNode(true);
+    list.append(card);
+    updateCards();
+    card.querySelector('input[name="cardTitle"]').focus();
+  });
+  list.addEventListener('click', event => {
+    const action = event.target.closest('button[data-service-move], button[data-service-remove]');
+    if (!action) return;
+    const card = action.closest('[data-service-card]');
+    if (action.hasAttribute('data-service-remove')) card.remove();
+    else if (action.dataset.serviceMove === 'up' && card.previousElementSibling) card.previousElementSibling.before(card);
+    else if (action.dataset.serviceMove === 'down' && card.nextElementSibling) card.nextElementSibling.after(card);
+    updateCards();
+  });
+  updateCards();
 }
 
 const noticeSections = document.querySelector('.notice-section-nav');
@@ -364,4 +419,43 @@ for (const master of document.querySelectorAll('[data-select-all]')) {
   });
   for (const item of items) item.addEventListener('change', syncBulk);
   syncBulk();
+}
+
+const permissionEditor = document.querySelector('[data-permission-editor]');
+if (permissionEditor) {
+  const boxes = [...permissionEditor.querySelectorAll('input[name="permissions"]')];
+  const count = permissionEditor.querySelector('[data-permission-count]');
+  const refresh = () => { count.textContent = String(boxes.filter(box => box.checked).length); };
+  permissionEditor.addEventListener('change', refresh);
+  permissionEditor.querySelector('[data-permission-all]').addEventListener('click', () => {
+    boxes.forEach(box => { box.checked = true; });
+    refresh();
+  });
+  permissionEditor.querySelector('[data-permission-none]').addEventListener('click', () => {
+    boxes.forEach(box => { box.checked = false; });
+    refresh();
+  });
+}
+
+const workspaceAccess = document.querySelector('[data-workspace-access]');
+if (workspaceAccess) {
+  let checkingAccess = false;
+  const checkAccess = async () => {
+    if (checkingAccess || document.hidden) return;
+    checkingAccess = true;
+    try {
+      const response = await window.fetch('/api/workspace-access', { cache: 'no-store', headers: { Accept: 'application/json' } });
+      if (response.ok && response.headers.get('content-type')?.includes('application/json')) {
+        const { access } = await response.json();
+        if (access !== workspaceAccess.dataset.workspaceAccess) window.location.replace(window.location.href);
+      }
+    } catch {
+      // A temporary connection failure should leave the workspace open.
+    } finally {
+      checkingAccess = false;
+    }
+  };
+  window.setInterval(checkAccess, 3000);
+  document.addEventListener('visibilitychange', checkAccess);
+  window.addEventListener('pageshow', checkAccess);
 }

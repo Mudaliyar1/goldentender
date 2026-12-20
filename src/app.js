@@ -14,11 +14,11 @@ import { authRouter } from './auth.js';
 import { googleRouter } from './google-auth.js';
 import { publicRouter } from './public.js';
 import { buildJsonLd, geoMeta } from './seo.js';
-import { csrf, equalText, loadUser, requiresMfa, roleLabel, rotateSession, staffProfile, token } from './security.js';
+import { csrf, effectivePermissions, equalText, loadUser, requiresMfa, roleLabel, rotateSession, staffProfile, token } from './security.js';
 import { clean, formatDate, formatDateTimeInput, formatMoney, rangeFilters, searchUrl, sortOptions, statuses, textFilters } from './tenders.js';
 import { workspaceRouter } from './workspaces.js';
 import { onboardingRouter } from './onboarding.js';
-import { assignableRoles, canDeleteAccount, canEditRole, canManageAccount, staffInviteRouter } from './staff-access.js';
+import { assignableRoles, canConfigurePermissions, canDeleteAccount, canEditRole, canManageAccount, staffInviteRouter } from './staff-access.js';
 import { accountStatus, accountStatusLabels } from './workspace-filters.js';
 import { readSite, sendBrandStyles, sendSiteLogo, sendSiteWordmark, siteDefaults } from './site-settings.js';
 import { createTraffic, guard } from './traffic.js';
@@ -41,11 +41,13 @@ export function createApp(config, options = {}) {
     attachmentScannerKind: config.scannerKind || 'clamav' };
   app.locals.assets = { css: assetUrl('app.css'), js: assetUrl('app.js') };
   app.locals.staffProfile = staffProfile;
+  app.locals.effectivePermissions = effectivePermissions;
   app.locals.formatAttachmentSize = formatAttachmentSize;
   app.locals.roleLabel = roleLabel;
   app.locals.accountStatus = accountStatus;
   app.locals.accountStatusLabels = accountStatusLabels;
   app.locals.canManageAccount = canManageAccount;
+  app.locals.canConfigurePermissions = canConfigurePermissions;
   app.locals.canDeleteAccount = canDeleteAccount;
   app.locals.canEditRole = canEditRole;
   app.locals.assignableRoles = assignableRoles;
@@ -118,7 +120,7 @@ export function createApp(config, options = {}) {
         user: undefined, can: () => false, section: '', description,
         site, showCompanyContact: false, workspaceFilters: null, pager: null,
         canonical: undefined, ogType: 'website', geo: geoMeta(), structuredData,
-        breadcrumbs: [], browseLinks: [], landing: null, error: undefined, values: {}, formKey: '', setup: '', intro: '', noCsrf: false,
+        breadcrumbs: [], browseLinks: [], error: undefined, values: {}, formKey: '', setup: '', intro: '', noCsrf: false,
         link: undefined, code: undefined, q: '', attachments: [], team: false, oldView: false, path, profile, formatDate, formatDateTimeInput, formatMoney, searchUrl, textFilters, rangeFilters,
         sortOptions, statuses, clean, ...res.locals, ...data, index, view, workspace, statusCode: res.statusCode,
         formToken: () => req.session.csrf ||= token(),

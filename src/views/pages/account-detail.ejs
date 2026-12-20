@@ -4,7 +4,8 @@
     <h1><%= title %></h1>
     <% if (!confirmDelete) { %>
       <div class="workspace-actions">
-        <a href="/admin/accounts" class="button secondary">Back to accounts</a>
+        <a href="<%= can('accounts') ? '/admin/accounts' : '/admin/team' %>" class="button secondary">Back to <%= can('accounts') ? 'accounts' : 'staff access' %></a>
+        <% if (canConfigurePermissions(user, account)) { %><a href="/admin/team/<%= account._id %>/permissions" class="button secondary">Configure access</a><% } %>
         <% if (canEditRole(user, account)) { %><a href="<%= accountPath %>/edit" class="button">Edit role</a><% } %>
         <% if (canDeleteAccount(user, account)) { %>
           <a href="<%= accountPath %>/delete" class="button secondary danger-text">Delete account</a>

@@ -1,0 +1,35 @@
+<div class="help-page">
+  <div class="shell help-header-area">
+    <%- include('../partials/breadcrumbs') %>
+    <section class="help-hero" aria-labelledby="help-title">
+      <h1 id="help-title"><%= title %></h1>
+      <p class="preserve"><%= body %></p>
+    </section>
+  </div>
+
+  <div class="shell help-layout">
+    <section class="help-faq" aria-labelledby="faq-heading">
+      <h2 id="faq-heading">Frequently asked questions</h2>
+      <div class="help-accordion">
+        <% for (const [index, guide] of guides.entries()) { %>
+          <details class="help-question" <%= index === 0 ? 'open' : '' %>>
+            <summary><span><%= guide.title %></span><span class="help-toggle" aria-hidden="true"></span></summary>
+            <div class="help-answer">
+              <p><%= guide.text %></p>
+              <% if (guide.href) { %><a class="help-answer-link" href="<%= guide.href %>"><%= guide.link %> <span aria-hidden="true">&#8594;</span></a><% } %>
+            </div>
+          </details>
+        <% } %>
+      </div>
+    </section>
+
+    <aside class="help-support" aria-labelledby="help-support-heading">
+      <h2 id="help-support-heading">Still need help?</h2>
+      <p>Get in touch with our team about your account, tender searches or other enquiries.</p>
+      <div class="help-support-actions">
+        <a class="button" href="/contact">Contact us <span aria-hidden="true">&#8594;</span></a>
+        <a class="button secondary" href="/callback">Request a callback</a>
+      </div>
+    </aside>
+  </div>
+</div>

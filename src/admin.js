@@ -2,7 +2,7 @@ import { Router } from 'express';
 import multer from 'multer';
 import { accountRoles, Attachment, Audit, Content, Directory, Enquiry, ImportRun, Tender, User } from './db.js';
 import { buildExportFile, buildTemplateFile, commitImport, importColumns, maxUpload, previewImport } from './imports.js';
-import { csrf, objectId, permit, requireUser } from './security.js';
+import { can, csrf, objectId, permit, requireUser } from './security.js';
 import { guard, runImport } from './traffic.js';
 import { staffAccessRouter } from './staff-access.js';
 import { activeWindow, clean, cleanupExpiredTenders, directoryKinds, formatDateTimeInput, localDay, oldWindow, parseTender, slugify, tenderInputs, urlSafe } from './tenders.js';
@@ -11,6 +11,7 @@ import { registerCategoryRoutes, tenderCategorySuggestions } from './categories.
 import { deptCatalog, deptErrors, deptKind, registerDeptRoutes } from './depts.js';
 import { auditable, registerDeleteRoutes, taxonomyLock } from './workspace-data.js';
 import { registerSiteSettings } from './site-settings.js';
+import { registerServicesRoutes } from './services.js';
 import { allocateTenderReference, createPublicSlug, previewTenderReference, refreshTenderReference } from './tender-references.js';
 import { accountControls, auditControls, byName, byTime, contentControls, directoryControls, enquiryControls,
   importControls, importRowControls, listPage, tenderControls, workspaceFilter } from './workspace-filters.js';
@@ -35,7 +36,10 @@ const enquiriesStates = ['new', 'in-progress', 'resolved'];
 const tendersStates = { publish: 'published', unpublish: 'draft', archive: 'archived' };
 const directoryTypes = Object.keys(directoryKinds).filter((kind) => ![deptKind, 'category', 'subcategory'].includes(kind));
 const directoryOnly = { kind: { $in: directoryTypes } };
-const enquiryStaff = { role: { $in: ['staff', 'admin', 'superadmin'] }, staffDuty: { $ne: 'tenders' } };
+const enquiryStaff = { role: { $in: ['staff', 'admin', 'superadmin'] }, $or: [
+  { role: 'superadmin' }, { featurePermissions: 'enquiries' },
+  { featurePermissions: { $exists: false }, staffDuty: { $ne: 'tenders' } },
+] };
 const invalid = (res, message) => res.status(422).page('message', { title: 'Check your submission', message });
 const missing = (res) => res.status(404).page('message', { title: 'Record unavailable', message: 'The requested record could not be found.' });
 
@@ -43,6 +47,8 @@ export function adminRouter(config) {
   const router = Router();
   const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: maxUpload, files: 1, fields: 1, parts: 3 } });
   const tenderAccess = permit('tenders');
+  const importAccess = permit('imports');
+  const directoryAccess = permit('directory');
   const enquiryAccess = permit('enquiries');
   const accountAccess = permit('accounts');
   const contentAccess = permit('content');
@@ -53,6 +59,7 @@ export function adminRouter(config) {
   registerDeptRoutes(router);
   registerCategoryRoutes(router);
   registerSiteSettings(router);
+  registerServicesRoutes(router);
   registerDeleteRoutes(router, {
     path: '/tenders', model: Tender, permission: tenderAccess, name: 'tender', action: 'tender', label: 'title',
     async onDelete(record, session) {
@@ -61,7 +68,7 @@ export function adminRouter(config) {
       return () => discardAttachments(removedAttachments);
     },
   });
-  registerDeleteRoutes(router, { path: '/directory', model: Directory, permission: tenderAccess, name: 'directory entry',
+  registerDeleteRoutes(router, { path: '/directory', model: Directory, permission: directoryAccess, name: 'directory entry',
     action: 'directory', base: directoryOnly });
   registerDeleteRoutes(router, { path: '/enquiries', model: Enquiry, permission: enquiryAccess, name: 'enquiry', action: 'enquiry' });
   router.get('/tenders', tenderAccess, async (req, res) => {
@@ -219,7 +226,7 @@ export function adminRouter(config) {
     res.redirect(303, `/admin/tenders/${id}`);
   });
 
-  router.get('/imports', tenderAccess, async (req, res) => {
+  router.get('/imports', importAccess, async (req, res) => {
     const { panel, filter, values } = workspaceFilter(req.query, '/admin/imports', importControls, { actor: req.user._id });
     const [results, depts] = await Promise.all([
       listPage({ model: ImportRun, filter, fields: 'name status createdAt',
@@ -228,29 +235,29 @@ export function adminRouter(config) {
     ]);
     res.page('admin-import', { title: 'Tender imports', run: null, columns: importColumns, depts, ...results, workspaceFilters: panel });
   });
-  router.get('/imports/template.csv', tenderAccess, async (_req, res) => {
+  router.get('/imports/template.csv', importAccess, async (_req, res) => {
     const depts = await deptCatalog();
     res.attachment('golden-tender-template.csv').type('text/csv; charset=utf-8').send(await buildTemplateFile('csv', depts[0]?.name || ''));
   });
-  router.get('/imports/template.xlsx', tenderAccess, async (_req, res) => {
+  router.get('/imports/template.xlsx', importAccess, async (_req, res) => {
     const depts = await deptCatalog();
     res.attachment('golden-tender-template.xlsx')
       .type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
       .send(await buildTemplateFile('xlsx', depts[0]?.name || ''));
   });
-  router.get('/imports/export.csv', tenderAccess, async (_req, res) => {
+  router.get('/imports/export.csv', importAccess, async (_req, res) => {
     res.attachment('golden-tenders-export.csv').type('text/csv; charset=utf-8').send(await buildExportFile('csv'));
   });
-  router.get('/imports/export.xlsx', tenderAccess, async (_req, res) => {
+  router.get('/imports/export.xlsx', importAccess, async (_req, res) => {
     res.attachment('golden-tenders-export.xlsx')
       .type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
       .send(await buildExportFile('xlsx'));
   });
-  router.post('/imports', tenderAccess, guard('IMPORT'), upload.single('file'), csrf, async (req, res) => runImport(req, res, async () => {
+  router.post('/imports', importAccess, guard('IMPORT'), upload.single('file'), csrf, async (req, res) => runImport(req, res, async () => {
     const run = await previewImport(req.user._id, req.file);
     res.redirect(303, `/admin/imports/${run._id}`);
   }));
-  router.get('/imports/:id', tenderAccess, async (req, res) => {
+  router.get('/imports/:id', importAccess, async (req, res) => {
     const run = await ImportRun.findOne({ _id: req.params.id, actor: req.user._id }, 'name status rows createdAt').lean();
     if (!run) return missing(res);
     const { panel, values } = workspaceFilter(req.query, '/admin/imports/' + req.params.id, importRowControls);
@@ -277,7 +284,7 @@ export function adminRouter(config) {
       records: [], pager, workspaceFilters: panel,
     });
   });
-  router.post('/imports/:id/commit', tenderAccess, guard('IMPORT'), async (req, res) => runImport(req, res, async () => {
+  router.post('/imports/:id/commit', importAccess, guard('IMPORT'), async (req, res) => runImport(req, res, async () => {
     const selected = [req.body.correction].flat().filter((value) => typeof value === 'string' && /^\d{1,4}$/.test(value));
     const publish = req.body.publish === 'yes';
     const run = await commitImport(req.params.id, req.user._id, new Set(selected.map(Number)), { publish });
@@ -285,14 +292,14 @@ export function adminRouter(config) {
     res.redirect(303, `/admin/imports/${req.params.id}`);
   }));
 
-  router.get('/directory', tenderAccess, async (req, res) => {
+  router.get('/directory', directoryAccess, async (req, res) => {
     const { panel, filter, values } = workspaceFilter(req.query, '/admin/directory', directoryControls(directoryTypes), directoryOnly);
     const results = await listPage({ model: Directory, filter, fields: 'kind name parent url',
       sort: !values.sort || values.sort === 'name' ? { kind: 1, ...byName('name') } : byTime('updatedAt', values.sort), query: req.query, panel });
     res.page('admin-directory', { title: 'Tender directory',
       ...results, workspaceFilters: panel, kinds: directoryTypes });
   });
-  router.post('/directory', tenderAccess, async (req, res) => {
+  router.post('/directory', directoryAccess, async (req, res) => {
     const kind = clean(req.body.kind);
     const name = clean(req.body.name);
     const parent = clean(req.body.parent);
@@ -342,7 +349,8 @@ export function adminRouter(config) {
 
   router.get('/accounts', accountAccess, async (req, res) => {
     if (req.query.group === 'staff') return res.redirect('/admin/team');
-    const { panel, filter, values } = workspaceFilter(req.query, '/admin/accounts', accountControls(accountRoles));
+    const roles = !can(req.user, 'team') ? ['user'] : req.user.role === 'staff' ? ['user', 'staff', 'salesman'] : accountRoles;
+    const { panel, filter, values } = workspaceFilter(req.query, '/admin/accounts', accountControls(roles), { role: { $in: roles } });
     const results = await listPage({ model: User, filter, fields: 'name email role verifiedAt suspendedAt alerts alertsConsentAt staffInvite.expiresAt',
       sort: values.sort === 'name' ? byName('name') : byTime('createdAt', values.sort), query: req.query, panel });
     res.page('admin-list', { title: 'Account register', kind: 'accounts', accountDeleted: req.query.deleted === '1',
