@@ -16,7 +16,7 @@
   <% if (created) { %><p class="settings-feedback" role="status">Account created. The login email is queued for delivery.</p><% } %>
   <section class="workspace-panel reading">
     <% if (confirmDelete) { %>
-      <p>Permanently delete <strong><%= account.name %></strong> (<%= account.email %>)? This will revoke their access and remove their saved tenders and searches.</p>
+      <p>Permanently delete <strong><%= account.name %></strong> (<%= account.email %>)? This will revoke their access and remove their saved tenders and searches<%= account.role !== 'user' ? ', along with their attendance records' : '' %>.</p>
       <p>Enter your own Super Admin password to confirm. This action cannot be undone.</p>
       <% if (error) { %><p id="delete-password-error" class="form-error" role="alert"><%= error %></p><% } %>
       <form method="post" action="<%= accountPath %>/delete" class="stack-form">

@@ -2,43 +2,47 @@ import { argon2, createCipheriv, createDecipheriv, createHash, createHmac, rando
 import { promisify } from 'node:util';
 import { TOTP, Secret } from 'otpauth';
 import { User, staffRoles } from './db.js';
+import { attendanceSessionKey, recordAttendance } from './attendance-records.js';
 export { staffRoles } from './db.js';
 
+// Each management feature registers its permission, defaults and navigation in one place.
+const operations = ['admin', 'staff'];
+const administrators = ['admin'];
+const feature = (key, label, description, href, { defaultRoles = [], section = 'Management', navLabel = label, extraLinks = [] } = {}) => ({
+  key, label, description, defaultRoles, section, links: [{ label: navLabel, href }, ...extraLinks],
+});
 export const permissionGroups = [
   { title: 'Tender operations', features: [
-    ['tenders', 'Tender register', 'View, create, edit, publish and manage tender documents.'],
-    ['imports', 'Imports and exports', 'Import tender files and export tender records.'],
-    ['directory', 'Directory', 'Manage directory entries.'],
-    ['depts', 'Departments', 'Manage tender departments.'],
-    ['categories', 'Categories', 'Manage tender categories and subcategories.'],
+    feature('tenders', 'Tender register', 'View, create, edit, publish and manage tender documents.', '/admin/tenders', { defaultRoles: operations, section: 'Operations', navLabel: 'Tenders', extraLinks: [{ label: 'Old tenders', href: '/admin/tenders?lifecycle=old', variant: 'old' }] }),
+    feature('imports', 'Imports and exports', 'Import tender files and export tender records.', '/admin/imports', { defaultRoles: operations, section: 'Operations', navLabel: 'Imports' }),
+    feature('directory', 'Directory', 'Manage directory entries.', '/admin/directory', { defaultRoles: operations, section: 'Operations' }),
+    feature('depts', 'Departments', 'Manage tender departments.', '/admin/depts', { defaultRoles: operations, section: 'Operations', navLabel: 'Depts' }),
+    feature('categories', 'Categories', 'Manage tender categories and subcategories.', '/admin/categories', { defaultRoles: operations, section: 'Operations' }),
   ] },
   { title: 'Customer and sales operations', features: [
-    ['enquiries', 'Enquiries', 'View, assign, update and manage contact and callback requests.'],
-    ['client-submit', 'Manage clients', 'Submit and manage their own client onboarding requests.'],
-    ['client-review', 'Client requests', 'Review and approve or reject client onboarding requests.'],
-    ['salesmen', 'Salesmen', 'Create salesmen and view their activity.'],
+    feature('enquiries', 'Enquiries', 'View, assign, update and manage contact and callback requests.', '/admin/enquiries', { defaultRoles: operations, section: 'Operations' }),
+    feature('client-submit', 'Manage clients', 'Submit and manage their own client onboarding requests.', '/staff/clients', { defaultRoles: [...operations, 'salesman'], section: 'Operations' }),
+    feature('client-review', 'Client requests', 'Review and approve or reject client onboarding requests.', '/admin/client-requests', { defaultRoles: administrators }),
+    feature('salesmen', 'Salesmen', 'Create salesmen and view their activity.', '/admin/salesmen', { defaultRoles: administrators }),
   ] },
   { title: 'Administration', features: [
-    ['accounts', 'Accounts', 'View and manage customer accounts.'],
-    ['team', 'Staff access', 'Manage eligible staff accounts within the role hierarchy.'],
-    ['content', 'Public content', 'Edit and publish general website content.'],
-    ['services', 'Services page', 'Edit, reorder and publish website service cards.'],
-    ['audit', 'Audit history', 'View the administrative audit register.'],
-    ['settings', 'Website settings', 'Manage branding, contact settings and maintenance.'],
+    feature('accounts', 'Accounts', 'View and manage customer accounts.', '/admin/accounts', { defaultRoles: administrators }),
+    feature('team', 'Staff access', 'Manage eligible staff accounts within the role hierarchy.', '/admin/team', { defaultRoles: administrators }),
+    feature('attendance', 'Attendance management', 'View company attendance and employee work-hour records.', '/admin/attendance', { defaultRoles: administrators, navLabel: 'Employee attendance' }),
+    feature('attendance-shifts', 'Shifts and lunch breaks', 'Create, edit and assign employee shifts and scheduled lunch breaks.', '/admin/attendance/shifts'),
+    feature('attendance-settings', 'Attendance settings', 'Configure working days, holidays, work targets and the offline timeout.', '/admin/attendance/settings'),
+    feature('content', 'Public content', 'Edit and publish general website content.', '/admin/content', { defaultRoles: administrators }),
+    feature('services', 'Services page', 'Edit, reorder and publish website service cards.', '/admin/services'),
+    feature('audit', 'Audit history', 'View the administrative audit register.', '/admin/audit', { defaultRoles: administrators }),
+    feature('settings', 'Website settings', 'Manage branding, contact settings and maintenance.', '/admin/settings', { defaultRoles: administrators }),
+    feature('storage', 'Storage overview', 'View live database and Cloudinary media storage usage. Data cleanup and capacity changes require Super Admin access.', '/admin/storage', { navLabel: 'Storage', extraLinks: [{ label: 'Cloudinary storage', href: '/admin/storage/cloudinary' }] }),
   ] },
 ];
-export const configurablePermissions = permissionGroups.flatMap(group => group.features.map(([key]) => key));
-const adminPermissions = configurablePermissions.filter(permission => permission !== 'services');
-const staffPermissions = ['tenders', 'imports', 'directory', 'depts', 'categories', 'enquiries', 'client-submit'];
-const permissions = {
-  staff: staffPermissions,
-  salesman: ['client-submit'],
-  admin: adminPermissions,
-  superadmin: configurablePermissions,
-};
+const workspaceFeatures = permissionGroups.flatMap(group => group.features);
+export const configurablePermissions = workspaceFeatures.map(feature => feature.key);
 
 export function defaultFeaturePermissions(user) {
-  const defaults = permissions[user?.role] || [];
+  const defaults = workspaceFeatures.filter(feature => user?.role === 'superadmin' || feature.defaultRoles.includes(user?.role)).map(feature => feature.key);
   if (user?.role !== 'staff' || !user.staffDuty) return defaults;
   return defaults.filter(permission => user.staffDuty === 'enquiries'
     ? !['tenders', 'imports', 'directory'].includes(permission) : permission !== 'enquiries');
@@ -67,6 +71,18 @@ export function can(user, permission) {
   if (!staffRoles.includes(user?.role)) return false;
   if (permission === 'staff') return true;
   return effectivePermissions(user).includes(permission);
+}
+export function workspaceNavigation(user, path = '', oldView = false) {
+  const route = link => link.href.split('?')[0];
+  const matched = workspaceFeatures.flatMap(feature => feature.links.map(route))
+    .filter(href => path === href || path.startsWith(href + '/')).sort((a, b) => b.length - a.length)[0];
+  const visible = workspaceFeatures.filter(feature => can(user, feature.key));
+  return [...new Set(workspaceFeatures.map(feature => feature.section))].map(section => ({
+    title: section,
+    links: visible.filter(feature => feature.section === section).flatMap(feature => feature.links.map(link => ({
+      ...link, active: route(link) === matched && (link.variant === 'old' ? oldView : !oldView || !feature.links.some(item => item.variant === 'old')),
+    }))),
+  })).filter(group => group.links.length);
 }
 export const isStaff = (user) => can(user, 'staff');
 export const staffProfile = (user) => isStaff(user) ? staffProfiles[user.role] : undefined;
@@ -152,16 +168,23 @@ export function requireUser(req, res, next) {
   });
   next();
 }
-export const permit = (permission) => (req, res, next) => {
-  if (!can(req.user, permission) || (requiresMfa(req.user, res.locals.site) && !req.session.mfa)) {
-    return res.status(403).page('message', { title: 'Access denied', message: 'Your account does not have access to this page.' });
-  }
-  next();
+export const permit = (permission) => {
+  if (permission !== 'staff' && !configurablePermissions.includes(permission)) throw new Error(`Register workspace permission ${permission} before using it.`);
+  return (req, res, next) => {
+    if (!can(req.user, permission) || (requiresMfa(req.user, res.locals.site) && !req.session.mfa)) {
+      return res.status(403).page('message', { title: 'Access denied', message: 'Your account does not have access to this page.' });
+    }
+    next();
+  };
 };
 export const rotateSession = (req) => new Promise((resolve, reject) => req.session.regenerate((error) => error ? reject(error) : resolve()));
 export const saveSession = (session) => new Promise((resolve, reject) => session.save((error) => error ? reject(error) : resolve()));
 export const finishSession = async (req, user, mfa = false) => {
+  const continuing = staffRoles.includes(user.role) && req.user && String(req.user._id) === String(user._id);
+  const attendanceKey = continuing ? attendanceSessionKey(req) : undefined;
+  const authenticatedAt = continuing ? req.session.authenticatedAt || Date.now() : Date.now();
   await rotateSession(req);
-  Object.assign(req.session, { uid: String(user._id), version: user.sessionVersion, mfa, authenticatedAt: Date.now() });
+  Object.assign(req.session, { uid: String(user._id), version: user.sessionVersion, mfa, authenticatedAt, ...(attendanceKey ? { attendanceKey } : {}) });
   await saveSession(req.session);
+  await recordAttendance(req, user);
 };

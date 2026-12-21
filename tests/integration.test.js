@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { createHmac } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
+import { Readable } from 'node:stream';
 import { setTimeout as delay } from 'node:timers/promises';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -9,12 +10,16 @@ import { MemoryStore } from 'express-session';
 import { Secret, TOTP } from 'otpauth';
 import { createApp } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
-import { Attachment, Audit, BrandingVersion, ClientRequest, Content, Directory, Enquiry, ImportRun, Job, migrateAccountRoles, migrateMfaPreferences, SavedSearch, SavedTender, SiteSettings, Tender, TrafficCounter, User } from '../src/db.js';
+import { Attachment, AttendanceHoliday, AttendancePolicy, AttendanceSession, AttendanceShift, AttendanceShiftAssignment, Audit, BrandingVersion, ClientRequest, Content, Directory, Enquiry, ImportRun, Job, MediaAsset, migrateAccountRoles, migrateMfaPreferences, SavedSearch, SavedTender, SiteSettings, Tender, TrafficCounter, User } from '../src/db.js';
+import { observeAttendance } from '../src/attendance-records.js';
 import { findAlertMatches, processMail, queueVerificationCode } from '../src/mail.js';
 import { readImport } from '../src/imports.js';
 import { buildXlsx } from '../src/workbook.js';
-import { hashPassword, seal } from '../src/security.js';
+import { configurablePermissions, hashPassword, seal } from '../src/security.js';
 import { migrateTenderReferences } from '../src/tender-references.js';
+import { formatBytes, readStorage } from '../src/storage.js';
+import { cleanupCloudMedia, configureMedia } from '../src/media.js';
+import { migrateLegacyMedia } from '../src/media-migration.js';
 import { csrfToken, password, testDatabase, testUser } from './harness.js';
 
 let runtime;
@@ -1848,7 +1853,12 @@ test('super administrators configure individual staff and administrator feature 
   await root.get('/admin/team').expect(200).expect(/Configure access/);
   await root.get('/admin/enquiries').expect(200).expect(/View details/);
   await root.get('/admin/enquiries/' + enquiry._id).expect(200).expect(/Permission details test/);
-  await root.get(staffPath).expect(200).expect(/Feature access/).expect(/Select all/);
+  const accessEditor = await root.get(staffPath).expect(200).expect(/Feature access/).expect(/Select all/);
+  for (const permission of configurablePermissions) assert.ok(accessEditor.text.includes(`name="permissions" value="${permission}"`));
+  for (const route of ['/admin/storage', '/admin/attendance/shifts', '/admin/attendance/settings']) {
+    await employee.get(route).expect(403);
+    await admin.get(route).expect(403);
+  }
   await admin.get(staffPath).expect(403);
   await post(admin, '/admin/team', staffPath, { action: 'save', permissions: 'enquiries' }, 403);
   await post(root, staffPath, staffPath, { action: 'save', permissions: 'superadmin' }, 422);
@@ -1878,6 +1888,30 @@ test('super administrators configure individual staff and administrator feature 
   const invited = await User.findOne({ email: 'limited-permission-invite@example.org' }).lean();
   assert.deepEqual(invited.featurePermissions.sort(), ['categories', 'tenders']);
 
+  await grant(adminPath, ['attendance-shifts', 'attendance-settings', 'storage']);
+  await admin.get('/api/workspace-access').expect(200, { access: 'attendance-shifts,attendance-settings,storage' });
+  const newTools = await admin.get('/admin').expect(200).expect(/Workspace tools/);
+  for (const route of ['/admin/storage', '/admin/attendance/shifts', '/admin/attendance/settings']) {
+    assert.ok(newTools.text.includes(`href="${route}"`));
+    await admin.get(route).expect(200);
+  }
+  await admin.get('/admin/attendance').expect(403);
+  const storagePage = await admin.get('/admin/storage').expect(200);
+  assert.doesNotMatch(storagePage.text, /Browse \/ delete|Save capacity/);
+  await admin.get('/admin/storage/data/tenders').expect(403);
+  await post(admin, '/admin/storage', '/admin/storage/capacity', { capacityMiB: '512' }, 403);
+  const shiftPath = '/admin/attendance/shifts/new';
+  await post(admin, shiftPath, shiftPath, { name: 'Delegated shift test', effectiveFrom: '2026-11-01', startTime: '09:00', endTime: '18:00' });
+  assert.ok(await AttendanceShift.exists({ nameKey: 'delegated shift test' }));
+  t.after(() => AttendanceShift.deleteOne({ nameKey: 'delegated shift test' }));
+  await grant(staffPath, ['storage']);
+  await employee.get('/staff').expect(200).expect(/href="\/admin\/storage"/);
+  await employee.get('/admin/storage').expect(200);
+  await employee.get('/admin/storage/data/tenders').expect(403);
+  await employee.get('/admin/attendance/shifts').expect(403);
+  await grant(adminPath, ['tenders', 'categories', 'team']);
+  for (const route of ['/admin/storage', '/admin/attendance/shifts', '/admin/attendance/settings']) await admin.get(route).expect(403);
+
   await grant(staffPath, []);
   await employee.get('/api/workspace-access').expect(200, { access: '' });
   await employee.get('/staff').expect(200);
@@ -1889,4 +1923,490 @@ test('super administrators configure individual staff and administrator feature 
   assert.equal((await User.findById(adminUser._id).lean()).sessionVersion, adminUser.sessionVersion);
   await request(app).get('/api/workspace-access').expect(401);
   assert.ok(await Audit.exists({ action: 'account.permissions.updated', target: String(staffUser._id) }));
+});
+
+test('attendance records sign-ins, sign-outs, offline gaps, overlapping work and configured holidays', async (t) => {
+  const app = createApp(runtime.config, { store: new MemoryStore() });
+  const rootUser = await testUser('attendance-root@example.org', 'superadmin');
+  const staffUser = await testUser('attendance-staff@example.org', 'staff');
+  const adminUser = await testUser('attendance-admin@example.org', 'admin');
+  const customerUser = await testUser('attendance-client@example.org');
+  const root = request.agent(app), staff = request.agent(app), admin = request.agent(app), customer = request.agent(app);
+  await Promise.all([[root, rootUser], [staff, staffUser], [admin, adminUser], [customer, customerUser]].map(async ([agent, user]) => {
+    assert.equal((await login(agent, user.email)).status, 303);
+  }));
+  t.after(async () => {
+    await AttendancePolicy.deleteOne({ _id: 'company' });
+    await AttendanceHoliday.deleteOne({ _id: '2026-11-02' });
+    await AttendanceSession.deleteMany({ user: { $in: [rootUser._id, staffUser._id, adminUser._id] } });
+  });
+  const initial = await AttendanceSession.findOne({ user: staffUser._id }).lean();
+  assert.ok(initial.loginAt instanceof Date);
+  assert.equal(initial.segments.length, 1);
+  assert.equal(await AttendanceSession.countDocuments({ user: customerUser._id }), 0);
+  await customer.get('/staff/attendance').expect(403);
+  await staff.get('/admin/attendance').expect(403);
+  await admin.get('/admin/attendance/settings').expect(403);
+  await admin.get('/admin/attendance').expect(200).expect(/Employee attendance/);
+  await staff.get('/staff/attendance').expect(200).expect(/My attendance/).expect(/Online now/);
+  await post(staff, '/staff/attendance', '/api/attendance/presence', {}, 204);
+  await root.get('/admin/attendance').query({ q: staffUser.email, presence: 'online' }).expect(200).expect(/attendance-staff@example.org/);
+  await post(staff, '/staff/attendance', '/logout', {}, 303);
+  assert.ok((await AttendanceSession.findById(initial._id).lean()).signedOutAt instanceof Date);
+  await root.get('/admin/attendance').query({ q: staffUser.email, presence: 'offline' }).expect(200).expect(/attendance-staff@example.org/);
+
+  const historicStart = new Date('2026-11-02T09:00:00+05:30');
+  await User.updateOne({ _id: staffUser._id }, { $set: { verifiedAt: new Date('2026-11-01T00:00:00+05:30') } });
+  const fake = { sessionID: 'attendance-test-intervals', session: { authenticatedAt: historicStart.getTime() }, user: staffUser };
+  for (const elapsed of [0, 60, 240, 300]) await observeAttendance(fake, staffUser, { now: new Date(historicStart.getTime() + elapsed * 1000), idleMs: 90_000 });
+  await observeAttendance(fake, staffUser, { now: new Date(historicStart.getTime() + 330_000), closing: true, idleMs: 90_000 });
+  const captured = await AttendanceSession.findOne({ user: staffUser._id, loginAt: historicStart }).lean();
+  assert.equal(captured.segments.length, 2);
+  assert.equal(captured.segments[0].to - captured.segments[0].from, 60_000);
+  assert.equal(captured.segments[1].to - captured.segments[1].from, 90_000);
+  await observeAttendance(fake, staffUser, { now: new Date(historicStart.getTime() + 360_000), idleMs: 90_000 });
+  assert.equal((await AttendanceSession.findById(captured._id).lean()).segments.length, 2);
+  const overlap = { from: new Date(historicStart.getTime() + 30_000), to: new Date(historicStart.getTime() + 120_000) };
+  const midnight = { from: new Date('2026-11-03T23:50:00+05:30'), to: new Date('2026-11-04T00:10:00+05:30') };
+  await AttendanceSession.insertMany([overlap, midnight].map((segment, index) => ({
+    _id: `attendance-test-overlap-${index}`, user: staffUser._id, role: 'staff', version: staffUser.sessionVersion,
+    loginAt: segment.from, firstSeenAt: segment.from, lastSeenAt: segment.to, signedOutAt: segment.to, segments: [segment],
+  })));
+  await Audit.create({ actor: staffUser._id, action: 'tender.published', target: 'tender-nov-02', detail: 'Published test notice', createdAt: new Date('2026-11-02T09:04:00+05:30') });
+
+  await post(root, '/admin/attendance/settings', '/admin/attendance/settings', { month: '2026-11', workingDays: ['1','2','3','4','5'], dailyHours: '7.5', idleMinutes: '0' }, 422);
+  await post(root, '/admin/attendance/settings', '/admin/attendance/settings', { month: '2026-11', workingDays: ['1','2','3','4','5'], dailyHours: '7.5', idleMinutes: '2' });
+  await post(root, '/admin/attendance/settings', '/admin/attendance/settings/holiday', { date: '2026-11-02', name: 'Company Foundation Day', action: 'save' });
+  await root.get('/admin/attendance/settings?month=2026-11').expect(200).expect(/Company Foundation Day/).expect(/value="7.5"/).expect(/value="2"/);
+  const detail = await root.get(`/admin/attendance/${staffUser._id}?month=2026-11&date=2026-11-02`).expect(200);
+  assert.match(detail.text, /Company Foundation Day/);
+  assert.match(detail.text, /23 min/);
+  assert.match(detail.text, /10 min/);
+  assert.match(detail.text, /7 hr 30 min/);
+  assert.match(detail.text, /Activity for Mon, 02 Nov, 2026/);
+  assert.match(detail.text, /Active work timeline/);
+  assert.match(detail.text, /Inactive time/);
+  assert.match(detail.text, /3 min 30 sec/);
+  assert.match(detail.text, /2 min/);
+  assert.match(detail.text, /Published test notice/);
+  assert.match(detail.text, /Session history/);
+  assert.match(detail.text, /Signed out/);
+  await root.get('/admin/attendance').query({ month: '2026-11', q: staffUser.email }).expect(200).expect(/23 min/).expect(/View details/);
+  await root.get('/admin/attendance').query({ date: '2026-11-02', q: staffUser.email }).expect(200).expect(/Daily employee activity/).expect(/3 min/).expect(/View day activity/);
+  const shortFrom = new Date('2026-11-05T12:16:45+05:30'), shortTo = new Date('2026-11-05T12:17:05+05:30');
+  const instant = new Date('2026-11-05T12:17:45+05:30');
+  await AttendanceSession.insertMany([{ from: shortFrom, to: shortTo }, { from: instant, to: instant }].map((segment, index) => ({
+    _id: `attendance-short-period-${index}`, user: staffUser._id, role: 'staff', version: staffUser.sessionVersion,
+    loginAt: segment.from, firstSeenAt: segment.from, lastSeenAt: segment.to, segments: [segment],
+  })));
+  const shortDay = await root.get(`/admin/attendance/${staffUser._id}?date=2026-11-05`).expect(200);
+  assert.match(shortDay.text, /12:16:45 pm – 12:17:05 pm/i);
+  assert.match(shortDay.text, /20 sec/);
+  assert.match(shortDay.text, /40 sec/);
+  assert.match(shortDay.text, /Activity detected/);
+  assert.match(shortDay.text, /Instant/);
+  assert.doesNotMatch(shortDay.text, /Session sign-in ·/);
+  await root.get(`/admin/attendance/${staffUser._id}?date=2026-11-04`).expect(200).expect(/Session started before midnight/);
+
+  // Staff AFK past configured idleMinutes (2m) shows Offline until new activity resumes, and X-Attendance-Refresh does not fake activity.
+  await AttendanceSession.deleteMany({ user: staffUser._id });
+  assert.equal((await login(staff, staffUser.email)).status, 303);
+  const liveSession = await AttendanceSession.findOne({ user: staffUser._id, signedOutAt: null }).lean();
+  const staleAt = new Date(Date.now() - 150_000);
+  await AttendanceSession.updateOne({ _id: liveSession._id }, { $set: { loginAt: staleAt, firstSeenAt: staleAt, lastSeenAt: staleAt, segments: [{ from: staleAt, to: staleAt }] } });
+  await staff.get('/staff/attendance').set('X-Attendance-Refresh', '1').expect(200);
+  assert.equal((await AttendanceSession.findById(liveSession._id).lean()).lastSeenAt.getTime(), staleAt.getTime());
+  await root.get('/admin/attendance').query({ q: staffUser.email, presence: 'offline' }).expect(200).expect(/attendance-staff@example.org/);
+  await post(staff, '/staff/attendance', '/api/attendance/presence', {}, 204);
+  await root.get('/admin/attendance').query({ q: staffUser.email, presence: 'online' }).expect(200).expect(/attendance-staff@example.org/);
+
+  await post(root, '/admin/attendance/settings?month=2026-11', '/admin/attendance/settings/holiday', { date: '2026-11-02', action: 'remove' });
+  assert.equal(await AttendanceHoliday.exists({ _id: '2026-11-02' }), null);
+  assert.ok(await Audit.exists({ action: 'attendance.policy.updated', target: 'company' }));
+});
+
+test('daily attendance totals include employees from every result page and activity history is paginated', async (t) => {
+  const manager = await testUser('attendance-paging-manager@example.org', 'superadmin');
+  const agent = request.agent(runtime.app);
+  assert.equal((await login(agent, manager.email)).status, 303);
+  const from = new Date('2026-10-05T09:00:00+05:30'), to = new Date('2026-10-05T10:00:00+05:30');
+  const employees = await User.insertMany(Array.from({ length: 26 }, (_, index) => ({ name: `Attendance paged ${index}`,
+    email: `attendance-paged-${index}@example.org`, role: 'staff', verifiedAt: new Date('2026-10-01T00:00:00+05:30') })));
+  const ids = employees.map(employee => employee._id);
+  t.after(async () => {
+    await AttendanceSession.deleteMany({ user: { $in: ids } });
+    await Audit.deleteMany({ actor: { $in: ids } });
+    await User.deleteMany({ _id: { $in: ids } });
+  });
+  await AttendanceSession.insertMany(employees.map((employee, index) => ({ _id: `attendance-paged-session-${index}`, user: employee._id,
+    role: 'staff', version: employee.sessionVersion, loginAt: from, firstSeenAt: from, lastSeenAt: to, signedOutAt: to, segments: [{ from, to }] })));
+  await Audit.insertMany(employees.map(employee => ({ actor: employee._id, action: 'tender.updated', target: 'test', createdAt: from })));
+  await Audit.insertMany(Array.from({ length: 24 }, (_, index) => ({ actor: employees[0]._id, action: 'tender.updated', target: `test-${index}`, createdAt: new Date(from.getTime() + index * 60_000) })));
+  const first = await agent.get('/admin/attendance').query({ date: '2026-10-05', q: 'attendance-paged-' }).expect(200);
+  assert.match(first.text, /Present on date<\/dt><dd>26<\/dd>/);
+  assert.match(first.text, /Total work time<\/dt><dd>26 hr<\/dd>/);
+  assert.match(first.text, /50 actions logged/);
+  const second = await agent.get('/admin/attendance').query({ date: '2026-10-05', q: 'attendance-paged-', page: 2 }).expect(200);
+  assert.match(second.text, /Present on date<\/dt><dd>26<\/dd>/);
+  const detail = await agent.get(`/admin/attendance/${employees[0]._id}`).query({ date: '2026-10-05', actionPage: 2 }).expect(200);
+  assert.match(detail.text, /25 recorded/);
+  assert.match(detail.text, /Page 2 of 2/);
+  assert.match(detail.text, /actionPage=1#recorded-actions/);
+});
+
+test('super administrators configure dated shifts, lunch breaks and separate overtime including overnight work', async (t) => {
+  const app = createApp(runtime.config, { store: new MemoryStore() });
+  const rootUser = await testUser('shift-root@example.org', 'superadmin');
+  const employee = await testUser('shift-staff@example.org', 'staff');
+  const adminUser = await testUser('shift-admin@example.org', 'admin');
+  const root = request.agent(app), staff = request.agent(app), admin = request.agent(app);
+  await Promise.all([[root, rootUser], [staff, employee], [admin, adminUser]].map(async ([agent, user]) => assert.equal((await login(agent, user.email)).status, 303)));
+  const shiftPath = '/admin/attendance/shifts';
+  t.after(async () => {
+    await AttendanceShiftAssignment.deleteMany({ user: { $in: [null, employee._id] }, effectiveFrom: { $in: ['2026-11-01', '2026-11-03'] } });
+    await AttendanceShift.deleteMany({ nameKey: { $in: ['test day shift', 'test overnight shift'] } });
+    await AttendanceHoliday.deleteOne({ _id: '2026-11-05' });
+    await AttendanceSession.deleteMany({ user: { $in: [employee._id, adminUser._id, rootUser._id] } });
+  });
+  await admin.get(shiftPath).expect(403);
+  await staff.get(shiftPath).expect(403);
+  const dayFields = { name: 'Test day shift', effectiveFrom: '2026-11-01', startTime: '09:00', endTime: '18:00', lunchStart: '13:00', lunchEnd: '14:00' };
+  await post(root, shiftPath + '/new', shiftPath + '/new', { ...dayFields, lunchStart: '19:00', lunchEnd: '20:00' }, 422);
+  await post(root, shiftPath + '/new', shiftPath + '/new', dayFields);
+  await post(root, shiftPath + '/new', shiftPath + '/new', { name: 'Test overnight shift', effectiveFrom: '2026-11-01', startTime: '22:00', endTime: '06:00', lunchStart: '02:00', lunchEnd: '02:30' });
+  const dayShift = await AttendanceShift.findOne({ nameKey: 'test day shift' }).lean();
+  const nightShift = await AttendanceShift.findOne({ nameKey: 'test overnight shift' }).lean();
+  await post(root, shiftPath + '/assign/company', shiftPath + '/assign/company', { shift: String(dayShift._id), effectiveFrom: '2026-11-01' });
+  await post(root, shiftPath + '/assign/' + employee._id, shiftPath + '/assign/' + employee._id, { shift: String(nightShift._id), effectiveFrom: '2026-11-03' });
+  await root.get(shiftPath).expect(200).expect(/Test day shift/).expect(/Test overnight shift/).expect(/Assign shift/);
+  await User.updateMany({ _id: { $in: [employee._id, adminUser._id] } }, { $set: { verifiedAt: new Date('2026-11-01T00:00:00+05:30') } });
+  const createSession = (user, key, from, to) => AttendanceSession.create({ _id: key, user: user._id, role: user.role, version: user.sessionVersion,
+    loginAt: new Date(from), firstSeenAt: new Date(from), lastSeenAt: new Date(to), signedOutAt: new Date(to), segments: [{ from: new Date(from), to: new Date(to) }] });
+  await createSession(employee, 'shift-overlap-one', '2026-11-02T08:30:00+05:30', '2026-11-02T14:30:00+05:30');
+  await createSession(employee, 'shift-overlap-two', '2026-11-02T10:00:00+05:30', '2026-11-02T18:30:00+05:30');
+  await createSession(employee, 'shift-overnight', '2026-11-03T21:30:00+05:30', '2026-11-04T06:30:00+05:30');
+  await createSession(employee, 'shift-holiday', '2026-11-05T12:00:00+05:30', '2026-11-05T13:00:00+05:30');
+  await createSession(adminUser, 'shift-default', '2026-11-04T09:30:00+05:30', '2026-11-04T10:30:00+05:30');
+  await createSession(adminUser, 'shift-before-lunch', '2026-11-03T09:00:00+05:30', '2026-11-03T12:30:00+05:30');
+  await createSession(adminUser, 'shift-after-lunch', '2026-11-03T14:30:00+05:30', '2026-11-03T18:00:00+05:30');
+  await post(root, shiftPath + '/' + dayShift._id + '/edit', shiftPath + '/' + dayShift._id + '/edit', { ...dayFields, effectiveFrom: '2026-11-04', startTime: '10:00', endTime: '19:00' });
+  await post(root, '/admin/attendance/settings', '/admin/attendance/settings/holiday', { date: '2026-11-05', name: 'Test shift holiday', action: 'save' });
+  const userPath = '/admin/attendance/' + employee._id;
+  function assertHours(response, regular, overtime, total, lunch) {
+    const text = response.text;
+    for (const [label, value] of [['Regular work', regular], ['Overtime', overtime], ['Recorded work time', total], ['Lunch break', lunch]]) {
+      assert.match(text, new RegExp(`<dt>${label}</dt><dd>${value}</dd>`));
+    }
+  }
+  const day = await root.get(userPath).query({ date: '2026-11-02' }).expect(200);
+  assertHours(day, '8 hr', '1 hr', '9 hr', '1 hr');
+  assert.match(day.text, /Test day shift/);
+  assert.match(day.text, /9:00 am – 6:00 pm/);
+  assert.match(day.text, /Scheduled lunch/);
+  assert.match(day.text, /is-overtime/);
+  assert.match(day.text, /is-lunch/);
+  const night = await root.get(userPath).query({ date: '2026-11-04' }).expect(200);
+  assertHours(night, '5 hr 30 min', '30 min', '6 hr', '30 min');
+  assert.match(night.text, /Test overnight shift/);
+  const holiday = await root.get(userPath).query({ date: '2026-11-05' }).expect(200);
+  assertHours(holiday, '0 min', '1 hr', '1 hr', '30 min');
+  const dayShiftHoliday = await root.get('/admin/attendance/' + adminUser._id).query({ date: '2026-11-05' }).expect(200);
+  assertHours(dayShiftHoliday, '0 min', '0 min', '0 min', '0 min');
+  const revised = await root.get('/admin/attendance/' + adminUser._id).query({ date: '2026-11-04' }).expect(200);
+  assertHours(revised, '30 min', '30 min', '1 hr', '1 hr');
+  assert.match(revised.text, /Company default/);
+  const offlineLunch = await root.get('/admin/attendance/' + adminUser._id).query({ date: '2026-11-03' }).expect(200);
+  assertHours(offlineLunch, '7 hr', '0 min', '7 hr', '1 hr');
+  assert.match(offlineLunch.text, /<dt>Inactive time<\/dt><dd class="tabular">1 hr<\/dd>/);
+  assert.equal((offlineLunch.text.match(/class="attendance-period is-lunch"/g) || []).length, 1);
+  assert.equal((offlineLunch.text.match(/class="attendance-period is-inactive"/g) || []).length, 2);
+  const noActivity = await root.get('/admin/attendance/' + adminUser._id).query({ date: '2026-11-06' }).expect(200);
+  assertHours(noActivity, '0 min', '0 min', '0 min', '1 hr');
+  assert.match(noActivity.text, /class="attendance-period is-lunch"/);
+  await staff.get('/staff/attendance').query({ date: '2026-11-02' }).expect(200).expect(/Test day shift/).expect(/Overtime/);
+  const daily = await root.get('/admin/attendance').query({ date: '2026-11-02', q: employee.email }).expect(200);
+  assert.match(daily.text, /Regular work time<\/dt><dd>8 hr<\/dd>/);
+  assert.match(daily.text, /Overtime<\/dt><dd>1 hr<\/dd>/);
+  assert.match(daily.text, /Total work time<\/dt><dd>9 hr<\/dd>/);
+});
+
+test('scheduled lunch status overrides both offline and online presence and pauses the away timeout', async (t) => {
+  const manager = await testUser('lunch-live-root@example.org', 'superadmin');
+  const employee = await testUser('lunch-live-staff@example.org', 'staff');
+  const root = request.agent(runtime.app), staff = request.agent(runtime.app);
+  assert.equal((await login(root, manager.email)).status, 303);
+  assert.equal((await login(staff, employee.email)).status, 303);
+  const priorPolicy = await AttendancePolicy.findById('company').lean();
+  const now = new Date();
+  const indiaNow = new Date(now.getTime() + 330 * 60_000);
+  const minute = indiaNow.getUTCHours() * 60 + indiaNow.getUTCMinutes();
+  const relative = offset => (minute + offset + 1440) % 1440;
+  const effectiveFrom = new Date(indiaNow.getTime() - 86_400_000).toISOString().slice(0, 10);
+  const version = { effectiveFrom, startMinute: relative(-60), endMinute: relative(60), lunchStartMinute: relative(-10), lunchEndMinute: relative(10) };
+  const shift = await AttendanceShift.create({ name: 'Live lunch test', nameKey: 'live lunch test', versions: [version] });
+  t.after(async () => {
+    await AttendanceShiftAssignment.deleteMany({ shift: shift._id });
+    await AttendanceShift.deleteOne({ _id: shift._id });
+    await AttendanceSession.deleteMany({ user: { $in: [manager._id, employee._id] } });
+    if (priorPolicy) await AttendancePolicy.replaceOne({ _id: 'company' }, priorPolicy);
+    else await AttendancePolicy.deleteOne({ _id: 'company' });
+  });
+  await AttendanceShiftAssignment.create({ user: employee._id, shift: shift._id, effectiveFrom });
+  await AttendancePolicy.updateOne({ _id: 'company' }, { $set: { workingDays: [0, 1, 2, 3, 4, 5, 6], idleMinutes: 5 } }, { upsert: true });
+  const setLastSeen = async minutesAgo => {
+    const at = new Date(now.getTime() - minutesAgo * 60_000);
+    await AttendanceSession.updateMany({ user: employee._id, signedOutAt: null }, { $set: { loginAt: at, firstSeenAt: at, lastSeenAt: at, segments: [{ from: at, to: at }] } });
+  };
+  const report = presence => root.get('/admin/attendance').query({ q: employee.email, presence }).expect(200);
+  await setLastSeen(30);
+  const away = await report('lunch');
+  assert.match(away.text, /<dt>On lunch<\/dt><dd>1<\/dd>/);
+  assert.match(away.text, /<dt>Offline now<\/dt><dd>0<\/dd>/);
+  assert.match(away.text, /attendance-presence is-lunch/);
+  assert.match((await report('offline')).text, /No employees match these filters/);
+  await post(staff, '/staff/attendance', '/api/attendance/presence', {}, 204);
+  await staff.get('/staff/attendance').expect(200).expect(/data-attendance-live="presence" class="attendance-presence is-lunch"/);
+  assert.match((await report('lunch')).text, /attendance-presence is-lunch/);
+  await AttendanceShift.updateOne({ _id: shift._id }, { $set: { versions: [{ ...version, lunchStartMinute: relative(-20), lunchEndMinute: relative(-1) }] } });
+  await setLastSeen(21);
+  assert.match((await report('online')).text, /attendance-presence is-online/);
+  await setLastSeen(30);
+  assert.match((await report('offline')).text, /<dt>Offline now<\/dt><dd>1<\/dd>/);
+});
+
+test('super admin storage uses real MongoDB statistics and protects deletion with password confirmation', async () => {
+  const superAdmin = await testUser('storage-root@example.org', 'superadmin');
+  const admin = await testUser('storage-admin@example.org', 'admin');
+  const root = request.agent(runtime.app), manager = request.agent(runtime.app);
+  assert.equal((await login(root, superAdmin.email)).status, 303);
+  assert.equal((await login(manager, admin.email)).status, 303);
+  const tender = await Tender.create({ title: 'Storage test tender', slug: 'storage-test-tender', summary: 'Test '.repeat(300) });
+  const db = Tender.db.db;
+  const file = new Tender.db.base.mongo.GridFSBucket(db, { bucketName: 'tenderFiles' }).openUploadStream('storage-test.pdf');
+  await new Promise((resolve, reject) => { file.once('finish', resolve); file.once('error', reject); file.end(Buffer.from('%PDF-1.4\n%%EOF\n')); });
+  const attachment = await Attachment.create({ tender: tender._id, uploader: superAdmin._id, filename: 'storage-test.pdf', storageId: file.id,
+    checksum: 'storage-test', size: 15, scan: 'clean', released: true });
+  const search = await SavedTender.create({ owner: admin._id, tender: tender._id });
+  const storage = await readStorage(db);
+  const direct = await db.command({ dbStats: 1, scale: 1 });
+  const tenderStats = await db.command({ collStats: Tender.collection.name, scale: 1 });
+  assert.equal(storage.disk.capacity, direct.fsTotalSize);
+  assert.equal(storage.disk.remaining, storage.disk.capacity - storage.disk.used);
+  assert.equal(storage.rows.find(row => row.name === Tender.collection.name).data, tenderStats.size);
+  assert.ok(storage.rows.find(row => row.name === 'tenderFiles.chunks').allocated > 0);
+  await root.get('/super-admin').expect(200).expect(/href="\/admin\/storage"/);
+  const overview = await root.get('/admin/storage').expect(200).expect(/Storage capacity/).expect(/Storage by collection/).expect(/Uploaded file contents/);
+  assert.ok(overview.text.includes(formatBytes(storage.disk.capacity)));
+  await manager.get('/admin/storage').expect(403);
+  await post(manager, '/admin', '/admin/storage/capacity', { capacityMiB: '512' }, 403);
+  await post(root, '/admin/storage', '/admin/storage/capacity', { capacityMiB: '0' }, 422);
+  await post(root, '/admin/storage', '/admin/storage/capacity', { capacityMiB: '512' });
+  const atlasUsage = 3 * 1024 ** 2;
+  const atlas = await readStorage({ databaseName: db.databaseName,
+    command: async command => command.atlasSize ? { atlasSize: atlasUsage } : { dataSize: 100, storageSize: 200, indexSize: 30, collections: 0, objects: 0 },
+    listCollections: () => ({ toArray: async () => [] }), collection: name => db.collection(name) });
+  assert.equal(atlas.quota.capacity, 512 * 1024 ** 2);
+  assert.equal(atlas.quota.used, atlasUsage);
+  assert.equal(atlas.quota.remaining, 509 * 1024 ** 2);
+  const list = '/admin/storage/data/documents';
+  await root.get(list).expect(200).expect(/storage-test.pdf/);
+  const deleteFile = `${list}/${attachment._id}/delete`;
+  await root.get(deleteFile).expect(200).expect(/Current Super Admin password/);
+  await manager.get(deleteFile).expect(403);
+  await root.post(deleteFile).type('form').send({ password }).expect(403);
+  await post(manager, '/admin', deleteFile, { password }, 403);
+  await post(root, deleteFile, deleteFile, { password: 'wrong password' }, 403);
+  assert.ok(await Attachment.exists({ _id: attachment._id }));
+  await post(root, deleteFile, deleteFile, { password });
+  assert.equal(await Attachment.exists({ _id: attachment._id }), null);
+  assert.equal(await db.collection('tenderFiles.files').countDocuments({ _id: file.id }), 0);
+  assert.equal(await db.collection('tenderFiles.chunks').countDocuments({ files_id: file.id }), 0);
+  assert.ok(await Audit.exists({ action: 'storage.documents.deleted', target: String(attachment._id) }));
+  const deleteTender = `/admin/storage/data/tenders/${tender._id}/delete`;
+  await post(root, deleteTender, deleteTender, { password });
+  assert.equal(await Tender.exists({ _id: tender._id }), null);
+  assert.equal(await SavedTender.exists({ _id: search._id }), null);
+  const bulkOne = await Tender.create({ title: 'Storage bulk tender one', slug: 'storage-bulk-one', authority: 'Storage Board', publication: 'published' });
+  const bulkTwo = await Tender.create({ title: 'Storage bulk tender two', slug: 'storage-bulk-two', authority: 'Storage Board', publication: 'draft' });
+  const bulkPath = '/admin/storage/data/tenders/bulk-delete';
+  await root.get('/admin/storage/data/tenders').expect(200).expect(/Delete selected/);
+  await post(root, '/admin/storage/data/tenders', bulkPath, { ids: [] }, 303);
+  await post(manager, '/admin', bulkPath, { ids: [String(bulkOne._id)], confirm: '1', password }, 403);
+  await post(root, '/admin/storage/data/accounts', '/admin/storage/data/accounts/bulk-delete', { ids: [String(admin._id)] }, 403);
+  const previewBulk = await post(root, '/admin/storage/data/tenders', bulkPath, { ids: [String(bulkOne._id), String(bulkTwo._id)] }, 200);
+  assert.match(previewBulk.text, /Confirm bulk permanent deletion \(2 items\)/);
+  assert.match(previewBulk.text, /Storage bulk tender one/);
+  assert.match(previewBulk.text, /Storage bulk tender two/);
+  await post(root, '/admin/storage/data/tenders', bulkPath, { ids: [String(bulkOne._id), String(bulkTwo._id)], confirm: '1', password: 'wrong password' }, 403);
+  assert.ok(await Tender.exists({ _id: bulkOne._id }));
+  const confirmedBulk = await post(root, '/admin/storage/data/tenders', bulkPath, { ids: [String(bulkOne._id), String(bulkTwo._id)], confirm: '1', password }, 303);
+  assert.match(confirmedBulk.headers.location, /\/admin\/storage\/data\/tenders\?deletedCount=2/);
+  assert.equal(await Tender.countDocuments({ _id: { $in: [bulkOne._id, bulkTwo._id] } }), 0);
+  assert.ok(await Audit.exists({ action: 'storage.tenders.bulk-deleted', target: '2 records' }));
+
+  await root.get(`/admin/storage/data/accounts/${admin._id}/delete`).expect(303).expect('Location', `/admin/accounts/${admin._id}/delete`);
+  await root.get(`/admin/storage/data/accounts/${superAdmin._id}/delete`).expect(403);
+  await root.get('/admin/storage/data/sessions').expect(404);
+});
+
+test('Cloudinary stores new tender and branding media, keeps shared versions and migrates verified legacy files', async (t) => {
+  const remote = new Map();
+  let failRemoval = false;
+  const provider = {
+    async upload(stream, asset) {
+      const chunks = [];
+      for await (const chunk of stream) chunks.push(chunk);
+      const bytes = Buffer.concat(chunks);
+      remote.set(asset.publicId, bytes);
+      return { size: bytes.length, format: asset.format };
+    },
+    async download(asset) {
+      const bytes = remote.get(asset.publicId);
+      if (!bytes) throw new Error('Missing remote asset');
+      return Readable.from([bytes]);
+    },
+    async remove(asset) { if (failRemoval) throw new Error('Temporary provider failure'); remote.delete(asset.publicId); },
+    async usage() {
+      const liveBytes = [...remote.values()].reduce((sum, bytes) => sum + bytes.length, 0);
+      return {
+        plan: 'Test plan',
+        storageBytes: 0,
+        liveBytes,
+        liveCount: remote.size,
+        liveImageBytes: liveBytes > 48 ? 48 : 0,
+        liveImageCount: 1,
+        liveRawBytes: Math.max(0, liveBytes - 48),
+        liveRawCount: 1,
+        bandwidthBytes: 4096,
+        creditsUsed: 1.25,
+        creditsLimit: 25,
+        creditsPercent: 5,
+        requests: 42,
+        resources: remote.size,
+        derivedResources: 1,
+        transformations: 3,
+        imageMaxBytes: 10 * 1024 ** 2,
+        rawMaxBytes: 20 * 1024 ** 2,
+        updated: '2026-12-21',
+      };
+    },
+  };
+  const app = createApp(runtime.config, { store: new MemoryStore(), mediaProvider: provider });
+  t.after(() => configureMedia(runtime.config));
+  await SiteSettings.updateOne({ _id: 'site' }, { $set: { maintenance: false, mfaRequired: false, attachmentLimit: 10, attachmentMaxMb: 2 } }, { upsert: true });
+  const rootUser = await testUser('cloud-media-root@example.org', 'superadmin');
+  const root = request.agent(app);
+  assert.equal((await login(root, rootUser.email)).status, 303);
+  const pdf = Buffer.from('%PDF-1.4\nCloudinary integration test\n%%EOF\n');
+  const png = await sharp({ create: { width: 16, height: 8, channels: 4, background: '#137657' } }).png().toBuffer();
+  const create = '/admin/tenders/new';
+  const form = await root.get(create).expect(200);
+  await root.post(create).field('_csrf', csrfToken(form.text)).field('title', 'Cloudinary media tender').field('reference', 'CLOUD-001').field('authority', 'Test office')
+    .attach('files', pdf, 'cloud.pdf').attach('files', png, 'cloud.png').expect(303);
+  const tender = await Tender.findOne({ reference: 'CLOUD-001' }).lean();
+  const stored = await Attachment.find({ tender: tender._id }).select('+bytes');
+  assert.equal(stored.length, 2);
+  for (const attachment of stored) {
+    assert.ok(attachment.mediaAsset);
+    assert.equal(attachment.storageId, undefined);
+    assert.equal(attachment.bytes, undefined);
+  }
+  const document = stored.find(row => row.filename === 'cloud.pdf');
+  const documentAsset = await MediaAsset.findById(document.mediaAsset).lean();
+  assert.equal(documentAsset.resourceType, 'raw');
+  assert.deepEqual(remote.get(documentAsset.publicId), pdf);
+  const photo = stored.find(row => row.filename === 'cloud.png');
+  const photoAsset = await MediaAsset.findById(photo.mediaAsset).lean();
+  assert.equal(photoAsset.resourceType, 'image');
+  const edit = `/admin/tenders/${tender._id}`;
+  await post(root, edit, edit + '/publication', { action: 'publish' });
+  const publicPath = '/tenders/' + tender.slug + '/documents/';
+  await request(app).get(publicPath + document._id).expect(404);
+  await Attachment.updateOne({ _id: document._id }, { $set: { scan: 'clean', released: true } });
+  assert.deepEqual((await request(app).get(publicPath + document._id).expect(200)).body, pdf);
+  assert.deepEqual((await request(app).get(publicPath + photo._id).expect(200)).body, remote.get(photoAsset.publicId));
+  await root.get('/admin/storage').expect(200).expect(/Cloudinary media storage/).expect(/How to read your storage numbers/).expect(/Cloudinary media references/);
+  const cloudPage = await root.get('/admin/storage/cloudinary?refresh=1').expect(200);
+  assert.match(cloudPage.text, /Cloudinary storage capacity/);
+  assert.match(cloudPage.text, /stored across 2 live files/);
+  assert.match(cloudPage.text, /Live Cloudinary storage/);
+  assert.match(cloudPage.text, /Test plan/);
+  assert.match(cloudPage.text, /Monthly bandwidth/);
+  assert.match(cloudPage.text, /Stored Cloudinary assets/);
+  assert.match(cloudPage.text, /cloud\.pdf/);
+  await post(root, '/admin/storage/cloudinary', '/admin/storage/cloudinary/capacity', { capacityGiB: '0' }, 422);
+  await post(root, '/admin/storage/cloudinary', '/admin/storage/cloudinary/capacity', { capacityGiB: '50' });
+  await root.get('/admin/storage/cloudinary').expect(200).expect(/used of 50 GB/);
+  await root.get('/admin/storage/cloudinary?filter=documents&q=cloud.pdf').expect(200).expect(/cloud\.pdf/);
+  await root.get('/admin/storage/cloudinary?filter=branding').expect(200).expect(/No tracked Cloudinary assets match these filters/);
+  const deletePdf = `/admin/storage/data/documents/${document._id}/delete`;
+  await post(root, deletePdf, deletePdf, { password });
+  assert.equal(await MediaAsset.exists({ _id: documentAsset._id }), null);
+  assert.equal(remote.has(documentAsset.publicId), false);
+  failRemoval = true;
+  await post(root, edit, edit + '/documents/' + photo._id, { action: 'remove' });
+  assert.equal((await MediaAsset.findById(photoAsset._id).lean()).state, 'deleting');
+  assert.ok(remote.has(photoAsset.publicId));
+  failRemoval = false;
+  await cleanupCloudMedia();
+  assert.equal(remote.has(photoAsset.publicId), false);
+
+  const tab = '/admin/settings?tab=logo';
+  for (const kind of ['logo', 'wordmark']) {
+    const branding = await root.get(tab).expect(200);
+    await root.post('/admin/settings/' + kind).field('_csrf', csrfToken(branding.text)).attach(kind, png, kind + '.png').expect(303);
+  }
+  const site = await SiteSettings.findById('site').select('+logoBytes +wordmarkBytes');
+  assert.ok(site.logoMedia && site.wordmarkMedia);
+  assert.equal(site.logoBytes, undefined);
+  assert.equal(site.wordmarkBytes, undefined);
+  const logoAsset = await MediaAsset.findById(site.logoMedia).lean();
+  const wordmarkAsset = await MediaAsset.findById(site.wordmarkMedia).lean();
+  const layout = { revision: site.revision, logoWidth: 86, logoHeight: 48, logoMobileWidth: 54, logoMobileHeight: 32,
+    siteNameSize: 24, siteNameMobileSize: 18, logoPlacement: '1', brandAlignment: '1', brandVerticalAlignment: '2',
+    brandOffsetX: -12, brandOffsetY: 8, brandMobileOffsetX: 4, brandMobileOffsetY: -3, wordmarkWidth: 180, wordmarkHeight: 40,
+    wordmarkMobileWidth: 120, wordmarkMobileHeight: 30, showSiteName: 'on', wordmarkMode: 'image', versionName: 'Cloud brand test' };
+  await post(root, tab, '/admin/settings/logo/versions', layout);
+  const version = await BrandingVersion.findOne({ name: layout.versionName }).select('+logoBytes +wordmarkBytes');
+  assert.equal(String(version.logoMedia), String(site.logoMedia));
+  assert.equal(version.logoBytes, undefined);
+  for (const kind of ['logo', 'wordmark']) await post(root, tab, '/admin/settings/' + kind + '/remove', { confirm: 'yes' });
+  assert.ok(remote.has(logoAsset.publicId) && remote.has(wordmarkAsset.publicId));
+  const removed = await SiteSettings.findById('site').lean();
+  await post(root, tab, '/admin/settings/logo/versions/' + version._id + '/restore', { revision: removed.revision });
+  assert.deepEqual((await request(app).get(`/assets/site-logo/${site.logoVersion}.webp`).expect(200)).body, remote.get(logoAsset.publicId));
+  await post(root, tab, '/admin/settings/logo/versions/' + version._id + '/delete', { confirm: 'yes' });
+  assert.ok(remote.has(logoAsset.publicId) && remote.has(wordmarkAsset.publicId));
+  for (const kind of ['logo', 'wordmark']) await post(root, tab, '/admin/settings/' + kind + '/remove', { confirm: 'yes' });
+  assert.equal(remote.has(logoAsset.publicId), false);
+  assert.equal(remote.has(wordmarkAsset.publicId), false);
+
+  const checksum = createHash('sha256').update(pdf).digest('hex');
+  const legacy = await Attachment.create({ tender: tender._id, uploader: rootUser._id, filename: 'legacy.pdf', mediaType: 'application/pdf', bytes: pdf, size: pdf.length, checksum, scan: 'clean', released: true });
+  const gridBytes = Buffer.from('%PDF-1.4\nGridFS migration\n%%EOF\n');
+  const gridDb = Tender.db.db;
+  const gridFile = new Tender.db.base.mongo.GridFSBucket(gridDb, { bucketName: 'tenderFiles' }).openUploadStream('legacy-grid.pdf');
+  await new Promise((resolve, reject) => { gridFile.once('finish', resolve); gridFile.once('error', reject); gridFile.end(gridBytes); });
+  const gridAttachment = await Attachment.create({ tender: tender._id, uploader: rootUser._id, filename: 'legacy-grid.pdf', mediaType: 'application/pdf',
+    storageId: gridFile.id, size: gridBytes.length, checksum: createHash('sha256').update(gridBytes).digest('hex'), scan: 'clean', released: true });
+  const webp = await sharp(png).webp().toBuffer();
+  const legacyVersion = createHash('sha256').update(webp).digest('hex');
+  await SiteSettings.updateOne({ _id: 'site' }, { $set: { logoVersion: legacyVersion, logoBytes: webp } });
+  const migrated = await migrateLegacyMedia();
+  assert.equal(migrated.failed, 0);
+  const copied = await Attachment.findById(legacy._id).select('+bytes');
+  assert.ok(copied.mediaAsset && copied.bytes);
+  assert.ok((await Attachment.findById(gridAttachment._id)).mediaAsset);
+  assert.equal(await gridDb.collection('tenderFiles.files').countDocuments({ _id: gridFile.id }), 1);
+  const copiedSite = await SiteSettings.findById('site').select('+logoBytes');
+  assert.ok(copiedSite.logoMedia && copiedSite.logoBytes);
+  assert.deepEqual((await request(app).get(publicPath + legacy._id).expect(200)).body, pdf);
+  const purged = await migrateLegacyMedia({ purge: true });
+  assert.equal(purged.failed, 0);
+  assert.equal((await Attachment.findById(legacy._id).select('+bytes')).bytes, undefined);
+  assert.equal((await Attachment.findById(gridAttachment._id)).storageId, undefined);
+  assert.equal(await gridDb.collection('tenderFiles.files').countDocuments({ _id: gridFile.id }), 0);
+  assert.equal(await gridDb.collection('tenderFiles.chunks').countDocuments({ files_id: gridFile.id }), 0);
+  assert.equal((await SiteSettings.findById('site').select('+logoBytes')).logoBytes, undefined);
+  assert.deepEqual((await request(app).get(`/assets/site-logo/${legacyVersion}.webp`).expect(200)).body, webp);
 });

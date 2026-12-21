@@ -32,6 +32,31 @@ User.schema.index({ 'staffInvite.hash': 1 }, { sparse: true });
 User.schema.index({ googleSubject: 1 }, { unique: true, partialFilterExpression: { googleSubject: { $type: 'string' } } });
 User.schema.index({ employeeId: 1 }, { unique: true, partialFilterExpression: { employeeId: { $type: 'string' } } });
 
+export const AttendanceSession = model('AttendanceSession', {
+  _id: String, user: ref('User'), role: String, version: Number,
+  loginAt: Date, firstSeenAt: Date, lastSeenAt: Date, signedOutAt: Date,
+  segments: [{ from: Date, to: Date, _id: false }],
+});
+AttendanceSession.schema.index({ user: 1, firstSeenAt: 1, lastSeenAt: 1 });
+AttendanceSession.schema.index({ lastSeenAt: -1, signedOutAt: 1 });
+AttendanceSession.schema.index({ firstSeenAt: 1 });
+
+export const AttendancePolicy = model('AttendancePolicy', {
+  _id: String, workingDays: [Number], dailyMinutes: Number, idleMinutes: Number, trackingStartedAt: Date,
+});
+export const AttendanceHoliday = model('AttendanceHoliday', {
+  _id: String, name: String,
+});
+
+export const AttendanceShift = model('AttendanceShift', {
+  name: { type: String, required: true }, nameKey: { type: String, required: true, unique: true }, archivedAt: Date,
+  versions: [{ effectiveFrom: String, startMinute: Number, endMinute: Number, lunchStartMinute: Number, lunchEndMinute: Number, _id: false }],
+});
+export const AttendanceShiftAssignment = model('AttendanceShiftAssignment', {
+  user: ref('User', false), shift: ref('AttendanceShift', false), effectiveFrom: { type: String, required: true },
+});
+AttendanceShiftAssignment.schema.index({ user: 1, effectiveFrom: 1 }, { unique: true });
+
 export async function migrateMfaPreferences() {
   await User.updateMany({ mfaPersonalEnabled: { $exists: false }, mfaSecret: { $type: 'string' } },
     { $set: { mfaPersonalEnabled: true } }, { timestamps: false });
@@ -115,12 +140,20 @@ export const Attachment = model('Attachment', {
   tender: ref('Tender'), uploader: ref('User'), label: String, checksum: String, bytes: { type: Buffer, select: false }, size: Number,
   filename: String, mediaType: String,
   storageId: Schema.Types.ObjectId,
+  mediaAsset: ref('MediaAsset', false),
   scan: { type: String, enum: ['quarantined', 'clean', 'blocked'], default: 'quarantined' },
   released: { type: Boolean, default: false }, scannedAt: Date, scanAttemptedAt: Date,
 });
 Attachment.schema.index({ tender: 1, checksum: 1 }, { unique: true });
 Attachment.schema.index({ tender: 1, scan: 1, released: 1 });
 Attachment.schema.index({ storageId: 1 }, { sparse: true });
+Attachment.schema.index({ mediaAsset: 1 }, { sparse: true });
+
+export const MediaAsset = model('MediaAsset', {
+  publicId: { type: String, unique: true, required: true }, resourceType: { type: String, enum: ['image', 'raw'], required: true },
+  format: String, size: Number, checksum: String, state: { type: String, enum: ['staging', 'ready', 'deleting'], default: 'staging' }, cleanupAfter: Date, refRevision: { type: Number, default: 0 },
+});
+MediaAsset.schema.index({ cleanupAfter: 1 });
 
 export const SavedTender = model('SavedTender', { owner: ref('User'), tender: ref('Tender') });
 SavedTender.schema.index({ owner: 1, tender: 1 }, { unique: true });
@@ -145,9 +178,9 @@ export const SiteSettings = model('SiteSettings', {
   instagram: String, facebook: String, twitter: String, linkedin: String, youtube: String,
   maintenance: Boolean, maintenanceMessage: String,
   attachmentLimit: Number, attachmentMaxMb: Number, attachmentSizeUnit: String,
-  mfaRequired: Boolean,
-  logoVersion: String, logoBytes: { type: Buffer, select: false },
-  wordmarkVersion: String, wordmarkBytes: { type: Buffer, select: false }, wordmarkMode: String,
+  mfaRequired: Boolean, storageCapacityMiB: Number, cloudStorageCapacityGiB: Number,
+  logoVersion: String, logoBytes: { type: Buffer, select: false }, logoMedia: ref('MediaAsset', false),
+  wordmarkVersion: String, wordmarkBytes: { type: Buffer, select: false }, wordmarkMedia: ref('MediaAsset', false), wordmarkMode: String,
   wordmarkWidth: Number, wordmarkHeight: Number, wordmarkMobileWidth: Number, wordmarkMobileHeight: Number,
   showSiteName: Boolean, logoWidth: Number, logoHeight: Number, logoMobileWidth: Number, logoMobileHeight: Number,
   siteNameSize: Number, siteNameMobileSize: Number, brandOffsetX: Number, brandOffsetY: Number,
@@ -156,11 +189,14 @@ export const SiteSettings = model('SiteSettings', {
 export const BrandingVersion = model('BrandingVersion', {
   number: { type: Number, required: true, unique: true }, name: { type: String, required: true },
   settings: { type: Schema.Types.Mixed, required: true }, actor: ref('User'),
-  logoVersion: String, logoBytes: { type: Buffer, select: false },
-  wordmarkVersion: String, wordmarkBytes: { type: Buffer, select: false },
+  logoVersion: String, logoBytes: { type: Buffer, select: false }, logoMedia: ref('MediaAsset', false),
+  wordmarkVersion: String, wordmarkBytes: { type: Buffer, select: false }, wordmarkMedia: ref('MediaAsset', false),
 });
+BrandingVersion.schema.index({ logoMedia: 1 }, { sparse: true });
+BrandingVersion.schema.index({ wordmarkMedia: 1 }, { sparse: true });
 export const Audit = model('Audit', { actor: ref('User'), action: String, target: String, detail: String });
 Audit.schema.index({ createdAt: -1 });
+Audit.schema.index({ actor: 1, createdAt: -1 });
 export const AccessLock = model('AccessLock', { _id: String, revision: Number });
 export const TrafficCounter = model('TrafficCounter', { _id: String, hits: Number, expiresAt: Date, owner: String });
 TrafficCounter.schema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
@@ -198,7 +234,7 @@ export async function connectDatabase(config) {
   }
 }
 
-export const models = [User, ClientRequest, Directory, Tender, Attachment, SavedTender, SavedSearch, Enquiry, Content, SiteSettings, BrandingVersion, Audit, AccessLock, ImportRun, Job, TrafficCounter];
+export const models = [User, AttendanceSession, AttendancePolicy, AttendanceHoliday, AttendanceShift, AttendanceShiftAssignment, ClientRequest, Directory, Tender, Attachment, MediaAsset, SavedTender, SavedSearch, Enquiry, Content, SiteSettings, BrandingVersion, Audit, AccessLock, ImportRun, Job, TrafficCounter];
 
 export function closingEndFor(value) {
   if (!value) return null;

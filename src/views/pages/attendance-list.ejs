@@ -1,0 +1,81 @@
+<div class="workspace-page attendance-page attendance-register-page" data-attendance-report>
+  <header class="workspace-header">
+    <div><h1><%= title %></h1><p class="muted"><%= selectedDay ? `${selectedDay.fullLabel} (${selectedDay.holiday || (selectedDay.working ? 'Working day' : 'Weekly off')})` : range.label %> · Indian Standard Time</p></div>
+    <div class="workspace-actions">
+      <a class="button secondary" href="/staff/attendance?month=<%= range.month %><%= selectedDate ? '&date=' + selectedDate : '' %>">My attendance</a>
+      <% if (can('attendance-settings')) { %><a class="button secondary" href="/admin/attendance/settings?month=<%= range.month %>">Attendance settings</a><% } %><% if (can('attendance-shifts')) { %><a class="button" href="/admin/attendance/shifts">Manage shifts</a><% } %>
+    </div>
+  </header>
+  <div class="attendance-modebar">
+    <nav class="attendance-modes" aria-label="Attendance report view">
+      <a href="<%= monthLink %>" <%= !selectedDay ? 'aria-current=page' : '' %>>Monthly register</a>
+      <a href="<%= dayLink %>" <%= selectedDay ? 'aria-current=page' : '' %>>Daily activity</a>
+    </nav>
+    <% if (selectedDate !== range.today) { %><a class="button secondary button-sm" href="<%= todayLink %>">Today's activity</a><% } %>
+  </div>
+  <dl class="metric-grid attendance-metrics <%= selectedDay ? 'attendance-eight-metrics' : 'attendance-six-metrics' %>" data-attendance-live="summary">
+    <div class="metric-card"><dt>Employees</dt><dd><%= total.toLocaleString('en-IN') %></dd></div>
+    <div class="metric-card"><dt>Online now</dt><dd class="attendance-online-text"><%= onlineCount.toLocaleString('en-IN') %></dd></div>
+    <div class="metric-card attendance-lunch-metric"><dt>On lunch</dt><dd><%= lunchCount.toLocaleString('en-IN') %></dd></div>
+    <div class="metric-card"><dt>Offline now</dt><dd><%= (total - onlineCount - lunchCount).toLocaleString('en-IN') %></dd></div>
+    <% if (selectedDay) { %>
+      <div class="metric-card"><dt>Present on date</dt><dd><%= datePresentCount.toLocaleString('en-IN') %></dd></div>
+      <div class="metric-card"><dt>Regular work time</dt><dd><%= workDuration(dateRegularMs, true) %></dd></div>
+      <div class="metric-card attendance-overtime-metric"><dt>Overtime</dt><dd><%= workDuration(dateOvertimeMs, true) %></dd></div>
+      <div class="metric-card"><dt>Total work time</dt><dd><%= workDuration(dateTrackedMs, true) %></dd></div>
+    <% } else { %>
+      <div class="metric-card"><dt>Scheduled working days</dt><dd><%= company.days.filter(day => day.working).length %></dd></div>
+      <div class="metric-card"><dt>Company holidays</dt><dd><%= company.holidays.length %></dd></div>
+    <% } %>
+  </dl>
+  <details class="workspace-filters" data-attendance-filters open>
+    <summary>Search and filters <span class="filter-chevron" aria-hidden="true"></span></summary>
+    <form class="workspace-filter-form" method="get" action="/admin/attendance">
+      <div class="workspace-filter-grid">
+        <% if (selectedDay) { %><label><span>Activity date</span><input type="date" name="date" value="<%= selectedDate %>" required></label>
+        <% } else { %><label><span>Month</span><input type="month" name="month" value="<%= range.month %>" required></label><% } %>
+        <label><span>Search employee</span><input type="search" name="q" placeholder="Name, email or employee ID" value="<%= search %>" maxlength="100"></label>
+        <label><span>Role</span><select name="role"><option value="">All staff roles</option><% for (const item of roles) { %><option value="<%= item %>" <%= role === item ? 'selected' : '' %>><%= roleLabel(item) %></option><% } %></select></label>
+        <label><span>Current presence</span><select name="presence"><option value="">All statuses</option><option value="online" <%= presence === 'online' ? 'selected' : '' %>>Online</option><option value="lunch" <%= presence === 'lunch' ? 'selected' : '' %>>On lunch</option><option value="offline" <%= presence === 'offline' ? 'selected' : '' %>>Offline</option></select></label>
+      </div>
+      <div class="workspace-actions"><button type="submit" class="button">Apply filters</button><a class="button secondary" href="/admin/attendance<%= selectedDay ? '?date=' + selectedDate : '?month=' + range.month %>">Clear filters</a></div>
+    </form>
+  </details>
+  <section class="workspace-panel attendance-register" data-attendance-live="register">
+    <div class="panel-header attendance-panel-heading">
+      <div>
+        <h2><%= selectedDay ? `Daily employee activity · ${selectedDay.fullLabel}` : 'Monthly attendance register' %></h2>
+        <p class="muted"><%= selectedDay ? `${dateActionCount.toLocaleString('en-IN')} actions logged · Sign-in, work and lunch time for the selected day.` : 'See each employee’s attendance and total work time for the selected month.' %></p>
+      </div>
+      <span class="muted attendance-auto-refresh">Away timeout: <%= company.policy.idleMinutes %>m · Live updates every 5s</span>
+    </div>
+    <% if (!rows.length) { %><p class="empty">No employees match these filters.</p><% } else if (selectedDay) { %>
+      <div class="table-card"><div class="table-wrap" role="region" aria-label="Daily employee activity register" tabindex="0"><table class="attendance-table">
+        <thead><tr><th scope="col">Employee</th><th scope="col">Shift / lunch</th><th scope="col">Attendance</th><th scope="col">Sign-in / sign-out</th><th scope="col">Work time</th><th scope="col">Details</th></tr></thead>
+        <tbody><% for (const row of rows) { const d = row.dayRecord; %><tr>
+          <th scope="row"><%= row.employee.name %><small><%= roleLabel(row.employee.role) %><%= row.employee.employeeId ? ' · ' + row.employee.employeeId : '' %></small><small><%= row.employee.email %></small></th>
+          <td data-label="Shift / lunch"><strong><%= row.currentShift?.name || 'Unassigned' %></strong><% if (row.currentShift) { %><small><%= shiftTimeLabel(row.currentShift) %></small><small>Lunch: <%= shiftLunchLabel(row.currentShift) %></small><% } %></td>
+          <td data-label="Attendance"><div class="attendance-cell-stack"><span class="attendance-day-status <%= d.present ? 'is-present' : d.status === 'No activity' ? 'is-missed' : '' %>"><%= d.status %></span><span class="attendance-presence <%= row.onLunch ? 'is-lunch' : row.online ? 'is-online' : '' %>"><span aria-hidden="true"></span><%= row.onLunch ? 'On lunch' : row.online ? 'Online now' : 'Offline now' %></span></div></td>
+          <td data-label="Sign-in / sign-out"><div class="attendance-cell-stack attendance-sign-times"><span><small>In</small> <%= dayTime(d.login, d) %></span><span><small>Out</small> <%= dayTime(d.logout, d) %></span></div></td>
+          <td data-label="Work time" class="attendance-work-cell"><strong><%= workDuration(d.workedMs, true) %></strong><small>Regular: <%= workDuration(d.regularMs, true) %></small><small class="attendance-overtime-text">Overtime: <%= workDuration(d.overtimeMs, true) %></small><% if (d.lunchMs) { %><small class="attendance-lunch-text">Lunch: <%= workDuration(d.lunchMs, true) %></small><% } %><% if (d.inactiveMs) { %><small>Inactive: <%= workDuration(d.inactiveMs, true) %></small><% } %></td>
+          <td class="attendance-cell-action"><a class="button secondary button-sm" href="/admin/attendance/<%= row.employee._id %>?month=<%= range.month %>&date=<%= selectedDate %>#day-activity">View day activity</a><small><%= row.dayActions %> <%= row.dayActions === 1 ? 'action' : 'actions' %></small></td>
+        </tr><% } %></tbody>
+      </table></div></div>
+      <nav class="pagination" aria-label="Attendance register pages"><% if (pagination.previous) { %><a class="button secondary button-sm" href="<%= pagination.previous %>">Previous</a><% } %><span class="muted">Page <%= pagination.page %> of <%= pagination.pages %></span><% if (pagination.next) { %><a class="button secondary button-sm" href="<%= pagination.next %>">Next</a><% } %></nav>
+    <% } else { %>
+      <div class="table-card"><div class="table-wrap" role="region" aria-label="Employee attendance register" tabindex="0"><table class="attendance-table">
+        <thead><tr><th scope="col">Employee</th><th scope="col">Shift</th><th scope="col">Current status</th><th scope="col">Last sign-in / sign-out</th><th scope="col">Days present</th><th scope="col">Days without activity</th><th scope="col">Work time</th><th scope="col">Details</th></tr></thead>
+        <tbody><% for (const row of rows) { %><tr>
+          <th scope="row"><%= row.employee.name %><small><%= roleLabel(row.employee.role) %><%= row.employee.employeeId ? ' · ' + row.employee.employeeId : '' %></small><small><%= row.employee.email %></small></th>
+          <td data-label="Shift"><strong><%= row.currentShift?.name || 'Unassigned' %></strong><% if (row.currentShift) { %><small><%= shiftTimeLabel(row.currentShift) %></small><small>Lunch: <%= shiftLunchLabel(row.currentShift) %></small><% } %></td>
+          <td data-label="Presence"><span class="attendance-presence <%= row.onLunch ? 'is-lunch' : row.online ? 'is-online' : '' %>"><span aria-hidden="true"></span><%= row.onLunch ? 'On lunch' : row.online ? 'Online' : 'Offline' %></span></td>
+          <td data-label="Last sign-in / sign-out"><div class="attendance-cell-stack attendance-sign-times"><span><small>In</small> <%= row.latestLogin ? dateTimeLabel(row.latestLogin) : 'Not recorded' %></span><span><small>Out</small> <%= row.latestLogout ? dateTimeLabel(row.latestLogout) : 'Not recorded' %></span></div></td>
+          <td data-label="Days present" class="tabular"><%= row.present %></td><td data-label="Days without activity" class="tabular"><%= row.missed %></td><td data-label="Work time" class="attendance-work-cell"><strong><%= workDuration(row.workedMs, true) %></strong><small>Regular: <%= workDuration(row.regularMs) %></small><small class="attendance-overtime-text">Overtime: <%= workDuration(row.overtimeMs) %></small><% if (row.lunchMs) { %><small class="attendance-lunch-text">Lunch: <%= workDuration(row.lunchMs) %></small><% } %></td>
+          <td class="attendance-cell-action"><a class="button secondary button-sm" href="/admin/attendance/<%= row.employee._id %>?month=<%= range.month %>">View details</a></td>
+        </tr><% } %></tbody>
+      </table></div></div>
+      <nav class="pagination" aria-label="Attendance register pages"><% if (pagination.previous) { %><a class="button secondary button-sm" href="<%= pagination.previous %>">Previous</a><% } %><span class="muted">Page <%= pagination.page %> of <%= pagination.pages %></span><% if (pagination.next) { %><a class="button secondary button-sm" href="<%= pagination.next %>">Next</a><% } %></nav>
+    <% } %>
+    <p class="attendance-note muted">During scheduled lunch, employees are shown as On lunch and the break is excluded from work and inactive time. Employees without shifts use the company work target. Select an employee to view detailed daily records.</p>
+  </section>
+</div>

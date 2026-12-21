@@ -10,9 +10,11 @@ import { migrateImportIndexes } from './imports.js';
 import { migrateTenderReferences } from './tender-references.js';
 import { connectDatabase, migrateAccountRoles, migrateMfaPreferences, models } from './db.js';
 import { runMailWorker } from './mail-worker.js';
+import { configureMedia } from './media.js';
 
 try {
   const config = configureDocumentScanner(loadConfig());
+  configureMedia(config);
   await connectDatabase(config);
   const migratedAccounts = await migrateAccountRoles();
   await migrateMfaPreferences();
@@ -28,6 +30,7 @@ try {
   const controller = new AbortController();
   const cleanupTimer = setInterval(() => {
     void cleanupExpiredTenders().catch((error) => console.error('Expired tender cleanup failed', error.code || error.name));
+    void cleanupAbandonedUploads().catch(error => console.error('Attachment cleanup failed', error.code || error.name));
   }, 5 * 60_000);
   cleanupTimer.unref();
   const server = createApp(config).listen(config.port, config.bindHost);

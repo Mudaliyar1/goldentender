@@ -2,6 +2,7 @@
   <header class="workspace-header">
     <h1><%= title %></h1>
     <div class="workspace-actions">
+      <a href="/staff/attendance" class="button secondary">My attendance</a>
       <% if (tenders) { %><a href="/admin/tenders/new" class="button">Add tender</a><% } %>
       <% if (enquiries) { %><a href="/admin/enquiries" class="button secondary">All enquiries</a><% } %>
       <% if (can('depts')) { %><a href="/admin/depts" class="button secondary">Depts</a><% } %>
@@ -18,6 +19,8 @@
       </div>
     <% } %>
   </dl>
+
+  <%- include('../partials/workspace-tools') %>
 
   <div class="workspace-panels">
     <%- include('../partials/workspace-filters', { filterTitle: 'Filter dashboard activity' }) %>

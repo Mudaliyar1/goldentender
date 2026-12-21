@@ -10,7 +10,7 @@ export const password = 'Test passphrase with enough length';
 export const csrfToken = (html) => html.match(/name="_csrf" value="([^"]+)"/)?.[1];
 
 export async function testDatabase() {
-  const replica = await MongoMemoryReplSet.create({ replSet: { count: 1, storageEngine: 'wiredTiger' } });
+  const replica = await MongoMemoryReplSet.create({ replSet: { count: 1, storageEngine: 'wiredTiger' }, instanceOpts: [{ launchTimeout: 30_000 }] });
   const config = loadConfig({
     NODE_ENV: 'test', SESSION_SECRET: 'integration-tests-use-a-local-signing-key',
     MONGODB_URI: replica.getUri(), MONGODB_DB_NAME: 'golden_tender_test',

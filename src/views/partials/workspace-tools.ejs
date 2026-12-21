@@ -1,0 +1,10 @@
+<% const groups = workspaceNavigation(user); if (groups.length) { %>
+  <details class="workspace-panel dashboard-tools">
+    <summary><span>Workspace tools</span><small><%= groups.reduce((count, group) => count + group.links.length, 0) %> available</small><span aria-hidden="true" class="filter-chevron"></span></summary>
+    <div class="dashboard-tool-groups">
+      <% for (const group of groups) { %>
+        <section><h2><%= group.title %></h2><div class="dashboard-tool-links"><% for (const item of group.links) { %><a href="<%= item.href %>"><%= item.label %><span aria-hidden="true">→</span></a><% } %></div></section>
+      <% } %>
+    </div>
+  </details>
+<% } %>

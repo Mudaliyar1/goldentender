@@ -1707,3 +1707,329 @@
 .permission-option strong { font-size: .85rem; color: #252525; font-weight: 650; }
 .permission-option small { color: #626262; font-size: .73rem; line-height: 1.45; }
 @media (max-width: 46rem) { .permission-grid { grid-template-columns: minmax(0,1fr); } .permission-group { padding: .6rem; } }
+
+/* Attendance register, monthly calendar and company policy. */
+.attendance-page .workspace-header > div:first-child { min-width: 0; }
+.attendance-page .workspace-header p { margin-top: .3rem; overflow-wrap: anywhere; }
+.attendance-metrics .metric-card dd { font-variant-numeric: tabular-nums; }
+.attendance-eight-metrics, .attendance-detail .attendance-metrics { grid-template-columns: repeat(4,minmax(0,1fr)); }
+.attendance-six-metrics { grid-template-columns: repeat(3,minmax(0,1fr)); }
+.attendance-lunch-metric dd, .attendance-work-cell .attendance-lunch-text { color: #35658D; }
+.attendance-overtime-metric dd, .attendance-work-cell .attendance-overtime-text { color: #986000; }
+.attendance-metrics .metric-card small { color: #626262; font-size: .72rem; }
+.attendance-modebar { display: flex; align-items: center; justify-content: space-between; gap: .7rem; flex-wrap: wrap; margin-bottom: 1rem; }
+.attendance-modes { display: flex; gap: .2rem; padding: .25rem; border: 1px solid #E1E3E6; border-radius: .55rem; background: #F2F3F5; }
+.attendance-modes a { display: inline-flex; justify-content: center; align-items: center; padding: .6rem .9rem; min-height: 2.5rem; color: #626262; border-radius: .35rem; font-size: .84rem; font-weight: 650; text-decoration: none; white-space: nowrap; }
+.attendance-modes a[aria-current=page] { background: #fff; color: #252525; box-shadow: 0 1px 3px rgb(37 37 37 / .08); border: 1px solid #E1E3E6; padding-block: calc(.6rem - 1px); padding-inline: calc(.9rem - 1px); }
+.attendance-modes a:hover { color: #795000; }
+.attendance-online-text { color: #247449; }
+.attendance-presence { display: inline-flex; align-items: center; gap: .45rem; white-space: nowrap; font-size: .79rem; font-weight: 600; color: #626262; }
+.attendance-presence > span { width: .55rem; height: .55rem; border-radius: 50%; background: #A0A3A8; flex: none; }
+.attendance-presence.is-online { color: #176B3D; }
+.attendance-presence.is-online > span { background: #21834A; }
+.attendance-presence.is-lunch { color: #35658D; }
+.attendance-presence.is-lunch > span { background: #5687AE; }
+.attendance-panel-heading { flex-wrap: wrap; align-items: center; gap: .65rem; }
+.attendance-panel-heading p { margin-top: .25rem; font-size: .82rem; }
+.attendance-auto-refresh { font-size: .74rem; }
+.attendance-table { min-width: 43rem; }
+.attendance-register .attendance-table { min-width: 48rem; }
+.attendance-register .attendance-table th:first-child { min-width: 10rem; }
+.attendance-table th small { display: block; color: #626262; font-weight: 400; overflow-wrap: anywhere; }
+.attendance-table td, .attendance-table th { vertical-align: middle; }
+.attendance-table td, .attendance-table th { padding: .68rem .65rem; }
+.attendance-table .button { white-space: nowrap; }
+.attendance-table td.tabular { white-space: nowrap; }
+.attendance-cell-stack { display: grid; justify-items: start; gap: .4rem; }
+.attendance-sign-times span { display: flex; align-items: baseline; gap: .4rem; line-height: 1.35; overflow-wrap: anywhere; }
+.attendance-sign-times small { min-width: 1.6rem; margin: 0; text-transform: uppercase; font-size: .64rem; font-weight: 650; color: #626262; }
+.attendance-work-cell strong { color: #176B3D; font-size: .94rem; font-weight: 700; }
+.attendance-days { min-width: 54rem; }
+.attendance-days th:first-child { white-space: nowrap; }
+.attendance-today { background: #FFF8E9; }
+.attendance-selected-row { background: #FFF2D7; }
+.attendance-date-link { color: inherit; font-weight: 650; text-decoration: none; }
+.attendance-date-link:hover { text-decoration: underline; }
+.attendance-day-status { display: inline-block; padding: .25rem .45rem; border: 1px solid #DCE0E4; background: #F2F3F5; border-radius: .3rem; color: #626262; font-size: .73rem; white-space: nowrap; }
+.attendance-day-status.is-present { border-color: #BCD9C5; background: #EDF7F0; color: #176B3D; }
+.attendance-day-status.is-missed { border-color: #E7D1BE; background: #FCF3E9; color: #8A4D00; }
+.attendance-note { font-size: .78rem; line-height: 1.55; margin-top: .9rem; }
+.attendance-date-toolbar, .attendance-monthbar { display: flex; align-items: end; justify-content: space-between; flex-wrap: wrap; gap: .75rem; margin-bottom: 1rem; }
+.attendance-date-toolbar h2, .attendance-monthbar h2 { font-weight: 650; font-size: 1.2rem; }
+.attendance-date-toolbar p, .attendance-monthbar p { margin-top: .2rem; font-size: .82rem; }
+.attendance-date-form { display: flex; flex-wrap: wrap; align-items: end; gap: .55rem; }
+.attendance-date-form label { display: grid; gap: .25rem; font-size: .8rem; font-weight: 600; color: #525252; }
+.attendance-day-panel { margin-bottom: 1.15rem; border-top: 3px solid #F5A000; scroll-margin-top: 5.5rem; }
+#recorded-actions { scroll-margin-top: 5.5rem; }
+.attendance-shift-overview, .attendance-hours-grid, .attendance-day-info { display: grid; gap: 1px; overflow: hidden; background: #E1E3E6; border: 1px solid #E1E3E6; border-radius: .55rem; margin-bottom: .75rem; }
+.attendance-shift-overview { grid-template-columns: repeat(3,minmax(0,1fr)); }
+.attendance-hours-grid { grid-template-columns: repeat(4,minmax(0,1fr)); }
+.attendance-day-info { grid-template-columns: repeat(5,minmax(0,1fr)); margin-bottom: 1.15rem; }
+.attendance-shift-overview > div, .attendance-hours-grid > div, .attendance-day-info > div { background: #fff; min-width: 0; padding: .8rem .85rem; }
+.attendance-shift-overview dt, .attendance-hours-grid dt, .attendance-day-info dt { color: #626262; font-size: .74rem; line-height: 1.4; margin-bottom: .3rem; }
+.attendance-shift-overview dd, .attendance-day-info dd { color: #252525; font-size: .92rem; font-weight: 650; overflow-wrap: anywhere; }
+.attendance-shift-overview small, .attendance-hours-grid small { display: block; color: #626262; font-size: .7rem; line-height: 1.45; margin-top: .35rem; }
+.attendance-hours-grid dd { font-size: clamp(1.15rem,2vw,1.6rem); font-weight: 720; letter-spacing: -.025em; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.attendance-hours-grid .attendance-work-total { background: #F0F7F2; color: #176B3D; }
+.attendance-hours-grid .attendance-overtime-total { background: #FFF4DF; color: #986000; }
+.attendance-hours-grid .attendance-lunch-total { background: #F0F5FA; color: #35658D; }
+.attendance-day-split { display: grid; grid-template-columns: minmax(0,1.2fr) minmax(0,.8fr); gap: 1rem; align-items: start; }
+.attendance-day-split.is-empty-actions { grid-template-columns: minmax(0,1fr); }
+.attendance-section-label { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: .3rem .65rem; margin-bottom: .55rem; }
+.attendance-section-label h3 { font-size: .96rem; }
+.attendance-section-label > span, .attendance-timeline-help { font-size: .74rem; }
+.attendance-timeline-help { margin-bottom: .65rem; line-height: 1.45; }
+.attendance-day-split > div { min-width: 0; }
+.attendance-timeline, .attendance-actions-log { display: grid; gap: .55rem; margin: 0; padding: 0; list-style: none; }
+.attendance-period, .attendance-actions-log li { min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: .65rem; padding: .8rem .85rem; border-radius: .45rem; border: 1px solid #E1E3E6; background: #fff; }
+.attendance-period { border-left: 3px solid #21834A; }
+.attendance-period.is-inactive { border-left-color: #A0A3A8; background: #F8F9FA; }
+.attendance-period.is-instant { border-left-color: #8BC5A0; }
+.attendance-period-info, .attendance-actions-log li > div { min-width: 0; }
+.attendance-period-info { display: grid; gap: .28rem; }
+.attendance-period-type { display: inline-flex; align-items: center; gap: .4rem; font-size: .75rem; font-weight: 650; color: #176B3D; }
+.attendance-period-type > span { width: .45rem; height: .45rem; border-radius: 50%; background: #21834A; flex: none; }
+.attendance-period.is-inactive .attendance-period-type { color: #626262; }
+.attendance-period.is-inactive .attendance-period-type > span { background: #A0A3A8; }
+.attendance-period-info strong, .attendance-actions-log strong { display: block; font-size: .88rem; font-weight: 650; line-height: 1.4; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.attendance-period-info small, .attendance-actions-log small { display: block; margin-top: .15rem; font-size: .73rem; color: #626262; line-height: 1.4; overflow-wrap: anywhere; }
+.attendance-period-length { flex: none; white-space: nowrap; color: #176B3D; font-size: .8rem; font-weight: 700; font-variant-numeric: tabular-nums; padding: .35rem .5rem; background: #EDF7F0; border-radius: .3rem; }
+.attendance-period.is-inactive .attendance-period-length { color: #626262; background: #ECEEF0; }
+.attendance-period.is-overtime { border-left-color: #F5A000; background: #FFFCF5; }
+.attendance-period.is-overtime .attendance-period-type, .attendance-period.is-overtime .attendance-period-length { color: #986000; }
+.attendance-period.is-overtime .attendance-period-type > span { background: #F5A000; }
+.attendance-period.is-overtime .attendance-period-length { background: #FFF0D1; }
+.attendance-period.is-lunch { border-left-color: #5687AE; background: #F5F8FB; }
+.attendance-period.is-lunch .attendance-period-type, .attendance-period.is-lunch .attendance-period-length { color: #35658D; }
+.attendance-period.is-lunch .attendance-period-type > span { background: #5687AE; }
+.attendance-period.is-lunch .attendance-period-length { background: #E6EFF7; }
+.attendance-actions-log li { display: grid; grid-template-columns: 5.25rem minmax(0,1fr); align-items: start; gap: .65rem; }
+.attendance-actions-log time { color: #626262; font-size: .8rem; line-height: 1.45; white-space: nowrap; }
+.attendance-session-panel { margin-top: 1.15rem; }
+.attendance-policy-form { display: grid; gap: 1rem; }
+.attendance-policy-fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .9rem; align-items: start; max-width: 44rem; }
+.attendance-week { border: 0; padding: 0; min-width: 0; }
+.attendance-day-options { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,8.2rem),1fr)); gap: .5rem; margin-top: .55rem; }
+.attendance-day-options label { display: flex; align-items: center; gap: .5rem; border: 1px solid #DDE0E4; background: #fff; border-radius: .45rem; padding: .7rem; cursor: pointer; }
+.attendance-day-options label:has(input:checked) { border-color: #E6B65E; background: #FFF8EB; }
+.attendance-day-options input { accent-color: #F5A000; }
+.attendance-hours-field { max-width: 22rem; }
+.attendance-hours-field small { display: block; margin-top: .3rem; font-size: .76rem; line-height: 1.45; font-weight: 400; }
+.attendance-holiday-form { display: grid; grid-template-columns: minmax(9rem,1fr) minmax(12rem,2fr) auto; align-items: end; gap: .75rem; }
+.attendance-holiday-list { display: grid; gap: .55rem; }
+.attendance-holiday-row { display: grid; grid-template-columns: minmax(6.7rem,auto) minmax(0,1fr) auto; align-items: center; gap: .65rem; padding: .65rem; border: 1px solid #E1E3E6; border-radius: .45rem; background: #fff; }
+.attendance-holiday-row time { font-size: .82rem; font-variant-numeric: tabular-nums; }
+.attendance-holiday-edit { display: flex; align-items: center; gap: .55rem; min-width: 0; }
+.attendance-holiday-edit input { min-width: 0; }
+.attendance-calendar-legend { display: flex; flex-wrap: wrap; gap: .75rem 1.25rem; color: #626262; font-size: .78rem; }
+.attendance-calendar-legend span { display: inline-flex; gap: .4rem; align-items: center; }
+.attendance-calendar-legend i, .attendance-calendar-day i { width: .48rem; height: .48rem; background: #21834A; border-radius: 50%; }
+.attendance-calendar-legend .is-off i, .attendance-calendar-day.is-off i { background: #A0A3A8; }
+.attendance-calendar-legend .is-holiday i, .attendance-calendar-day.is-holiday i { background: #F5A000; }
+.attendance-calendar { display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); gap: .4rem; }
+.attendance-calendar-weekday { text-align: center; color: #626262; font-size: .77rem; font-weight: 650; padding: .25rem 0; }
+.attendance-calendar-day { display: grid; align-content: start; gap: .25rem; min-width: 0; min-height: 4.7rem; position: relative; padding: .65rem; border: 1px solid #DFE2E4; border-radius: .4rem; background: #fff; }
+.attendance-calendar-day strong { font-size: .95rem; font-variant-numeric: tabular-nums; }
+.attendance-calendar-day span { font-size: .72rem; color: #626262; overflow-wrap: anywhere; }
+.attendance-calendar-day i { position: absolute; top: .92rem; right: .65rem; }
+.attendance-calendar-day.is-off { background: #ECEEF0; }
+.attendance-calendar-day.is-holiday { background: #FFF2D7; border-color: #EAC77C; }
+.attendance-calendar-day.is-today { outline: 2px solid #F5A000; outline-offset: -2px; }
+.attendance-default-shift, .attendance-shift-library, .attendance-shift-employees { margin-bottom: 1rem; }
+.attendance-default-shift { display: grid; gap: .8rem; }
+.attendance-default-shift:has(> a) { grid-template-columns: minmax(0,1fr) auto; align-items: center; }
+.attendance-default-shift:has(> a) > div:first-child { grid-column: 1/-1; }
+.attendance-default-shift > a { justify-self: start; }
+.attendance-default-shift p { margin-top: .3rem; font-size: .82rem; }
+.attendance-default-facts { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: .65rem; }
+.attendance-default-facts > div { padding: .85rem; min-width: 0; background: #fff; border: 1px solid #E1E3E6; border-radius: .45rem; }
+.attendance-default-facts dt, .attendance-shift-card dt { color: #626262; font-size: .75rem; margin-bottom: .25rem; }
+.attendance-default-facts dd, .attendance-shift-card dd { font-size: .9rem; font-weight: 650; overflow-wrap: anywhere; }
+.attendance-shift-cards { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,17rem),1fr)); gap: .75rem; }
+.attendance-shift-card { display: grid; align-content: start; gap: .75rem; min-width: 0; padding: 1rem; background: #fff; border: 1px solid #E1E3E6; border-radius: .55rem; }
+.attendance-shift-card-heading { display: flex; align-items: start; justify-content: space-between; flex-wrap: wrap; gap: .45rem; }
+.attendance-shift-card-heading h3 { font-size: 1.05rem; overflow-wrap: anywhere; }
+.attendance-shift-card dl { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,9.5rem),1fr)); gap: .65rem; }
+.attendance-shift-card dl > div { padding: .6rem; border: 1px solid #ECEDEF; border-radius: .4rem; background: #F8F9FA; }
+.attendance-shift-date { font-size: .75rem; }
+.attendance-shift-search { display: flex; flex-wrap: wrap; gap: .5rem; align-items: end; margin-bottom: .85rem; }
+.attendance-shift-search label { width: min(100%,24rem); }
+.attendance-shift-form { display: grid; gap: 1rem; max-width: 47rem; }
+.attendance-shift-fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .75rem; }
+.attendance-shift-fieldset { border: 1px solid #DDE0E4; border-radius: .45rem; padding: .85rem; min-width: 0; }
+.attendance-shift-fieldset legend { font-weight: 650; padding-inline: .35rem; }
+.attendance-shift-fieldset p, .attendance-shift-form > p { font-size: .78rem; line-height: 1.5; margin-top: .4rem; }
+.attendance-shift-fields input, .attendance-shift-fields select { width: 100%; min-width: 0; }
+@media (min-width: 72rem) {
+  .attendance-six-metrics { grid-template-columns: repeat(6,minmax(0,1fr)); }
+  .attendance-eight-metrics .metric-card { padding: .8rem; }
+  .attendance-eight-metrics .metric-card dd { font-size: clamp(1.3rem,2vw,1.85rem); }
+  .attendance-day-options { grid-template-columns: repeat(7,minmax(0,1fr)); }
+  .attendance-day-options label { padding: .6rem; font-size: .82rem; }
+}
+@media (max-width: 58rem) {
+  .attendance-day-split, .attendance-policy-fields { grid-template-columns: minmax(0,1fr); }
+}
+@media (max-width: 46rem) {
+  .attendance-eight-metrics, .attendance-six-metrics, .attendance-detail .attendance-metrics { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .attendance-metrics .metric-card dd { font-size: clamp(1.25rem,6vw,1.6rem); }
+  .attendance-register-page .workspace-header .workspace-actions, .attendance-shifts-page .workspace-header .workspace-actions { display: grid; width: 100%; grid-template-columns: repeat(auto-fit,minmax(min(100%,8rem),1fr)); }
+  .attendance-register-page .workspace-header .workspace-actions .button, .attendance-shifts-page .workspace-header .workspace-actions .button { width: 100%; justify-content: center; padding-inline: .4rem; font-size: .78rem; }
+  .attendance-day-panel, #recorded-actions { scroll-margin-top: 7.5rem; }
+  .attendance-modebar { align-items: stretch; gap: .5rem; }
+  .attendance-modes { width: 100%; }
+  .attendance-modes a { flex: 1; padding-inline: .35rem; font-size: .79rem; }
+  .attendance-modes a[aria-current=page] { padding-inline: calc(.35rem - 1px); }
+  .attendance-date-form { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: end; gap: .45rem; width: 100%; }
+  .attendance-date-form input { min-width: 0; width: 100%; }
+  .attendance-date-form .button { white-space: nowrap; padding-inline: .65rem; }
+  .attendance-date-form .button:last-child:nth-child(3) { grid-column: 1 / -1; justify-self: start; }
+  .attendance-shift-overview, .attendance-hours-grid, .attendance-day-info, .attendance-default-facts { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .attendance-shift-overview > div:last-child, .attendance-day-info > div:last-child, .attendance-default-facts > div:last-child { grid-column: 1/-1; }
+  .attendance-shift-overview > div, .attendance-hours-grid > div, .attendance-day-info > div { padding: .65rem; }
+  .attendance-shift-overview dd, .attendance-day-info dd { font-size: .81rem; }
+  .attendance-hours-grid dd { font-size: 1.05rem; }
+  .attendance-shift-fields { grid-template-columns: minmax(0,1fr); }
+  .attendance-default-shift:has(> a) { grid-template-columns: minmax(0,1fr); }
+  .attendance-period { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: .35rem .4rem; align-items: center; padding: .65rem; }
+  .attendance-period-info { display: contents; }
+  .attendance-period-type { grid-column: 1; grid-row: 1; }
+  .attendance-period-length { grid-column: 2; grid-row: 1; font-size: .76rem; }
+  .attendance-period-info strong, .attendance-period-info small { grid-column: 1/-1; }
+  .attendance-actions-log li { grid-template-columns: minmax(0,1fr); gap: .25rem; }
+  .attendance-register .table-card, .attendance-month-panel .table-card, .attendance-session-panel .table-card { border: 0; background: transparent; overflow: visible; }
+  .attendance-page .attendance-table { min-width: 0; display: block; }
+  .attendance-page .attendance-table thead { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; }
+  .attendance-page .attendance-table tbody { display: grid; gap: .55rem; }
+  .attendance-page .attendance-table tbody tr { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); align-items: start; gap: .65rem .5rem; padding: .75rem; border: 1px solid #E1E3E6; border-radius: .45rem; background: #fff; }
+  .attendance-page .attendance-table tbody th { grid-column: 1 / -1; min-width: 0; border: 0; border-bottom: 1px solid #ECEDEF; padding: 0 0 .5rem; }
+  .attendance-page .attendance-table tbody td { display: block; padding: 0; border: 0; min-width: 0; font-size: .8rem; white-space: normal; overflow-wrap: anywhere; }
+  .attendance-page .attendance-table tbody td[data-label]::before { content: attr(data-label); display: block; margin-bottom: .2rem; font-size: .71rem; color: #626262; font-weight: 600; line-height: 1.35; }
+  .attendance-page .attendance-table .attendance-cell-wide { grid-column: 1/-1; }
+  .attendance-page .attendance-table .attendance-cell-action { grid-column: 1/-1; border-top: 1px solid #ECEDEF; padding-top: .5rem; }
+  .attendance-page .attendance-table .attendance-cell-action .button { width: 100%; justify-content: center; }
+  .attendance-page .attendance-table tbody td.attendance-desktop-only { display: none; }
+  .attendance-page .attendance-table tbody tr.attendance-selected-row { border-color: #EAC77C; background: #FFF8EB; }
+  .attendance-page .attendance-table tbody tr.attendance-today { border-color: #E6C78D; }
+  .attendance-page .attendance-table tbody td small { font-size: .7rem; }
+  .attendance-session-panel .attendance-table tbody td:first-child { grid-column: 1/-1; border-bottom: 1px solid #ECEDEF; padding-bottom: .5rem; }
+  .attendance-day-options { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .attendance-day-options label { padding: .55rem; font-size: .76rem; }
+  .attendance-holiday-form, .attendance-holiday-row { grid-template-columns: minmax(0,1fr); }
+  .attendance-holiday-form .button, .attendance-holiday-row > form:last-child { justify-self: start; }
+  .attendance-holiday-edit { flex-wrap: wrap; }
+  .attendance-holiday-edit input { width: 100%; }
+  .attendance-calendar { gap: .2rem; }
+  .attendance-calendar-weekday { font-size: .61rem; }
+  .attendance-calendar-day { padding: .35rem .1rem; min-height: 2.6rem; justify-items: center; gap: .1rem; }
+  .attendance-calendar-day strong { font-size: .78rem; }
+  .attendance-calendar-day span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); }
+  .attendance-calendar-day i { position: static; width: .35rem; height: .35rem; }
+}
+
+.storage-page { display: grid; grid-template-columns: minmax(0,1fr); gap: 1rem; }
+.storage-page > * { min-width: 0; }
+.storage-page > .workspace-header { margin-bottom: 0; }
+.storage-overview { background: #fff; }
+.storage-overview .panel-header { align-items: center; margin-bottom: 1.35rem; }
+.storage-live { display: inline-flex; align-items: center; gap: .4rem; font-size: .76rem; color: #176B3D; white-space: nowrap; }
+.storage-live > span { width: .45rem; height: .45rem; border-radius: 50%; background: #21834A; }
+.storage-capacity-reading { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
+.storage-capacity-reading strong { color: #252525; font-size: clamp(1.55rem,4vw,2.35rem); font-weight: 720; letter-spacing: -.04em; }
+.storage-capacity-reading span { color: #626262; font-size: .88rem; }
+.storage-capacity-percent { font-variant-numeric: tabular-nums; font-weight: 650; }
+.storage-meter, .storage-row-meter { display: block; width: 100%; appearance: none; border: 0; border-radius: .3rem; background: #E3E5E8; overflow: hidden; }
+.storage-meter { height: 1.1rem; margin: .65rem 0 .85rem; }
+.storage-row-meter { height: .32rem; margin-top: .45rem; min-width: 4rem; }
+.storage-meter::-webkit-meter-bar, .storage-row-meter::-webkit-meter-bar { border: 0; border-radius: .3rem; background: #E3E5E8; }
+.storage-meter::-webkit-meter-optimum-value, .storage-row-meter::-webkit-meter-optimum-value { background: #F5A000; }
+.storage-meter::-webkit-meter-suboptimum-value { background: #D97C16; }
+.storage-meter::-webkit-meter-even-less-good-value { background: #BC3B32; }
+.storage-meter::-moz-meter-bar, .storage-row-meter::-moz-meter-bar { background: #F5A000; }
+.storage-capacity-legend { display: flex; justify-content: space-between; flex-wrap: wrap; gap: .7rem 1rem; color: #626262; font-size: .82rem; }
+.storage-capacity-legend > span { display: inline-flex; align-items: center; gap: .35rem; }
+.storage-capacity-legend strong { color: #252525; font-variant-numeric: tabular-nums; }
+.storage-capacity-legend i { display: inline-block; width: .65rem; height: .65rem; border-radius: .15rem; background: #F5A000; }
+.storage-capacity-legend > span:nth-child(2) i { background: #E3E5E8; border: 1px solid #D1D5DB; }
+.storage-explainer, .storage-time { color: #626262; font-size: .79rem; line-height: 1.55; margin: .9rem 0 0; }
+.storage-time { font-size: .73rem; margin-top: .35rem; }
+.storage-capacity-form { display: grid; grid-template-columns: minmax(0,1fr) minmax(6rem,8rem) auto; gap: .65rem; align-items: center; padding: .85rem; margin-top: 1rem; background: #F2F3F5; border: 1px solid #E1E3E6; border-radius: .4rem; }
+.storage-capacity-form label { display: block; font-size: .82rem; font-weight: 650; }
+.storage-capacity-form small { display: block; color: #626262; font-size: .73rem; margin-top: .2rem; }
+.storage-capacity-form .form-error { grid-column: 1/-1; }
+.storage-metrics { grid-template-columns: repeat(4,minmax(0,1fr)); margin: 0; }
+.storage-metrics .metric-card { justify-content: flex-start; gap: .45rem; }
+.storage-metrics .metric-card dd { font-size: clamp(1.25rem,2.1vw,1.95rem); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.storage-metrics .metric-card small { font-size: .73rem; color: #626262; }
+.storage-table-wrap { overflow-x: auto; border: 1px solid #E1E3E6; border-radius: .45rem; }
+.storage-table { width: 100%; text-align: left; border-collapse: collapse; font-size: .82rem; background: #fff; font-variant-numeric: tabular-nums; }
+.storage-table thead { background: #F2F3F5; }
+.storage-table th, .storage-table td { padding: .75rem .85rem; border-bottom: 1px solid #E1E3E6; vertical-align: middle; }
+.storage-table th { font-weight: 650; }
+.storage-table tbody tr:last-child > * { border-bottom: 0; }
+.storage-table tbody th { text-align: left; min-width: 9.5rem; font-weight: 550; overflow-wrap: anywhere; }
+.storage-table small { display: block; color: #626262; font-size: .72rem; padding-top: .2rem; font-weight: 400; }
+.storage-table .storage-action { text-align: right; white-space: nowrap; }
+.storage-table .storage-action .button { white-space: nowrap; }
+.storage-protected { font-size: .73rem; color: #626262; }
+.storage-delete-link:not(:hover) { color: #A42D2A; }
+.storage-confirm { max-width: 44rem; background: #fff; }
+.storage-delete-summary { display: grid; gap: .65rem; margin: 1.1rem 0; padding: .9rem; background: #F2F3F5; border-radius: .4rem; }
+.storage-delete-summary > div { display: grid; grid-template-columns: minmax(0,8rem) minmax(0,1fr); gap: .75rem; }
+.storage-delete-summary dt { color: #626262; font-size: .8rem; }
+.storage-delete-summary dd { margin: 0; overflow-wrap: anywhere; font-weight: 600; font-size: .88rem; }
+.storage-deletion-warning { background: #FFF4F2; color: #A42D2A; padding: .85rem; border-radius: .4rem; font-size: .84rem; line-height: 1.5; }
+.storage-confirm-form { max-width: 28rem; display: grid; gap: 1rem; margin-top: 1rem; }
+.storage-confirm-form input { width: 100%; }
+.storage-guide-toggle { padding: 0 1.15rem; }
+.storage-guide-toggle > summary { display: flex; align-items: center; justify-content: space-between; min-height: 2.9rem; padding: .55rem 0; font-size: .92rem; font-weight: 650; list-style: none; }
+.storage-guide-toggle > summary::-webkit-details-marker { display: none; }
+.storage-guide-toggle[open] > summary { border-bottom: 1px solid #E1E3E6; margin-bottom: .9rem; }
+.storage-guide-toggle[open] .filter-chevron { transform: translateY(.08rem) rotate(225deg); }
+.storage-guide-toggle .storage-guide-grid { padding-bottom: 1rem; }
+.storage-bulk-preview { display: grid; gap: .4rem; max-height: 14rem; overflow-y: auto; margin: 0 0 1rem; padding: .75rem; background: #F2F3F5; border: 1px solid #E1E3E6; border-radius: .4rem; font-size: .84rem; }
+.storage-bulk-preview li { display: flex; justify-content: space-between; gap: .75rem; padding-bottom: .35rem; border-bottom: 1px solid #E1E3E6; }
+.storage-bulk-preview li:last-child { padding-bottom: 0; border-bottom: 0; }
+.storage-bulk-preview span { color: #525252; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.storage-tabs { margin-bottom: 0; }
+.storage-guide-box h2 { font-size: .96rem; margin-bottom: .75rem; }
+.storage-guide-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: .85rem; }
+.storage-guide-grid > div { padding: .8rem; border: 1px solid #E1E3E6; border-radius: .4rem; background: #F2F3F5; }
+.storage-guide-grid strong { display: block; font-size: .84rem; margin-bottom: .3rem; color: #252525; }
+.storage-guide-grid p { font-size: .78rem; line-height: 1.5; color: #525252; margin: 0; }
+.storage-cloud-metrics { margin-top: 1rem; }
+.storage-cloud-filter { border-top: 0; padding-top: 0; margin-bottom: 1rem; }
+.dashboard-tools { margin-bottom: 1.15rem; padding: 0 .95rem; background: #fff; }
+.dashboard-tools > summary { display: flex; align-items: center; gap: .65rem; min-height: 2.9rem; padding: .5rem 0; cursor: pointer; list-style: none; font-weight: 650; font-size: .94rem; }
+.dashboard-tools > summary::-webkit-details-marker { display: none; }
+.dashboard-tools > summary small { color: #626262; font-weight: 400; font-size: .8rem; }
+.dashboard-tools > summary .filter-chevron { margin-left: auto; }
+.dashboard-tools[open] > summary .filter-chevron { transform: translateY(.08rem) rotate(225deg); }
+.dashboard-tool-groups { display: grid; gap: .8rem; padding: .8rem 0 1rem; border-top: 1px solid #E3E5E8; }
+.dashboard-tool-groups h2 { font-size: .8rem; color: #626262; margin-bottom: .45rem; }
+.dashboard-tool-links { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,10.5rem),1fr)); gap: .45rem; }
+.dashboard-tool-links a { display: flex; align-items: center; justify-content: space-between; gap: .5rem; padding: .55rem .65rem; border: 1px solid #E3E5E8; border-radius: .35rem; font-size: .78rem; color: #252525; text-decoration: none; }
+.dashboard-tool-links a:hover { border-color: #F5A000; background: #FFF8E8; }
+.dashboard-tool-links a span { color: #626262; }
+@media (max-width: 900px) { .storage-metrics, .storage-guide-grid { grid-template-columns: repeat(2,minmax(0,1fr)); } }
+@media (max-width: 640px) {
+  .storage-guide-grid { grid-template-columns: minmax(0,1fr); }
+  .storage-table-wrap { overflow: visible; border: 0; border-radius: 0; }
+  .storage-table, .storage-table tbody { display: block; min-width: 0; background: transparent; }
+  .storage-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .storage-table tbody { display: grid; gap: .6rem; }
+  .storage-table tbody tr { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .6rem .9rem; padding: .75rem; background: #fff; border: 1px solid #E1E3E6; border-radius: .45rem; }
+  .storage-table tbody th, .storage-table tbody td { display: block; padding: 0; border: 0; min-width: 0; overflow-wrap: anywhere; }
+  .storage-table tbody th { grid-column: 1/-1; border-bottom: 1px solid #E1E3E6; padding-bottom: .55rem; }
+  .storage-table tbody td.check-col { grid-column: 1/-1; width: auto; text-align: left; }
+  .storage-table tbody td[data-label]::before { display: block; content: attr(data-label); font-size: .72rem; color: #626262; margin-bottom: .2rem; }
+  .storage-table .storage-action { grid-column: 1/-1; text-align: left; border-top: 1px solid #E1E3E6; padding-top: .5rem; }
+  .storage-table .storage-action .button { width: 100%; justify-content: center; }
+  .storage-capacity-legend { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; }
+  .storage-capacity-legend > span { font-size: .73rem; flex-wrap: wrap; }
+  .storage-capacity-legend > span:last-child { grid-column: 1/-1; }
+  .storage-capacity-reading strong { font-size: 1.5rem; }
+  .storage-capacity-form { grid-template-columns: minmax(0,1fr); }
+  .storage-capacity-form .button { width: 100%; }
+  .storage-metrics .metric-card dd { font-size: 1.28rem; }
+}

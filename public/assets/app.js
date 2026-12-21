@@ -459,3 +459,92 @@ if (workspaceAccess) {
   document.addEventListener('visibilitychange', checkAccess);
   window.addEventListener('pageshow', checkAccess);
 }
+
+const attendancePresence = document.querySelector('[data-attendance-csrf]');
+if (attendancePresence) {
+  let sendingPresence = false;
+  let wasVisible = !document.hidden;
+  let pendingPresence = null;
+  const sendPresence = async (leaving = false) => {
+    if ((!leaving && document.hidden) || !window.navigator.onLine) return;
+    if (sendingPresence) {
+      pendingPresence = leaving;
+      return;
+    }
+    sendingPresence = true;
+    try {
+      await window.fetch('/api/attendance/presence', {
+        method: 'POST', cache: 'no-store', keepalive: leaving,
+        body: new window.URLSearchParams({ _csrf: attendancePresence.dataset.attendanceCsrf }),
+      });
+    } catch {
+      // A visible tab will retry on its next heartbeat.
+    } finally {
+      sendingPresence = false;
+      if (pendingPresence !== null) {
+        const leavingTab = pendingPresence;
+        pendingPresence = null;
+        sendPresence(leavingTab && document.hidden);
+      }
+    }
+  };
+  const visibilityChanged = () => {
+    const visible = !document.hidden;
+    if (visible || wasVisible) sendPresence(!visible);
+    wasVisible = visible;
+  };
+  window.setInterval(() => sendPresence(), 10_000);
+  document.addEventListener('visibilitychange', visibilityChanged);
+  window.addEventListener('pageshow', visibilityChanged);
+  window.addEventListener('pagehide', () => {
+    if (wasVisible) {
+      wasVisible = false;
+      sendPresence(true);
+    }
+  });
+  window.addEventListener('online', () => sendPresence());
+  window.addEventListener('focus', () => sendPresence());
+  sendPresence();
+}
+
+const attendanceReport = document.querySelector('[data-attendance-report]');
+if (attendanceReport) {
+  const filters = attendanceReport.querySelector('[data-attendance-filters]');
+  if (filters && window.matchMedia('(max-width: 46rem)').matches) filters.open = false;
+  let refreshing = false;
+  const refreshAttendance = async () => {
+    if (document.hidden || refreshing) return;
+    refreshing = true;
+    try {
+      const response = await window.fetch(window.location.href, {
+        headers: { 'X-Attendance-Refresh': '1' }, cache: 'no-store',
+      });
+      if (!response.ok || response.redirected) return;
+      const html = await response.text();
+      const parsed = new window.DOMParser().parseFromString(html, 'text/html');
+      const next = parsed.querySelector('[data-attendance-report]');
+      if (next) {
+        for (const section of attendanceReport.querySelectorAll('[data-attendance-live]')) {
+          const replacement = next.querySelector(`[data-attendance-live="${section.dataset.attendanceLive}"]`);
+          if (!replacement) continue;
+          if (replacement.outerHTML === section.outerHTML) continue;
+          const focused = section.contains(document.activeElement) ? document.activeElement : null;
+          if (focused?.matches('input, select, textarea, [contenteditable]')) continue;
+          const focusedHref = focused?.closest('a')?.getAttribute('href');
+          const scrollPositions = [...section.querySelectorAll('.table-wrap')].map(table => table.scrollLeft);
+          const updated = replacement.cloneNode(true);
+          section.replaceWith(updated);
+          updated.querySelectorAll('.table-wrap').forEach((table, index) => { table.scrollLeft = scrollPositions[index] || 0; });
+          if (focusedHref) [...updated.querySelectorAll('a')].find(link => link.getAttribute('href') === focusedHref)?.focus({ preventScroll: true });
+        }
+      }
+    } catch {
+      // Skip transient refresh failures; the next interval retries safely.
+    } finally {
+      refreshing = false;
+    }
+  };
+  window.setInterval(refreshAttendance, 5000);
+  document.addEventListener('visibilitychange', refreshAttendance);
+  window.addEventListener('online', refreshAttendance);
+}

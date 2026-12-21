@@ -19,6 +19,7 @@ import { guard } from './traffic.js';
 const clean = (value, limit = 120) => typeof value === 'string' ? value.trim().slice(0, limit) : '';
 import { attachmentBytes, siteDefaults } from './site-settings.js';
 import { workspaceError } from './workspace-data.js';
+import { allowsLegacyMedia, cloudMediaEnabled, cleanupCloudMedia, discardCloudMedia, openCloudMedia, queueCloudMedia, retainCloudMedia, stageCloudMedia } from './media.js';
 
 const mb = 1024 * 1024;
 const batchLimit = 5;
@@ -119,7 +120,12 @@ export function uploadError(message, status = 422) {
   return Object.assign(workspaceError(status, message), { attachmentError: true });
 }
 
-async function stageFile(path, filename) {
+async function stageFile(path, filename, size, mediaType) {
+  if (cloudMediaEnabled()) {
+    try { return await stageCloudMedia(createReadStream(path), { filename, size, resourceType: mediaType.startsWith('image/') ? 'image' : 'raw', purpose: 'tenders' }); }
+    catch (error) { throw uploadError(error.publicMessage || 'Cloudinary could not store the file. Try again.', error.status || 503); }
+  }
+  if (!allowsLegacyMedia()) throw uploadError('Cloudinary media storage is not configured on the server.', 503);
   const storageId = new mongoose.Types.ObjectId();
   await staging().insertOne({ _id: storageId, touchedAt: new Date() });
   const upload = bucket().openUploadStreamWithId(storageId, filename);
@@ -138,6 +144,7 @@ async function stageFile(path, filename) {
 }
 
 export async function discardAttachments(files = []) {
+  await discardCloudMedia(files.map(file => file.mediaAsset));
   for (const { storageId } of files) {
     if (!storageId) continue;
     try {
@@ -153,6 +160,14 @@ export async function discardAttachments(files = []) {
 export async function cleanupAbandonedUploads() {
   const stale = staging().find({ touchedAt: { $lt: new Date(Date.now() - 24 * 60 * 60_000) } }, { projection: { _id: 1 } });
   for await (const { _id } of stale) await discardAttachments([{ storageId: _id }]);
+  await cleanupCloudMedia();
+}
+
+export async function removeAttachmentData(filter, session) {
+  const result = await Attachment.findOneAndDelete(filter, { session }).select('storageId mediaAsset').lean();
+  if (result?.storageId) await staging().updateOne({ _id: result.storageId }, { $set: { touchedAt: new Date() } }, { upsert: true, session });
+  if (result?.mediaAsset) await queueCloudMedia([result.mediaAsset], session);
+  return result;
 }
 
 async function prepareFile(file, label) {
@@ -183,7 +198,7 @@ async function prepareFile(file, label) {
     }
     try {
       const size = (await stat(path)).size;
-      const stored = await stageFile(path, filename);
+      const stored = await stageFile(path, filename, size, mediaType);
       return { label: label || clean(filename, 140), filename, mediaType, size, uploadSize: file.size, scan, ...stored };
     } finally { if (normalized) await removeTemp(normalized); }
 }
@@ -203,13 +218,14 @@ export async function prepareAttachments(files = [], label = '') {
 
 export async function purgeTenderData(tenderIds, session) {
   if (!tenderIds.length) return [];
-  const attachments = await Attachment.find({ tender: { $in: tenderIds } }, 'storageId').session(session).lean();
+  const attachments = await Attachment.find({ tender: { $in: tenderIds } }, 'storageId mediaAsset').session(session).lean();
   const storageIds = attachments.map((doc) => doc.storageId).filter(Boolean);
   if (storageIds.length) {
     await staging().bulkWrite(storageIds.map((id) => ({
       updateOne: { filter: { _id: id }, update: { $set: { touchedAt: new Date() } }, upsert: true },
     })), { session });
   }
+  await queueCloudMedia(attachments.map(doc => doc.mediaAsset), session);
   await Promise.all([
     Attachment.deleteMany({ tender: { $in: tenderIds } }, { session }),
     SavedTender.deleteMany({ tender: { $in: tenderIds } }, { session }),
@@ -235,19 +251,30 @@ export async function saveAttachments(actor, tender, files, session) {
   if (new Set(checksums).size !== checksums.length || await Attachment.exists({ tender, checksum: { $in: checksums } }).session(session)) {
     throw uploadError('This file is already attached to the tender.', 409);
   }
+  await retainCloudMedia(files.map(file => file.mediaAsset), session);
   const records = await Attachment.insertMany(files.map(file => ({
     tender, uploader: actor, label: file.label, filename: file.filename, mediaType: file.mediaType,
-    size: file.size, storageId: file.storageId, checksum: file.checksum, scan: file.scan, released: file.scan === 'clean',
+    size: file.size, storageId: file.storageId, mediaAsset: file.mediaAsset, checksum: file.checksum, scan: file.scan, released: file.scan === 'clean',
   })), { session });
   await Audit.insertMany(records.map(record => ({
     actor, action: 'attachment.uploaded', target: String(record._id), detail: String(tender),
   })), { session });
-  await staging().deleteMany({ _id: { $in: files.map(file => file.storageId) } }, { session });
+  const stagedIds = files.map(file => file.storageId).filter(Boolean);
+  if (stagedIds.length) await staging().deleteMany({ _id: { $in: stagedIds } }, { session });
 }
 
-const attachmentStream = (file) => file.storageId ? bucket().openDownloadStream(file.storageId) : Readable.from([file.bytes]);
+export async function attachmentStream(file) {
+  if (file.mediaAsset) {
+    try { return await openCloudMedia(file.mediaAsset); }
+    catch (error) { if (!file.storageId && !file.bytes) throw error; }
+  }
+  return legacyAttachmentStream(file);
+}
+
+export const legacyAttachmentStream = file => file.storageId ? bucket().openDownloadStream(file.storageId) : Readable.from([file.bytes]);
 
 async function scanFile(executable, file) {
+  const stream = await attachmentStream(file);
   const child = spawn(executable, ['--no-summary', '--alert-exceeds-max=yes', '--max-filesize=2048M', '--max-scansize=2048M', '-'],
     { shell: false, windowsHide: true, stdio: ['pipe', 'ignore', 'ignore'] });
   const timeout = setTimeout(() => child.kill(), 180_000);
@@ -256,7 +283,7 @@ async function scanFile(executable, file) {
     child.once('close', resolve);
   });
   try {
-    const [code, complete] = await Promise.all([exit, pipeline(attachmentStream(file), child.stdin).then(() => true, () => false)]);
+    const [code, complete] = await Promise.all([exit, pipeline(stream, child.stdin).then(() => true, () => false)]);
     if (code === 1) return 'blocked';
     if (code === 0 && complete) return 'clean';
     throw new Error('Scanner failed or did not receive the complete file.');
@@ -268,7 +295,7 @@ async function scanWithDefender(executable, file) {
   const safeExtension = ['pdf', 'doc', 'docx'].includes(extension) ? extension : 'bin';
   const path = join(tmpdir(), 'golden-tender-scan-' + randomUUID() + '.' + safeExtension);
   try {
-    await pipeline(attachmentStream(file), createWriteStream(path, { flags: 'wx' }));
+    await pipeline(await attachmentStream(file), createWriteStream(path, { flags: 'wx' }));
     const child = spawn(executable, ['-Scan', '-ScanType', '3', '-File', path, '-DisableRemediation'], {
       shell: false, windowsHide: true, stdio: 'ignore',
     });
@@ -337,13 +364,19 @@ async function recordChange(actor, tender, action, mutation) {
   });
 }
 export async function sendAttachment(res, attachment) {
+  const streamed = Boolean(attachment.mediaAsset || attachment.storageId);
+  let stream;
+  if (streamed && res.req.method !== 'HEAD') {
+    try { stream = await attachmentStream(attachment); }
+    catch { return feedback(res, 'Media storage is temporarily unavailable. Please try again.', 503); }
+  }
   res.attachment(attachment.filename || `tender-document-${attachment._id}.pdf`).type(attachment.mediaType || 'application/pdf')
     .set('Content-Security-Policy', "sandbox; default-src 'none'");
-  if (!attachment.storageId) return res.send(attachment.bytes);
+  if (!streamed) return res.send(attachment.bytes);
   res.set('Content-Length', String(attachment.size));
   if (res.req.method === 'HEAD') return res.end();
   res.req.setTimeout(0);
-  return pipeline(attachmentStream(attachment), res);
+  return pipeline(stream, res);
 }
 
 export function attachmentRouter(config) {
@@ -380,11 +413,7 @@ export function attachmentRouter(config) {
     if (!flags.includes(action)) return feedback(res, 'Choose a supported document action.');
     const filter = { _id: attachment, tender };
     if (action === 'remove') {
-      const removed = await recordChange(req.user._id, tender, 'removed', async (session) => {
-        const result = await Attachment.findOneAndDelete(filter, { session }).select('storageId').lean();
-        if (result?.storageId) await staging().updateOne({ _id: result.storageId }, { $set: { touchedAt: new Date() } }, { upsert: true, session });
-        return result;
-      });
+      const removed = await recordChange(req.user._id, tender, 'removed', session => removeAttachmentData(filter, session));
       if (removed) await discardAttachments([removed]);
       return removed ? res.redirect(303, listUrl(tender)) : unavailable(res);
     }

@@ -1,0 +1,133 @@
+<div class="workspace-page storage-page">
+  <% const mayManageStorage = user.role === 'superadmin'; %>
+  <header class="workspace-header">
+    <div><h1>Cloudinary storage</h1><p class="muted">Real live space used for tender files, spreadsheets, and website logos</p></div>
+    <a class="button secondary" href="/admin/storage/cloudinary?refresh=1">Refresh storage</a>
+  </header>
+  <nav class="settings-tabs storage-tabs" aria-label="Storage sections">
+    <a href="/admin/storage">Database storage (MongoDB)</a>
+    <a href="/admin/storage/cloudinary" aria-current="page">Media storage (Cloudinary)</a>
+  </nav>
+  <% if (mayManageStorage && capacitySaved) { %><p class="notice" role="status">Cloudinary storage limit saved.</p><% } %>
+  <% if (capacityError) { %><p class="form-error" role="alert"><%= capacityError %></p><% } %>
+
+  <% const remote = cloud.usage.remote; const quota = cloud.usage.quota; %>
+  <section class="workspace-panel storage-overview" aria-labelledby="cloud-live-title">
+    <div class="panel-header">
+      <div>
+        <h2 id="cloud-live-title">Cloudinary storage capacity</h2>
+        <p class="muted">
+          <%= cloud.usage.enabled ? (cloud.usage.cloudName ? `Cloud: ${cloud.usage.cloudName}` : 'Cloudinary connected') : 'Not connected' %>
+          <%= remote?.plan ? ` · ${remote.plan} plan` : '' %>
+        </p>
+      </div>
+      <% if (remote) { %><span class="storage-live"><span aria-hidden="true"></span>Live reading</span><% } %>
+    </div>
+
+    <% if (!cloud.usage.enabled) { %>
+      <p class="notice">Cloudinary is not connected yet. Add <code>CLOUDINARY_URL</code> in server settings to host tender files and logos on Cloudinary.</p>
+    <% } else if (cloud.usage.remoteError) { %>
+      <p class="notice" role="status"><%= cloud.usage.remoteError %></p>
+    <% } %>
+
+    <% if (quota) { %>
+      <div class="storage-capacity-reading">
+        <div><strong><%= formatBytes(quota.used) %></strong><span> used of <%= formatBytes(quota.capacity) %></span></div>
+        <span class="storage-capacity-percent"><%= quota.percent.toFixed(1) %>% used</span>
+      </div>
+      <meter class="storage-meter" min="0" max="100" value="<%= Math.min(100, quota.percent) %>" low="75" high="90" optimum="0" aria-label="Cloudinary storage used"><%= quota.percent.toFixed(1) %>%</meter>
+      <div class="storage-capacity-legend">
+        <span><i aria-hidden="true"></i>Used <strong><%= formatBytes(quota.used) %></strong></span>
+        <span><i aria-hidden="true"></i>Free space <strong><%= formatBytes(quota.remaining) %></strong></span>
+        <span>Plan limit <strong><%= formatBytes(quota.capacity) %></strong></span>
+      </div>
+      <p class="storage-explainer">You have <strong><%= formatBytes(quota.remaining) %></strong> of free space left out of your configured <strong><%= formatBytes(quota.capacity) %></strong> limit.</p>
+    <% } else { %>
+      <div class="storage-capacity-reading">
+        <div><strong><%= formatBytes(cloud.usage.liveStorageBytes) %></strong><span> stored across <%= (remote?.liveCount ?? cloud.summary.readyCount).toLocaleString('en-IN') %> live files</span></div>
+      </div>
+      <p class="storage-explainer">Real size of files currently hosted in Cloudinary.<% if (mayManageStorage && cloud.usage.enabled) { %> Set your plan’s storage limit in GB below if you want a progress bar (Cloudinary Free plan shares 25 credits across storage, downloads, and image processing).<% } %></p>
+    <% } %>
+
+    <% if (mayManageStorage && cloud.usage.enabled) { %>
+      <form method="post" action="/admin/storage/cloudinary/capacity" class="storage-capacity-form">
+        <%- include('../partials/csrf') %>
+        <div><label for="cloud-capacity-gib">Storage limit (GB)</label><small>Optional: enter your Cloudinary plan storage limit in GB (for example 25).</small></div>
+        <input id="cloud-capacity-gib" type="number" name="capacityGiB" min="1" max="100000" step="1" required value="<%= cloud.usage.configuredCapacityGB || '' %>" placeholder="25">
+        <button type="submit" class="button secondary">Save capacity</button>
+      </form>
+    <% } %>
+    <p class="storage-time muted">
+      <% if (remote?.updated) { %>Daily account report: <%= remote.updated %> · <% } %>
+      Checked <%= cloud.checkedAt.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) %> IST
+      <% if (remote && (remote.imageMaxBytes || remote.rawMaxBytes)) { %> · Max file upload: <%= formatBytes(remote.imageMaxBytes) %> image, <%= formatBytes(remote.rawMaxBytes) %> document<% } %>
+    </p>
+  </section>
+
+  <dl class="storage-metrics metric-grid">
+    <div class="metric-card"><dt>Live Cloudinary storage</dt><dd><%= formatBytes(cloud.usage.liveStorageBytes) %></dd><small><%= (remote?.liveCount ?? cloud.summary.readyCount).toLocaleString('en-IN') %> live files on Cloudinary</small></div>
+    <div class="metric-card"><dt>Tender documents</dt><dd><%= remote?.liveRawBytes != null ? formatBytes(remote.liveRawBytes) : formatBytes(cloud.summary.rawBytes) %></dd><small><%= (remote?.liveRawCount ?? cloud.summary.rawCount).toLocaleString('en-IN') %> PDFs &amp; spreadsheets</small></div>
+    <div class="metric-card"><dt>Images &amp; logos</dt><dd><%= remote?.liveImageBytes != null ? formatBytes(remote.liveImageBytes) : formatBytes(cloud.summary.imageBytes) %></dd><small><%= (remote?.liveImageCount ?? cloud.summary.imageCount).toLocaleString('en-IN') %> logos, wordmarks &amp; photos</small></div>
+    <div class="metric-card"><dt>Monthly bandwidth</dt><dd><%= remote?.bandwidthBytes != null ? formatBytes(remote.bandwidthBytes) : '—' %></dd><small>Downloads &amp; file views this month</small></div>
+  </dl>
+
+  <% if (cloud.summary.pendingCount > 0 || cloud.summary.legacyCount > 0) { %>
+    <p class="notice">
+      <% if (cloud.summary.pendingCount > 0) { %><%= cloud.summary.pendingCount.toLocaleString('en-IN') %> file(s) (<%= formatBytes(cloud.summary.pendingBytes) %>) in temporary or cleanup queue. <% } %>
+      <% if (cloud.summary.legacyCount > 0) { %><%= cloud.summary.legacyCount.toLocaleString('en-IN') %> older file(s) (<%= formatBytes(cloud.summary.legacyBytes) %>) still live inside MongoDB.<% } %>
+    </p>
+  <% } %>
+
+  <details class="workspace-panel storage-guide-toggle">
+    <summary>How Cloudinary storage works <span class="filter-chevron" aria-hidden="true"></span></summary>
+    <div class="storage-guide-grid">
+      <div><strong>Why live storage differs from daily report</strong><p>Cloudinary’s billing report updates once a day, while Live Cloudinary storage checks your active files immediately.</p></div>
+      <div><strong>What files are stored here?</strong><p>Tender PDFs, Excel files, active site logos, wordmarks, and saved branding snapshots.</p></div>
+      <div><strong>How do I free up space?</strong><p>Delete attachments from a tender or delete saved branding snapshots in Website settings.</p></div>
+    </div>
+  </details>
+
+  <section class="workspace-panel" aria-labelledby="cloud-assets-title">
+    <div class="panel-header storage-breakdown-header">
+      <div><h2 id="cloud-assets-title">Stored Cloudinary assets</h2><p class="muted"><%= cloud.totalAssets.toLocaleString('en-IN') %> tracked file(s)</p></div>
+    </div>
+    <form class="workspace-filter-form storage-cloud-filter" method="get" action="/admin/storage/cloudinary">
+      <div class="workspace-filter-grid">
+        <label><span>Show</span>
+          <select name="filter">
+            <option value="all" <%= cloud.filter === 'all' ? 'selected' : '' %>>All files</option>
+            <option value="documents" <%= cloud.filter === 'documents' ? 'selected' : '' %>>Tender files</option>
+            <option value="branding" <%= cloud.filter === 'branding' ? 'selected' : '' %>>Website logos &amp; branding</option>
+            <option value="pending" <%= cloud.filter === 'pending' ? 'selected' : '' %>>Temporary / cleanup queue</option>
+          </select>
+        </label>
+        <label><span>Search file or tender</span><input type="search" name="q" value="<%= cloud.q %>" placeholder="Filename or tender title" maxlength="100"></label>
+      </div>
+      <div class="workspace-actions"><button type="submit" class="button">Apply filters</button><a class="button secondary" href="/admin/storage/cloudinary">Clear filters</a></div>
+    </form>
+
+    <% if (!cloud.rows.length) { %>
+      <p class="empty">No tracked Cloudinary assets match these filters.</p>
+    <% } else { %>
+      <div class="table-wrap storage-table-wrap" role="region" aria-label="Tracked Cloudinary media assets" tabindex="0"><table class="storage-table">
+        <thead><tr><th scope="col">File &amp; where used</th><th scope="col">Type</th><th scope="col">Size</th><th scope="col">Status</th><th scope="col">Added</th><th scope="col">Open</th></tr></thead>
+        <tbody><% for (const row of cloud.rows) { %><tr>
+          <th scope="row">
+            <strong><%= row.usedBy %></strong>
+            <% if (row.detail) { %><small><%= row.detail %></small><% } %>
+          </th>
+          <td data-label="Type"><%= row.resourceType === 'raw' ? 'File' : 'Image' %><% if (row.format) { %> · <%= row.format.toUpperCase() %><% } %></td>
+          <td data-label="Size"><strong><%= formatBytes(row.size) %></strong></td>
+          <td data-label="Status"><span class="badge <%= row.state === 'ready' ? 'badge-published' : row.state === 'staging' ? 'badge-draft' : 'badge-archived' %>"><%= row.stateLabel %></span></td>
+          <td data-label="Added"><%= formatDate(row.createdAt) %></td>
+          <td class="storage-action"><% if (row.manageHref) { %><a class="button secondary button-sm" href="<%= row.manageHref %>">Open</a><% } else { %><span class="storage-protected">Automatic</span><% } %></td>
+        </tr><% } %></tbody>
+      </table></div>
+      <nav class="pagination" aria-label="Cloudinary asset pages">
+        <% if (cloud.pagination.previous) { %><a class="button secondary button-sm" href="<%= cloud.pagination.previous %>">Previous</a><% } %>
+        <span class="muted">Page <%= cloud.pagination.page %> of <%= cloud.pagination.pages %></span>
+        <% if (cloud.pagination.next) { %><a class="button secondary button-sm" href="<%= cloud.pagination.next %>">Next</a><% } %>
+      </nav>
+    <% } %>
+  </section>
+</div>

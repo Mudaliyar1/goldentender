@@ -2,10 +2,12 @@
   <header class="workspace-header">
     <h1><%= title %></h1>
     <div class="workspace-actions">
+      <a href="/admin/attendance" class="button secondary">Employee attendance</a>
       <a href="/admin/team/new" class="button">Create staff or admin</a>
       <a href="/admin/accounts" class="button secondary">Manage accounts</a>
       <a href="/admin/client-requests" class="button secondary">Client requests</a>
       <a href="/admin/audit" class="button secondary">Audit log</a>
+      <a href="/admin/storage" class="button secondary">Storage</a>
     </div>
   </header>
 
@@ -17,6 +19,8 @@
       </div>
     <% } %>
   </dl>
+
+  <%- include('../partials/workspace-tools') %>
 
   <div class="workspace-panels">
     <%- include('../partials/workspace-filters', { filterTitle: 'Filter dashboard activity' }) %>

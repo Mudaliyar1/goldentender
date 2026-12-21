@@ -1,5 +1,6 @@
 {
   "dependencies": {
+    "cloudinary": "^2.12.0",
     "compression": "^1.8.2",
     "connect-mongo": "^6.0.0",
     "csv-parse": "^7.0.3",
@@ -45,6 +46,7 @@
     "db:indexes": "node --env-file-if-exists=.env scripts/setup-indexes.js",
     "db:demo:serve": "node scripts/demo-replica.js",
     "db:seed": "node --env-file-if-exists=.env scripts/seed-demo.js",
+    "media:migrate": "node --env-file-if-exists=.env scripts/migrate-media.js",
     "staff:bootstrap": "node --env-file-if-exists=.env scripts/bootstrap-admin.js"
   }
 }

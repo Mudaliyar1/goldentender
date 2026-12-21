@@ -3,7 +3,7 @@ import { mkdir } from 'node:fs/promises';
 import test from 'node:test';
 import { chromium } from 'playwright-core';
 import sharp from 'sharp';
-import { Attachment, Tender } from '../src/db.js';
+import { Attachment, AttendancePolicy, AttendanceSession, Tender } from '../src/db.js';
 import { migrateTenderReferences } from '../src/tender-references.js';
 import { createApp } from '../src/app.js';
 import { demoData } from '../scripts/demo-data.js';
@@ -271,6 +271,47 @@ test('desktop and mobile discovery, responsive navigation, saving and dashboard'
         assert.ok(await workspace.locator('input[name="permissions"]:checked').count() > 1);
         await activeStaff.getByRole('heading', { name: 'Tender register', exact: true }).waitFor({ timeout: 10000 });
         assert.equal(activeStaff.url(), origin + '/admin/tenders');
+        await workspace.setViewportSize({ width: 1280, height: 900 });
+        await workspace.goto(origin + '/admin/attendance');
+        await workspace.getByRole('heading', { name: 'Employee attendance' }).waitFor();
+        await workspace.getByLabel('Search employee').fill('browser-staff@example.org');
+        await workspace.getByRole('button', { name: 'Apply filters' }).click();
+        const attendanceRow = workspace.locator('tr').filter({ hasText: 'browser-staff@example.org' });
+        await attendanceRow.getByText('Online', { exact: true }).waitFor();
+        await workspace.screenshot({ path: 'var/screens/attendance-list-1280.png' });
+        await workspace.setViewportSize({ width: 320, height: 900 });
+        assert.equal(await workspace.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false);
+        await workspace.screenshot({ path: 'var/screens/attendance-list-320.png' });
+        await workspace.getByRole('link', { name: 'Daily activity', exact: true }).click();
+        await workspace.getByRole('heading', { name: /Daily employee activity/ }).waitFor();
+        assert.equal(await workspace.getByLabel('Search employee').inputValue(), 'browser-staff@example.org');
+        assert.equal(await workspace.locator('[data-attendance-filters]').evaluate(element => element.open), false);
+        assert.equal(await workspace.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false);
+        await workspace.screenshot({ path: 'var/screens/attendance-daily-320.png' });
+        await workspace.setViewportSize({ width: 1280, height: 900 });
+        await workspace.screenshot({ path: 'var/screens/attendance-daily-1280.png' });
+        await attendanceRow.getByRole('link', { name: 'View day activity' }).click();
+        await workspace.getByRole('heading', { name: 'Active work timeline' }).waitFor();
+        await workspace.getByRole('heading', { name: 'Recorded workspace actions' }).waitFor();
+        await workspace.getByRole('heading', { name: 'Daily attendance' }).waitFor();
+        assert.ok(await workspace.locator('.attendance-days tbody tr').count() >= 28);
+        await workspace.screenshot({ path: 'var/screens/attendance-detail-1280.png' });
+        await workspace.setViewportSize({ width: 320, height: 900 });
+        assert.equal(await workspace.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false);
+        await workspace.screenshot({ path: 'var/screens/attendance-detail-320.png' });
+        await workspace.goto(origin + '/admin/attendance/settings');
+        await workspace.getByRole('heading', { name: 'Attendance settings' }).waitFor();
+        assert.equal(await workspace.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false);
+        await workspace.getByLabel('Holiday name', { exact: true }).fill('Browser company holiday');
+        await workspace.getByRole('button', { name: 'Add holiday' }).click();
+        await workspace.getByRole('status').filter({ hasText: 'Attendance settings saved' }).waitFor();
+        assert.equal(await workspace.locator('.attendance-holiday-edit input[name="name"]').first().inputValue(), 'Browser company holiday');
+        assert.equal(await workspace.locator('.attendance-calendar-weekday').count(), 7);
+        await workspace.screenshot({ path: 'var/screens/attendance-settings-320.png' });
+        await workspace.locator('.attendance-calendar').screenshot({ path: 'var/screens/attendance-calendar-320.png' });
+        await workspace.setViewportSize({ width: 1280, height: 900 });
+        await workspace.screenshot({ path: 'var/screens/attendance-settings-1280.png' });
+        await workspace.locator('.attendance-calendar').screenshot({ path: 'var/screens/attendance-calendar-1280.png' });
         await activeContext.close();
         await workspace.setViewportSize({ width: 1280, height: 900 });
         await workspace.getByRole('navigation', { name: 'Workspace' }).getByRole('link', { name: 'Services page' }).click();
@@ -451,6 +492,244 @@ test('desktop and mobile discovery, responsive navigation, saving and dashboard'
   } finally {
     await browser?.close();
     if (server) await new Promise((resolve) => server.close(resolve));
+    await shutdown();
+  }
+});
+
+test('employee and manager attendance show understandable activity periods on desktop and mobile', async () => {
+  const { app, shutdown } = await testDatabase();
+  let browser, server;
+  try {
+    const employee = await testUser('attendance-browser-employee@example.org', 'staff');
+    const manager = await testUser('attendance-browser-manager@example.org', 'admin');
+    employee.verifiedAt = new Date('2026-11-01T00:00:00+05:30');
+    await employee.save();
+    const periods = [
+      ['2026-11-01T23:59:50+05:30', '2026-11-02T00:00:10+05:30'],
+      ['2026-11-02T00:01:05+05:30', '2026-11-02T00:02:05+05:30'],
+      ['2026-11-02T00:14:10+05:30', '2026-11-02T00:14:10+05:30'],
+      ['2026-11-02T00:16:50+05:30', '2026-11-02T00:17:10+05:30'],
+    ].map(([from, to]) => ({ from: new Date(from), to: new Date(to) }));
+    await AttendanceSession.create({ _id: 'attendance-ui-browser-history', user: employee._id, role: 'staff', version: employee.sessionVersion,
+      loginAt: new Date('2026-11-01T23:28:00+05:30'), firstSeenAt: periods[0].from, lastSeenAt: periods.at(-1).to, segments: periods });
+    server = app.listen(0, '127.0.0.1');
+    await new Promise((resolve, reject) => server.once('listening', resolve).once('error', reject));
+    const origin = `http://127.0.0.1:${server.address().port}`;
+    browser = await chromium.launch({ ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' }) });
+    await mkdir('var/screens', { recursive: true });
+    for (const [account, path, title] of [[employee, '/staff/attendance', 'My attendance'], [manager, `/admin/attendance/${employee._id}`, 'Attendance details']]) {
+      const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+      const loginPage = await context.request.get(origin + '/login');
+      const loginResult = await context.request.post(origin + '/login', { maxRedirects: 0, form: { email: account.email, password, _csrf: csrfToken(await loginPage.text()) } });
+      assert.equal(loginResult.status(), 303);
+      const page = await context.newPage();
+      await page.goto(origin + path + '?date=2026-11-02');
+      await page.getByRole('heading', { name: title, exact: true }).waitFor();
+      await page.getByText('Recorded work time', { exact: true }).waitFor();
+      assert.equal(await page.locator('.attendance-period.is-active').count(), 3);
+      assert.equal(await page.locator('.attendance-period.is-inactive').count(), 3);
+      assert.equal(await page.locator('.attendance-period.is-instant').count(), 1);
+      await page.getByText('12:16:50 am – 12:17:10 am', { exact: true }).waitFor();
+      assert.doesNotMatch(await page.locator('#day-activity').textContent(), /0h 0m|Session sign-in ·/);
+      for (const width of [1280, 320]) {
+        await page.setViewportSize({ width, height: 900 });
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false);
+        await page.locator('#day-activity').screenshot({ path: `var/screens/attendance-${account.role}-timeline-${width}.png` });
+      }
+      await context.close();
+    }
+  } finally {
+    await browser?.close();
+    if (server) await new Promise(resolve => server.close(resolve));
+    await shutdown();
+  }
+});
+
+test('attendance stays live on a visible staff tab and updates the manager without a reload', async () => {
+  const { app, shutdown } = await testDatabase();
+  let browser, server;
+  try {
+    const employee = await testUser('visible-tab-staff@example.org', 'staff');
+    const manager = await testUser('visible-tab-manager@example.org', 'superadmin');
+    await AttendancePolicy.create({ _id: 'company', workingDays: [1, 2, 3, 4, 5], dailyMinutes: 480, idleMinutes: 1 });
+    server = app.listen(0, '127.0.0.1');
+    await new Promise((resolve, reject) => server.once('listening', resolve).once('error', reject));
+    const origin = `http://127.0.0.1:${server.address().port}`;
+    browser = await chromium.launch({ ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' }) });
+    async function signedInContext(account) {
+      const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+      await context.addInitScript(() => {
+        let hidden = false;
+        Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
+        window.changeAttendanceTabVisibility = value => { hidden = value; document.dispatchEvent(new window.Event('visibilitychange')); };
+      });
+      const loginPage = await context.request.get(origin + '/login');
+      const result = await context.request.post(origin + '/login', { maxRedirects: 0, form: { email: account.email, password, _csrf: csrfToken(await loginPage.text()) } });
+      assert.equal(result.status(), 303);
+      return context;
+    }
+    const staffContext = await signedInContext(employee);
+    const staffPage = await staffContext.newPage();
+    const heartbeat = page => page.waitForResponse(response => response.url() === origin + '/api/attendance/presence' && response.status() === 204, { timeout: 15_000 });
+    await Promise.all([heartbeat(staffPage), staffPage.goto(origin + '/staff')]);
+    const managerContext = await signedInContext(manager);
+    const managerPage = await managerContext.newPage();
+    await managerPage.goto(origin + '/admin/attendance?q=' + employee.email);
+    const row = managerPage.locator('tr').filter({ hasText: employee.email });
+    await row.getByText('Online', { exact: true }).waitFor();
+    await managerPage.evaluate(() => { window.attendancePageMarker = 'still-open'; });
+    const initialWork = await row.locator('.attendance-work-cell strong').textContent();
+    const before = await AttendanceSession.findOne({ user: employee._id, signedOutAt: null }).lean();
+    await heartbeat(staffPage);
+    const after = await AttendanceSession.findById(before._id).lean();
+    assert.ok(after.lastSeenAt > before.lastSeenAt, 'visible tab sends heartbeats without clicks');
+    const expectedTime = Math.floor((after.lastSeenAt - after.segments[0].from) / 1000);
+    assert.ok(expectedTime > 0);
+    await managerPage.waitForFunction(({ email, previous }) => {
+      const employeeRow = [...document.querySelectorAll('tr')].find(item => item.textContent.includes(email));
+      return employeeRow?.querySelector('.attendance-work-cell strong')?.textContent !== previous;
+    }, { email: employee.email, previous: initialWork }, { timeout: 12_000 });
+
+    await row.getByRole('link', { name: 'View details' }).focus();
+    await Promise.all([heartbeat(staffPage), staffPage.evaluate(() => window.changeAttendanceTabVisibility(true))]);
+    await staffPage.waitForTimeout(500);
+    const stale = new Date(Date.now() - 61_000);
+    await AttendanceSession.updateOne({ _id: before._id }, { $set: { loginAt: stale, firstSeenAt: stale, lastSeenAt: stale, segments: [{ from: stale, to: stale }] } });
+    await row.getByText('Offline', { exact: true }).waitFor({ timeout: 12_000 });
+    assert.equal(await managerPage.evaluate(() => window.attendancePageMarker), 'still-open');
+    await staffPage.waitForTimeout(10_500);
+    assert.equal((await AttendanceSession.findById(before._id).lean()).lastSeenAt.getTime(), stale.getTime());
+
+    await Promise.all([heartbeat(staffPage), staffPage.evaluate(() => window.changeAttendanceTabVisibility(false))]);
+    await row.getByText('Online', { exact: true }).waitFor({ timeout: 12_000 });
+    assert.equal(await managerPage.evaluate(() => window.attendancePageMarker), 'still-open');
+    assert.ok((await AttendanceSession.findById(before._id).lean()).lastSeenAt > stale);
+    await staffContext.close();
+    await managerContext.close();
+  } finally {
+    await browser?.close();
+    if (server) await new Promise(resolve => server.close(resolve));
+    await shutdown();
+  }
+});
+
+test('super admin can create a lunch shift, assign it and review employee attendance on mobile', async () => {
+  const { app, shutdown } = await testDatabase();
+  let browser, server;
+  try {
+    const employee = await testUser('shift-browser-employee@example.org', 'staff');
+    const manager = await testUser('shift-browser-super@example.org', 'superadmin');
+    server = app.listen(0, '127.0.0.1');
+    await new Promise((resolve, reject) => server.once('listening', resolve).once('error', reject));
+    const origin = `http://127.0.0.1:${server.address().port}`;
+    browser = await chromium.launch({ ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' }) });
+    async function openWorkspace(account) {
+      const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+      const loginPage = await context.request.get(origin + '/login');
+      const response = await context.request.post(origin + '/login', { maxRedirects: 0, form: { email: account.email, password, _csrf: csrfToken(await loginPage.text()) } });
+      assert.equal(response.status(), 303);
+      return context.newPage();
+    }
+    await mkdir('var/screens', { recursive: true });
+    const workspace = await openWorkspace(manager);
+    await workspace.goto(origin + '/admin/attendance/shifts');
+    await workspace.getByRole('link', { name: 'Create shift', exact: true }).click();
+    await workspace.getByLabel('Shift name').fill('Day schedule');
+    await workspace.getByLabel('Start time').fill('09:00');
+    await workspace.getByLabel('End time').fill('18:00');
+    await workspace.getByLabel('Lunch start').fill('13:00');
+    await workspace.getByLabel('Lunch end').fill('14:00');
+    await workspace.getByRole('button', { name: 'Create shift', exact: true }).click();
+    await workspace.getByRole('status').filter({ hasText: 'Shift configuration saved' }).waitFor();
+    await workspace.getByRole('heading', { name: 'Day schedule' }).waitFor();
+    const row = workspace.locator('tr').filter({ hasText: employee.email });
+    await row.getByRole('link', { name: 'Assign shift' }).click();
+    await workspace.getByLabel('Choose shift').selectOption({ label: 'Day schedule' });
+    await workspace.getByRole('button', { name: 'Save assignment' }).click();
+    await workspace.getByRole('status').filter({ hasText: 'Shift configuration saved' }).waitFor();
+    await row.getByText('Day schedule', { exact: true }).waitFor();
+    await workspace.screenshot({ path: 'var/screens/attendance-shifts-admin-1280.png' });
+    await workspace.setViewportSize({ width: 320, height: 900 });
+    assert.equal(await workspace.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false);
+    await workspace.screenshot({ path: 'var/screens/attendance-shifts-admin-320.png' });
+    const staffPage = await openWorkspace(employee);
+    await staffPage.goto(origin + '/staff/attendance');
+    await staffPage.getByText('Day schedule', { exact: true }).first().waitFor();
+    await staffPage.locator('.attendance-shift-overview').getByText('Scheduled lunch', { exact: true }).waitFor();
+    await staffPage.locator('.attendance-hours-grid').getByText('Regular work', { exact: true }).waitFor();
+    await staffPage.locator('.attendance-hours-grid').getByText('Overtime', { exact: true }).waitFor();
+    await staffPage.locator('#day-activity').screenshot({ path: 'var/screens/attendance-shift-employee-1280.png' });
+    await staffPage.setViewportSize({ width: 320, height: 900 });
+    assert.equal(await staffPage.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false);
+    await staffPage.locator('#day-activity').screenshot({ path: 'var/screens/attendance-shift-employee-320.png' });
+  } finally {
+    await browser?.close();
+    if (server) await new Promise(resolve => server.close(resolve));
+    await shutdown();
+  }
+});
+
+test('super admin storage overview and password confirmation fit desktop and mobile screens', async () => {
+  const { app, shutdown } = await testDatabase();
+  let browser, server;
+  try {
+    const manager = await testUser('storage-browser-super@example.org', 'superadmin');
+    const administrator = await testUser('storage-browser-admin@example.org', 'admin');
+    const tender = await Tender.create({ title: 'Storage browser tender', slug: 'storage-browser-tender' });
+    server = app.listen(0, '127.0.0.1');
+    await new Promise((resolve, reject) => server.once('listening', resolve).once('error', reject));
+    const origin = `http://127.0.0.1:${server.address().port}`;
+    browser = await chromium.launch({ ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' }) });
+    const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    const loginPage = await context.request.get(origin + '/login');
+    const response = await context.request.post(origin + '/login', { maxRedirects: 0, form: { email: manager.email, password, _csrf: csrfToken(await loginPage.text()) } });
+    assert.equal(response.status(), 303);
+    const page = await context.newPage();
+    await page.goto(origin + '/admin/storage');
+    await page.getByRole('heading', { name: 'Storage capacity' }).waitFor();
+    assert.ok(await page.locator('meter.storage-meter').isVisible());
+    await mkdir('var/screens', { recursive: true });
+    for (const width of [1280, 320]) {
+      await page.setViewportSize({ width, height: 900 });
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false);
+      await page.screenshot({ path: `var/screens/storage-${width}.png` });
+    }
+    const row = page.locator('tr').filter({ hasText: 'Tender notices' });
+    await row.getByRole('link', { name: 'Browse / delete' }).click();
+    await page.getByRole('row').filter({ hasText: tender.title }).getByRole('link', { name: 'Delete' }).click();
+    await page.getByLabel('Current Super Admin password').waitFor();
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false);
+    await page.getByRole('link', { name: 'Cancel' }).first().click();
+    assert.ok(await Tender.exists({ _id: tender._id }));
+
+    const adminContext = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    const adminLogin = await adminContext.request.get(origin + '/login');
+    const adminResponse = await adminContext.request.post(origin + '/login', { maxRedirects: 0, form: { email: administrator.email, password, _csrf: csrfToken(await adminLogin.text()) } });
+    assert.equal(adminResponse.status(), 303);
+    const adminPage = await adminContext.newPage();
+    await adminPage.goto(origin + '/admin');
+    const storageMenu = adminPage.locator('.workspace-sidebar').getByRole('link', { name: 'Storage', exact: true });
+    assert.equal(await storageMenu.count(), 0);
+    await page.goto(origin + `/admin/team/${administrator._id}/permissions`);
+    const storagePermission = page.locator('input[name="permissions"][value="storage"]');
+    await storagePermission.check();
+    await page.getByRole('button', { name: 'Save access' }).click();
+    await storageMenu.waitFor({ timeout: 12000 });
+    const tools = adminPage.locator('.dashboard-tools');
+    await tools.locator('summary').click();
+    assert.ok(await tools.getByRole('link', { name: 'Storage', exact: true }).isVisible());
+    await storageMenu.click();
+    await adminPage.getByRole('heading', { name: 'Storage capacity' }).waitFor();
+    assert.equal(await adminPage.getByRole('link', { name: 'Browse / delete' }).count(), 0);
+    await storagePermission.uncheck();
+    await page.getByRole('button', { name: 'Save access' }).click();
+    await adminPage.getByRole('heading', { name: 'Access denied', exact: true }).waitFor({ timeout: 12000 });
+    assert.equal(await storageMenu.count(), 0);
+    await adminPage.goto(origin + '/admin');
+    await adminPage.getByRole('heading', { name: 'Admin dashboard', exact: true }).waitFor();
+  } finally {
+    await browser?.close();
+    if (server) await new Promise(resolve => server.close(resolve));
     await shutdown();
   }
 });

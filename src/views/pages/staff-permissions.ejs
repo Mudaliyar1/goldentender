@@ -12,12 +12,12 @@
         <div><h2>Feature access</h2><p class="muted"><%= Array.isArray(account.featurePermissions) ? 'Custom access' : 'Role defaults' %> · <span data-permission-count><%= selected.length %></span> selected</p></div>
         <div class="workspace-actions"><button class="button secondary button-sm" type="button" data-permission-all>Select all</button><button class="button secondary button-sm" type="button" data-permission-none>Clear all</button></div>
       </div>
-      <p class="muted">Choose which features this account can use. Dashboard and personal account access remain available. Super Admin-only operations remain restricted.</p>
+      <p class="muted">Choose which features this account can use. Available management features appear here automatically, and enabled features appear in the account's workspace menu. Dashboard and personal account access remain available. Super Admin-only operations remain restricted.</p>
       <% for (const group of permissionGroups) { %>
         <fieldset class="permission-group">
           <legend><%= group.title %></legend>
           <div class="permission-grid">
-            <% for (const [key, label, description] of group.features) { %>
+            <% for (const { key, label, description } of group.features) { %>
               <label class="permission-option"><input type="checkbox" name="permissions" value="<%= key %>" <%= selected.includes(key) ? 'checked' : '' %>><span><strong><%= label %></strong><small><%= description %></small></span></label>
             <% } %>
           </div>

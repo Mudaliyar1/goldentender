@@ -1,0 +1,34 @@
+<div class="workspace-page storage-page">
+  <header class="workspace-header"><div><h1><%= title %></h1><p class="muted"><%= group.title %></p></div><a href="<%= target %>" class="button secondary">Cancel</a></header>
+  <section class="workspace-panel storage-confirm">
+    <h2><%= bulkRecords ? `Confirm bulk permanent deletion (${bulkRecords.length} items)` : 'Confirm permanent deletion' %></h2>
+    <% if (bulkRecords) { %>
+      <dl class="storage-delete-summary">
+        <div><dt>Selected items</dt><dd><%= bulkRecords.length %> items</dd></div>
+        <div><dt>Combined data size</dt><dd><%= formatBytes(totalBytes) %></dd></div>
+      </dl>
+      <ul class="storage-bulk-preview">
+        <% for (const item of bulkRecords) { %>
+          <li><strong><%= item.label %></strong><span><%= formatBytes(item.documentBytes) %></span></li>
+        <% } %>
+      </ul>
+    <% } else { %>
+      <dl class="storage-delete-summary">
+        <div><dt>Item</dt><dd><%= record.label %></dd></div>
+        <div><dt>Data size</dt><dd><%= formatBytes(record.documentBytes) %></dd></div>
+        <% if (record.detail) { %><div><dt>Details</dt><dd><%= record.detail %></dd></div><% } %>
+      </dl>
+    <% } %>
+    <p class="storage-deletion-warning"><%= group.warning %> This action cannot be undone.</p>
+    <% if (error) { %><p class="form-error" role="alert"><%= error %></p><% } %>
+    <form method="post" action="<%= bulkRecords ? `${target}/bulk-delete` : `${target}/${encodeURIComponent(String(record._id))}/delete` %>" class="storage-confirm-form">
+      <%- include('../partials/csrf') %>
+      <% if (bulkRecords) { %>
+        <input type="hidden" name="confirm" value="1">
+        <% for (const item of bulkRecords) { %><input type="hidden" name="ids" value="<%= item._id %>"><% } %>
+      <% } %>
+      <label><span>Current Super Admin password</span><input type="password" name="password" required maxlength="128" autocomplete="current-password"></label>
+      <div class="workspace-actions"><button type="submit" class="button danger"><%= bulkRecords ? `Delete ${bulkRecords.length} items permanently` : 'Delete permanently' %></button><a href="<%= target %>" class="button secondary">Cancel</a></div>
+    </form>
+  </section>
+</div>

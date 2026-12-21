@@ -1,19 +1,22 @@
 import mongoose from 'mongoose';
 import { loadConfig } from './config.js';
 import { configureDocumentScanner } from './document-scanner.js';
-import { runAttachmentScanner } from './attachments.js';
+import { cleanupAbandonedUploads, runAttachmentScanner } from './attachments.js';
 import { connectDatabase, models } from './db.js';
 import { runMailWorker } from './mail-worker.js';
 import { migrateTenderReferences } from './tender-references.js';
+import { configureMedia } from './media.js';
 
 const controller = new AbortController();
 for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => controller.abort());
 try {
   const config = configureDocumentScanner(loadConfig());
+  configureMedia(config);
   await connectDatabase(config);
   await migrateTenderReferences();
   if (!config.production) await Promise.all(models.map((model) => model.init()));
   console.log('Golden Tender worker started.');
+  await cleanupAbandonedUploads().catch(error => console.error('Attachment cleanup failed', error.code || error.name));
   await Promise.all([runMailWorker(config, controller.signal), runAttachmentScanner(config, controller.signal)]);
 } catch (error) {
   console.error('Worker startup failed', error.name, error.code || '');

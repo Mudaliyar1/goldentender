@@ -1,0 +1,47 @@
+<div class="workspace-page attendance-page">
+  <header class="workspace-header"><div><h1><%= title %></h1><p class="muted">Configure your company's weekly schedule, away timeout and holiday calendar.</p></div><div class="workspace-actions"><% if (can('attendance')) { %><a class="button secondary" href="/admin/attendance?month=<%= range.month %>">Back to attendance</a><% } %><% if (can('attendance-shifts')) { %><a class="button" href="/admin/attendance/shifts">Shifts and lunch breaks</a><% } %></div></header>
+  <% if (saved) { %><p class="settings-feedback" role="status">Attendance settings saved.</p><% } %>
+  <% if (error) { %><p class="form-error" role="alert"><%= error %></p><% } %>
+  <section class="workspace-panel settings-block">
+    <div class="panel-header"><div><h2>Company working week &amp; presence</h2><p class="muted">Select scheduled working days, daily duration and when employees are marked offline.</p></div></div>
+    <form class="attendance-policy-form" action="/admin/attendance/settings" method="post">
+      <%- include('../partials/csrf') %><input type="hidden" name="month" value="<%= range.month %>">
+      <fieldset class="attendance-week"><legend>Working days</legend><div class="attendance-day-options">
+        <% for (const index of [1,2,3,4,5,6,0]) { %><label><input type="checkbox" name="workingDays" value="<%= index %>" <%= company.policy.workingDays.includes(index) ? 'checked' : '' %>><span><%= dayNames[index] %></span></label><% } %>
+      </div></fieldset>
+      <div class="attendance-policy-fields">
+        <label class="attendance-hours-field"><span>Expected working hours without a shift</span><input type="number" name="dailyHours" min="0.25" max="24" step="0.25" required value="<%= company.policy.dailyMinutes / 60 %>"></label>
+        <label class="attendance-hours-field"><span>Mark offline after leaving the website (minutes)</span><input type="number" name="idleMinutes" min="1" max="120" step="1" required value="<%= company.policy.idleMinutes %>"><small class="muted">Staff stay online while the website tab is visible. Returning to the tab resumes presence automatically.</small></label>
+      </div>
+      <div class="workspace-actions"><button class="button" type="submit">Save work schedule</button></div>
+    </form>
+  </section>
+  <section class="workspace-panel settings-block">
+    <div class="panel-header attendance-panel-heading"><div><h2>Company holidays</h2><p class="muted">Holiday dates are excluded from scheduled working days.</p></div>
+      <form method="get" action="/admin/attendance/settings" class="workspace-actions"><label><span class="sr-only">Holiday month</span><input type="month" name="month" value="<%= range.month %>" required></label><button class="button secondary" type="submit">View month</button></form>
+    </div>
+    <form method="post" action="/admin/attendance/settings/holiday" class="attendance-holiday-form"><%- include('../partials/csrf') %>
+      <input type="hidden" name="month" value="<%= range.month %>"><input type="hidden" name="action" value="save">
+      <label><span>Holiday date</span><input type="date" name="date" value="<%= range.month %>-01" required></label>
+      <label><span>Holiday name</span><input name="name" maxlength="100" placeholder="Holiday name" required></label>
+      <button type="submit" class="button">Add holiday</button>
+    </form>
+    <h3><%= range.label %> · <%= company.holidays.length %> holidays</h3>
+    <% if (!company.holidays.length) { %><p class="empty">No company holidays configured for this month.</p><% } else { %>
+      <div class="attendance-holiday-list"><% for (const holiday of company.holidays) { %><div class="attendance-holiday-row">
+        <time datetime="<%= holiday._id %>"><%= holiday._id %></time>
+        <form method="post" action="/admin/attendance/settings/holiday" class="attendance-holiday-edit"><%- include('../partials/csrf') %><input type="hidden" name="date" value="<%= holiday._id %>"><input type="hidden" name="month" value="<%= range.month %>"><input type="hidden" name="action" value="save"><label class="sr-only" for="holiday-<%= holiday._id %>">Holiday name for <%= holiday._id %></label><input id="holiday-<%= holiday._id %>" name="name" maxlength="100" value="<%= holiday.name %>" required><button class="button secondary button-sm" type="submit">Save</button></form>
+        <form action="/admin/attendance/settings/holiday" method="post"><%- include('../partials/csrf') %><input type="hidden" name="date" value="<%= holiday._id %>"><input type="hidden" name="month" value="<%= range.month %>"><button class="button secondary button-sm danger-text" name="action" value="remove" type="submit">Remove</button></form>
+      </div><% } %></div>
+    <% } %>
+  </section>
+  <section class="workspace-panel settings-block">
+    <div class="panel-header attendance-panel-heading"><div><h2>Monthly calendar</h2><p class="muted"><%= range.label %> · <%= company.days.filter(day => day.working).length %> working days</p></div></div>
+    <div class="attendance-calendar-legend" aria-label="Calendar legend"><span><i aria-hidden="true"></i>Working day</span><span class="is-off"><i aria-hidden="true"></i>Weekly off</span><span class="is-holiday"><i aria-hidden="true"></i>Holiday</span></div>
+    <div class="attendance-calendar" role="group" aria-label="Company calendar for <%= range.label %>">
+      <% for (const name of ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']) { %><div class="attendance-calendar-weekday" aria-hidden="true"><%= name %></div><% } %>
+      <% for (let blank = 0; blank < (company.days[0].weekday + 6) % 7; blank++) { %><div class="attendance-calendar-blank" aria-hidden="true"></div><% } %>
+      <% for (const day of company.days) { %><div class="attendance-calendar-day <%= day.holiday ? 'is-holiday' : day.working ? '' : 'is-off' %><%= day.key === range.today ? ' is-today' : '' %>" aria-label="<%= day.fullLabel %>, <%= day.holiday || (day.working ? 'Working day' : 'Weekly off') %>"><strong><%= day.number %></strong><span><%= day.holiday || (day.working ? 'Working day' : 'Weekly off') %></span><i aria-hidden="true"></i></div><% } %>
+    </div>
+  </section>
+</div>

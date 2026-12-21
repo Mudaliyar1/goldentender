@@ -14,6 +14,7 @@
       <% for (const metric of summary) { %><div class="metric-card"><dt><%= metric.label %></dt><dd class="tabular"><%= metric.value.toLocaleString('en-IN') %></dd></div><% } %>
     </dl>
   <% } %>
+  <% if (path === '/salesman') { %><%- include('../partials/workspace-tools') %><% } %>
   <section class="workspace-panel">
     <form method="get" action="<%= listPath %>" class="workspace-actions">
       <label><span>Request status</span><select name="status">

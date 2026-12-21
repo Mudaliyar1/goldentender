@@ -1,0 +1,94 @@
+<div class="workspace-page storage-page">
+  <% const mayManageStorage = user.role === 'superadmin'; %>
+  <header class="workspace-header">
+    <div><h1>Storage</h1><p class="muted">See how much space is used and clean up old data</p></div>
+    <a class="button secondary" href="/admin/storage">Refresh storage</a>
+  </header>
+  <nav class="settings-tabs storage-tabs" aria-label="Storage sections">
+    <a href="/admin/storage" aria-current="page">Database storage (MongoDB)</a>
+    <a href="/admin/storage/cloudinary">Media storage (Cloudinary)</a>
+  </nav>
+  <% if (mayManageStorage && capacitySaved) { %><p class="notice" role="status">Storage limit saved.</p><% } %>
+  <% if (capacityError) { %><p class="form-error" role="alert"><%= capacityError %></p><% } %>
+
+  <section class="workspace-panel storage-overview" aria-labelledby="capacity-title">
+    <% const disk = storage.disk || storage.quota; %>
+    <div class="panel-header"><div><h2 id="capacity-title">Storage capacity</h2><p class="muted"><%= disk?.scope || 'Database account' %> · <%= storage.database %></p></div><% if (disk || storage.atlasUsed != null) { %><span class="storage-live"><span aria-hidden="true"></span>Live reading</span><% } %></div>
+    <% if (disk) { %>
+      <div class="storage-capacity-reading"><div><strong><%= formatBytes(disk.used) %></strong><span> used of <%= formatBytes(disk.capacity) %></span></div><span class="storage-capacity-percent"><%= disk.percent.toFixed(1) %>% used</span></div>
+      <meter class="storage-meter" min="0" max="100" value="<%= Math.min(100, disk.percent) %>" low="75" high="90" optimum="0" aria-label="Database storage used"><%= disk.percent.toFixed(1) %>%</meter>
+      <div class="storage-capacity-legend"><span><i aria-hidden="true"></i>Used <strong><%= formatBytes(disk.used) %></strong></span><span><i aria-hidden="true"></i>Free space <strong><%= formatBytes(disk.remaining) %></strong></span><span>Plan limit <strong><%= formatBytes(disk.capacity) %></strong></span></div>
+      <p class="storage-explainer"><%= storage.disk ? 'Total space used by your database files.' : `You have ${formatBytes(disk.remaining)} of free space left out of your ${formatBytes(disk.capacity)} limit.` %></p>
+    <% } else { %>
+      <div class="storage-capacity-reading"><div><strong><%= formatBytes(storage.atlasUsed) %></strong><span> <%= storage.atlasUsed == null ? 'storage data unavailable' : 'used on your database' %></span></div></div>
+      <p class="storage-explainer"><%= storage.atlasUsed == null ? 'Your database did not report its total limit.' : mayManageStorage ? 'Enter your database plan size below (for example 512 MB for Free or 5120 MB for Flex) to see free space left.' : 'Ask a Super Admin to set your database plan limit.' %></p>
+    <% } %>
+    <% if (mayManageStorage && !storage.disk && storage.atlasUsed != null) { %>
+      <form method="post" action="/admin/storage/capacity" class="storage-capacity-form">
+        <%- include('../partials/csrf') %>
+        <div><label for="capacity-mib">Plan limit (MB)</label><small>Enter 512 for Free plan, 5120 for Flex plan, or the MB limit shown in your database plan.</small></div>
+        <input id="capacity-mib" type="number" name="capacityMiB" min="1" max="8000000000" step="1" required value="<%= storage.configuredCapacityMiB || '' %>" placeholder="512">
+        <button type="submit" class="button secondary">Save capacity</button>
+      </form>
+    <% } %>
+    <p class="storage-time muted">Checked <%= storage.checkedAt.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) %> IST</p>
+  </section>
+
+  <% const atlas = storage.atlasUsed != null; const totalUsed = atlas ? storage.planUsage : storage.allocated; %>
+  <dl class="storage-metrics metric-grid">
+    <div class="metric-card"><dt>Total space used</dt><dd><%= formatBytes(totalUsed) %></dd><small>Content + search indexes</small></div>
+    <div class="metric-card"><dt>Saved content</dt><dd><%= formatBytes(storage.data) %></dd><small>Tenders, users, enquiries &amp; settings</small></div>
+    <div class="metric-card"><dt>Search index space</dt><dd><%= formatBytes(storage.indexes) %></dd><small>Keeps search fast (16–132 KB per section)</small></div>
+    <% if (disk) { %>
+      <div class="metric-card"><dt>Free space left</dt><dd><%= formatBytes(disk.remaining) %></dd><small>Available out of <%= formatBytes(disk.capacity) %></small></div>
+    <% } else { %>
+      <div class="metric-card"><dt>Saved items</dt><dd><%= storage.objects == null ? '—' : storage.objects.toLocaleString('en-IN') %></dd><small>Across <%= storage.collectionCount ?? '—' %> sections</small></div>
+    <% } %>
+  </dl>
+
+  <% if (cloudMedia.enabled || cloudMedia.count) { %>
+    <section class="workspace-panel storage-overview" aria-labelledby="cloud-storage-title">
+      <div class="panel-header">
+        <div><h2 id="cloud-storage-title">Cloudinary media storage</h2><p class="muted">Tender PDFs, spreadsheets, and website logos</p></div>
+        <a class="button secondary button-sm" href="/admin/storage/cloudinary">Open Cloudinary storage</a>
+      </div>
+      <dl class="storage-metrics metric-grid">
+        <div class="metric-card"><dt>Live cloud storage</dt><dd><%= formatBytes(cloudMedia.liveStorageBytes) %></dd><small>Real space used on Cloudinary</small></div>
+        <div class="metric-card"><dt>Active site files</dt><dd><%= cloudMedia.count.toLocaleString('en-IN') %></dd><small><%= formatBytes(cloudMedia.trackedBytes) %> linked to site</small></div>
+        <% if (cloudMedia.quota) { %><div class="metric-card"><dt>Free cloud space</dt><dd><%= formatBytes(cloudMedia.quota.remaining) %></dd><small>Out of <%= formatBytes(cloudMedia.quota.capacity) %> limit</small></div><% } %>
+        <% if (cloudMedia.remote?.bandwidthBytes != null) { %><div class="metric-card"><dt>Downloads this month</dt><dd><%= formatBytes(cloudMedia.remote.bandwidthBytes) %></dd><small>Monthly file download traffic</small></div><% } %>
+      </dl>
+    </section>
+  <% } %>
+
+  <details class="workspace-panel storage-guide-toggle">
+    <summary>How to read your storage numbers <span class="filter-chevron" aria-hidden="true"></span></summary>
+    <div class="storage-guide-grid">
+      <div><strong>Why do empty sections use 32–132 KB?</strong><p>Each section keeps a small lookup index so search and filters stay instant even with 0 items.</p></div>
+      <div><strong>Why doesn’t usage drop right after deleting?</strong><p>The database holds freed space ready for future records instead of shrinking files right away.</p></div>
+      <div><strong>Where are uploaded PDFs &amp; logos kept?</strong><p>Large files are stored in Cloudinary to save database space. <a href="/admin/storage/cloudinary">Open Cloudinary storage →</a></p></div>
+    </div>
+  </details>
+
+  <section class="workspace-panel" aria-labelledby="storage-breakdown-title">
+    <div class="panel-header storage-breakdown-header">
+      <div><h2 id="storage-breakdown-title">Storage by collection</h2><p class="muted"><%= storage.collectionCount == null ? 'Sections unavailable' : `${storage.collectionCount.toLocaleString('en-IN')} sections` %> · <%= storage.objects == null ? 'Count unavailable' : `${storage.objects.toLocaleString('en-IN')} saved items` %></p></div>
+    </div>
+    <% if (!storage.complete) { %><p class="notice">Some measurements could not be read from this connection. Available numbers are shown below.</p><% } %>
+    <% if (!storage.rows.length) { %><p class="empty">No storage details are available.</p><% } else { %>
+      <div class="table-wrap storage-table-wrap" role="region" aria-label="Collection storage breakdown" tabindex="0"><table class="storage-table">
+        <thead><tr><th scope="col">What is stored</th><th scope="col">Items</th><th scope="col">Content size</th><th scope="col">Search index</th><th scope="col">Total space</th><% if (mayManageStorage) { %><th scope="col">Manage</th><% } %></tr></thead>
+        <tbody><% for (const row of storage.rows) { %><tr>
+          <th scope="row"><strong><%= row.label %></strong><% if (row.hint) { %><small><%= row.hint %></small><% } %></th>
+          <td data-label="Items"><%= row.count == null ? '—' : row.count.toLocaleString('en-IN') %></td>
+          <td data-label="Content size"><%= formatBytes(row.data) %></td>
+          <td data-label="Search index"><%= formatBytes(row.indexes) %></td>
+          <% const usage = atlas ? row.planBytes : row.allocated; const total = atlas ? storage.planUsage : storage.allocated; %>
+          <td data-label="Total space"><strong><%= formatBytes(usage) %></strong><% if (total > 0 && usage != null) { const share = Math.min(100, usage / total * 100); %><meter class="storage-row-meter" min="0" max="100" value="<%= share %>" aria-label="Share of total storage"><%= share.toFixed(1) %>%</meter><% } %></td>
+          <% if (mayManageStorage) { %><td class="storage-action"><% if (row.group) { %><a class="button secondary button-sm" href="<%= groupPath(row.group) %>">Browse / delete</a><% } else { %><span class="storage-protected">Automatic</span><% } %></td><% } %>
+        </tr><% } %></tbody>
+      </table></div>
+    <% } %>
+    <p class="storage-explainer">Total space = Content size + Search index.<% if (mayManageStorage) { %> Single and bulk deletions require your Super Admin password and are recorded in Audit history.<% } %></p>
+  </section>
+</div>

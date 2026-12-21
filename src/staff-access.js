@@ -2,7 +2,7 @@ import { Router } from 'express';
 import mongoose from 'mongoose';
 import { z } from 'zod';
 import { emailField, nameField, passwordField } from './auth.js';
-import { AccessLock, accountRoles, Audit, Enquiry, Job, SavedSearch, SavedTender, User } from './db.js';
+import { AccessLock, accountRoles, AttendanceSession, AttendanceShiftAssignment, Audit, Enquiry, Job, SavedSearch, SavedTender, User } from './db.js';
 import { can, configurablePermissions, delegatedPermissions, digest, effectivePermissions, hashPassword, objectId, permissionGroups, permit, staffRoles, token, verifyPassword } from './security.js';
 import { guard } from './traffic.js';
 import { accountControls, byName, byTime, listPage, workspaceFilter } from './workspace-filters.js';
@@ -188,6 +188,8 @@ export function staffAccessRouter(config) {
       await SavedTender.deleteMany({ owner: target._id }, { session });
       await SavedSearch.deleteMany({ owner: target._id }, { session });
       await Job.deleteMany({ user: target._id }, { session });
+      await AttendanceSession.deleteMany({ user: target._id }, { session });
+      await AttendanceShiftAssignment.deleteMany({ user: target._id }, { session });
       await Enquiry.updateMany({ assignedTo: target._id }, { $unset: { assignedTo: '' } }, { session });
       await User.deleteOne({ _id: target._id }, { session });
       return target;

@@ -10,11 +10,14 @@ import mongoose from 'mongoose';
 import { accountRouter, unsubscribeRouter } from './accounts.js';
 import { formatAttachmentSize } from './attachments.js';
 import { adminRouter } from './admin.js';
+import { attendanceRouter } from './attendance.js';
+import { attendanceShiftRouter } from './attendance-shifts.js';
+import { getAttendanceIdleMs, recordAttendance } from './attendance-records.js';
 import { authRouter } from './auth.js';
 import { googleRouter } from './google-auth.js';
 import { publicRouter } from './public.js';
 import { buildJsonLd, geoMeta } from './seo.js';
-import { csrf, effectivePermissions, equalText, loadUser, requiresMfa, roleLabel, rotateSession, staffProfile, token } from './security.js';
+import { csrf, effectivePermissions, equalText, loadUser, requiresMfa, roleLabel, rotateSession, staffProfile, staffRoles, token, workspaceNavigation } from './security.js';
 import { clean, formatDate, formatDateTimeInput, formatMoney, rangeFilters, searchUrl, sortOptions, statuses, textFilters } from './tenders.js';
 import { workspaceRouter } from './workspaces.js';
 import { onboardingRouter } from './onboarding.js';
@@ -22,6 +25,8 @@ import { assignableRoles, canConfigurePermissions, canDeleteAccount, canEditRole
 import { accountStatus, accountStatusLabels } from './workspace-filters.js';
 import { readSite, sendBrandStyles, sendSiteLogo, sendSiteWordmark, siteDefaults } from './site-settings.js';
 import { createTraffic, guard } from './traffic.js';
+import { storageRouter } from './storage.js';
+import { configureMedia } from './media.js';
 
 const assetDirectory = new URL('../public/assets/', import.meta.url);
 function assetUrl(filename) {
@@ -30,6 +35,7 @@ function assetUrl(filename) {
 }
 
 export function createApp(config, options = {}) {
+  configureMedia(config, options.mediaProvider);
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', config.trustProxy);
@@ -42,6 +48,7 @@ export function createApp(config, options = {}) {
   app.locals.assets = { css: assetUrl('app.css'), js: assetUrl('app.js') };
   app.locals.staffProfile = staffProfile;
   app.locals.effectivePermissions = effectivePermissions;
+  app.locals.workspaceNavigation = workspaceNavigation;
   app.locals.formatAttachmentSize = formatAttachmentSize;
   app.locals.roleLabel = roleLabel;
   app.locals.accountStatus = accountStatus;
@@ -171,10 +178,21 @@ export function createApp(config, options = {}) {
     if (req.method === 'POST' && staffUpload && req.is('multipart/form-data')) return next();
     csrf(req, res, next);
   });
+  app.use(async (req, res, next) => {
+    const workspaceActivity = /^\/(?:admin|super-admin|staff|salesman|account)(?:\/|$)/i.test(req.path) && req.get('x-attendance-refresh') !== '1';
+    if (req.user && staffRoles.includes(req.user.role) && (workspaceActivity || req.path === '/api/attendance/presence' || req.path === '/logout')) {
+      res.locals.attendanceIdleMs = await getAttendanceIdleMs();
+      if (workspaceActivity) await recordAttendance(req, req.user, { idleMs: res.locals.attendanceIdleMs });
+    }
+    next();
+  });
   app.use(authRouter(config));
   app.use(staffInviteRouter());
   app.use(googleRouter(config, options.googleClient));
   app.use(workspaceRouter());
+  app.use(attendanceShiftRouter());
+  app.use(attendanceRouter());
+  app.use(storageRouter());
   app.use(onboardingRouter(config));
   app.use('/account', accountRouter(config));
   app.use('/admin', adminRouter(config));
@@ -186,7 +204,7 @@ export function createApp(config, options = {}) {
   });
   app.use((error, _req, res, next) => {
     if (res.headersSent) return next(error);
-    const status = error.name === 'MulterError' ? 422 : Number.isInteger(error.status) && error.status >= 400 && error.status < 500 ? error.status : 500;
+    const status = error.name === 'MulterError' ? 422 : Number.isInteger(error.status) && ((error.status >= 400 && error.status < 500) || error.status === 503) ? error.status : 500;
     if (status === 500) console.error('Request failed', { requestId: res.locals.requestId, type: error.name, code: error.code });
     if (/^\/api(?:\/|$)/i.test(_req.path)) {
       return res.status(status).json({ error: status === 500 ? 'Internal server error' : 'Request failed', requestId: res.locals.requestId });

@@ -3,6 +3,7 @@ import { Secret } from 'otpauth';
 import { z } from 'zod';
 import { User } from './db.js';
 import { requestOrigin } from './config.js';
+import { recordAttendance } from './attendance-records.js';
 import { queueAccountEmail, queueVerificationCode, verificationMinutes, verifyEmailCode } from './mail.js';
 import { authenticatorFilter, digest, finishSession, hashPassword, mfaUserFields, objectId, requiresMfa, rotateSession, saveSession, seal,
   staffProfile, unseal, verifiedAuthenticatorStep, verifyPassword } from './security.js';
@@ -82,11 +83,14 @@ export function authRouter(config) {
     await traffic.loginSuccess(email.data);
     return signIn(req, res, user);
   });
-  router.post('/logout', (req, res, next) => req.session.destroy((error) => {
-    if (error) return next(error);
-    res.clearCookie('gt.sid');
-    res.redirect(303, '/');
-  }));
+  router.post('/logout', async (req, res, next) => {
+    await recordAttendance(req, req.user, { closing: true, idleMs: res.locals.attendanceIdleMs });
+    req.session.destroy((error) => {
+      if (error) return next(error);
+      res.clearCookie('gt.sid');
+      res.redirect(303, '/');
+    });
+  });
 
   router.post('/recover', ...mailLimits, async (req, res) => {
     const parsed = emailField.safeParse(req.body?.email);

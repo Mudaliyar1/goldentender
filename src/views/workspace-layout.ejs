@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en-IN">
 <%- include('partials/head', { description: site.siteName + ' staff workspace' }) %>
-<body class="workspace-body view-<%= view %>"<% if (['staff', 'admin'].includes(user.role)) { %> data-workspace-access="<%= effectivePermissions(user).join(',') %>"<% } %>>
+<body class="workspace-body view-<%= view %>" data-attendance-csrf="<%= formToken() %>"<% if (['staff', 'admin'].includes(user.role)) { %> data-workspace-access="<%= effectivePermissions(user).join(',') %>"<% } %>>
   <a class="skip" href="#main">Skip to content</a>
   <div class="workspace-frame">
     <header class="workspace-topbar">

@@ -1,0 +1,35 @@
+<div class="workspace-page attendance-page attendance-shifts-page">
+  <header class="workspace-header">
+    <div><h1><%= title %></h1><p class="muted">Manage shift timings, scheduled lunch breaks and employee assignments. All times are IST.</p></div>
+    <div class="workspace-actions"><% if (can('attendance-settings')) { %><a class="button secondary" href="/admin/attendance/settings">Attendance settings</a><% } %><a class="button" href="/admin/attendance/shifts/new">Create shift</a></div>
+  </header>
+  <% if (saved) { %><p class="settings-feedback" role="status">Shift configuration saved.</p><% } %>
+  <section class="workspace-panel attendance-default-shift">
+    <div><h2>Company default shift</h2><p class="muted">Applies to employees without an individual shift assignment.</p></div>
+    <% if (companyShift) { %><dl class="attendance-default-facts"><div><dt>Shift</dt><dd><%= companyShift.name %></dd></div><div><dt>Work timing</dt><dd><%= shiftTimeLabel(companyShift) %></dd></div><div><dt>Lunch</dt><dd><%= shiftLunchLabel(companyShift) %></dd></div></dl>
+    <% } else { %><p class="muted">No default shift configured. Accounts without a shift use the existing daily work target.</p><% } %>
+    <a class="button secondary" href="/admin/attendance/shifts/assign/company">Set default shift</a>
+  </section>
+  <section class="workspace-panel attendance-register attendance-shift-library">
+    <div class="panel-header"><div><h2>Shift library</h2><p class="muted">Create reusable schedules and select an effective date when changing timings.</p></div></div>
+    <% if (!shifts.length) { %><p class="empty">No shifts created yet. Create the first shift to start assigning working hours and lunch breaks.</p><% } else { %>
+    <div class="attendance-shift-cards">
+      <% for (const shift of shifts) { const timing = shift.current || shift.upcoming; %><article class="attendance-shift-card">
+        <div class="attendance-shift-card-heading"><h3><%= shift.name %></h3><span class="attendance-day-status <%= shift.archivedAt ? '' : 'is-present' %>"><%= shift.archivedAt ? 'Archived' : shift.current ? 'Available' : 'Scheduled' %></span></div>
+        <% if (timing) { %><dl><div><dt>Shift timing</dt><dd><%= shiftTimeLabel(timing) %></dd></div><div><dt>Lunch break</dt><dd><%= shiftLunchLabel(timing) %></dd></div><div><dt>Regular work target</dt><dd><%= minutesLabel(shiftMinutes(timing)) %></dd></div></dl><% } %>
+        <% if (shift.upcoming) { %><p class="muted attendance-shift-date">Next schedule: <%= shift.upcoming.effectiveFrom %></p><% } %>
+        <div class="workspace-actions"><a class="button secondary button-sm" href="/admin/attendance/shifts/<%= shift._id %>/edit">Edit shift</a><form method="post" action="/admin/attendance/shifts/<%= shift._id %>/status"><%- include('../partials/csrf') %><button class="button secondary button-sm" type="submit" name="action" value="<%= shift.archivedAt ? 'restore' : 'archive' %>"><%= shift.archivedAt ? 'Restore' : 'Archive' %></button></form></div>
+      </article><% } %>
+    </div><p class="attendance-note muted">Archiving prevents new assignments. Employees with existing assignments retain their schedule until reassigned.</p><% } %>
+  </section>
+  <section class="workspace-panel attendance-register attendance-shift-employees">
+    <div class="panel-header attendance-panel-heading"><div><h2>Employee assignments</h2><p class="muted">Assign a different shift to individual employees. Changes start on the effective date selected.</p></div></div>
+    <form method="get" action="/admin/attendance/shifts" class="attendance-shift-search"><label><span>Search employee</span><input type="search" name="q" value="<%= q %>" placeholder="Name, email or employee ID" maxlength="100"></label><button type="submit" class="button secondary">Search</button><% if (q) { %><a href="/admin/attendance/shifts" class="button secondary">Clear</a><% } %></form>
+    <% if (!employees.length) { %><p class="empty">No matching employees.</p><% } else { %>
+      <div class="table-card"><div class="table-wrap" role="region" aria-label="Employee shift assignments" tabindex="0"><table class="attendance-table"><thead><tr><th scope="col">Employee</th><th scope="col">Assigned shift</th><th scope="col">Work timing</th><th scope="col">Lunch break</th><th scope="col">Action</th></tr></thead><tbody>
+        <% for (const employee of employees) { %><tr><th scope="row"><%= employee.name %><small><%= roleLabel(employee.role) %><%= employee.employeeId ? ' · ' + employee.employeeId : '' %></small><small><%= employee.email %></small></th><td data-label="Assigned shift"><strong><%= employee.shift?.name || 'No shift assigned' %></strong><% if (employee.shift) { %><small><%= employee.shift.assignmentSource %></small><% } %></td><td data-label="Work timing"><%= shiftTimeLabel(employee.shift) %></td><td data-label="Lunch break"><%= shiftLunchLabel(employee.shift) %></td><td class="attendance-cell-action"><a class="button secondary button-sm" href="/admin/attendance/shifts/assign/<%= employee._id %>">Assign shift</a></td></tr><% } %>
+      </tbody></table></div></div>
+      <nav class="pagination" aria-label="Employee assignment pages"><% if (pagination.previous) { %><a class="button secondary button-sm" href="<%= pagination.previous %>">Previous</a><% } %><span class="muted">Page <%= pagination.page %> of <%= pagination.pages %> · <%= count %> employees</span><% if (pagination.next) { %><a class="button secondary button-sm" href="<%= pagination.next %>">Next</a><% } %></nav>
+    <% } %>
+  </section>
+</div>

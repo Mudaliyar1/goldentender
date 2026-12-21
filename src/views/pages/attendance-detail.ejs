@@ -1,0 +1,109 @@
+<div class="workspace-page attendance-page attendance-detail" data-attendance-report>
+  <header class="workspace-header">
+    <div><h1><%= title %></h1><p class="muted"><%= employee.name %> · <%= roleLabel(employee.role) %><%= employee.employeeId ? ' · ' + employee.employeeId : '' %></p></div>
+    <div class="workspace-actions"><span data-attendance-live="presence" class="attendance-presence <%= onLunch ? 'is-lunch' : online ? 'is-online' : '' %>"><span aria-hidden="true"></span><%= onLunch ? 'On lunch' : online ? 'Online now' : 'Offline' %></span><% if (!personal) { %><a class="button secondary" href="/admin/attendance?month=<%= range.month %>">Back to attendance</a><% if (can('attendance-shifts')) { %><a class="button secondary" href="/admin/attendance/shifts/assign/<%= employee._id %>">Assign shift</a><% } %><% } %></div>
+  </header>
+  <div class="attendance-date-toolbar">
+    <div><h2>Day overview</h2><p class="muted">View work time and attendance for a specific day.</p></div>
+    <form class="attendance-date-form" method="get" action="<%= listPath %>#day-activity"><label><span>Choose date</span><input type="date" name="date" value="<%= selectedDate %>" required></label><button type="submit" class="button">View date</button><% if (selectedDate !== range.today) { %><a class="button secondary" href="<%= listPath %>?date=<%= range.today %>#day-activity">Today</a><% } %></form>
+  </div>
+  <% if (dayActivity) { %>
+    <section id="day-activity" class="workspace-panel attendance-day-panel" data-attendance-live="day">
+      <div class="panel-header attendance-panel-heading">
+        <div>
+          <h2>Activity for <%= dayActivity.day.fullLabel %></h2>
+          <p class="muted"><%= dayActivity.day.holiday || (dayActivity.day.working ? 'Working day' : 'Weekly off') %> · <span class="attendance-day-status <%= dayActivity.day.present ? 'is-present' : dayActivity.day.status === 'No activity' ? 'is-missed' : '' %>"><%= dayActivity.day.status %></span></p>
+        </div>
+        <div class="workspace-actions">
+          <% if (dayActivity.prevDate) { %><a class="button secondary button-sm" href="<%= listPath %>?month=<%= range.month %>&date=<%= dayActivity.prevDate %>#day-activity">Previous day</a><% } %>
+          <% if (dayActivity.nextDate) { %><a class="button secondary button-sm" href="<%= listPath %>?month=<%= range.month %>&date=<%= dayActivity.nextDate %>#day-activity">Next day</a><% } %>
+        </div>
+      </div>
+      <% const day = dayActivity.day; const shift = day.schedule.shift; %>
+      <dl class="attendance-shift-overview">
+        <div><dt>Assigned shift</dt><dd><%= shift?.name || 'No shift assigned' %></dd><small><%= shift ? shiftTimeLabel(shift) : 'Company work target applies' %></small></div>
+        <div><dt>Scheduled lunch</dt><dd><%= shiftLunchLabel(shift) %></dd><small><%= shift ? shift.assignmentSource : 'Configure a shift to set lunch hours' %></small></div>
+        <div><dt>Work target for this date</dt><dd><%= workDuration(day.schedule.scheduledMs) %></dd><small><%= day.working ? 'Scheduled workday' : day.holiday || 'Weekly off' %></small></div>
+      </dl>
+      <dl class="attendance-hours-grid">
+        <div class="attendance-work-total"><dt>Regular work</dt><dd><%= workDuration(day.regularMs, true) %></dd><small>Within regular work hours</small></div>
+        <div class="attendance-overtime-total"><dt>Overtime</dt><dd><%= workDuration(day.overtimeMs, true) %></dd><small><%= shift ? 'Work outside scheduled hours' : 'Requires an assigned shift' %></small></div>
+        <div class="attendance-total-work"><dt>Recorded work time</dt><dd><%= workDuration(day.workedMs, true) %></dd><small>Regular work + overtime</small></div>
+        <div class="attendance-lunch-total"><dt>Lunch break</dt><dd><%= workDuration(day.lunchMs, true) %></dd><small>Elapsed scheduled lunch</small></div>
+      </dl>
+      <dl class="attendance-day-info">
+        <div><dt>Inactive time</dt><dd class="tabular"><%= workDuration(day.inactiveMs, true) %></dd></div>
+        <div><dt>First sign-in</dt><dd class="tabular"><%= dayTime(dayActivity.day.login, dayActivity.day) %></dd></div>
+        <div><dt>Last sign-out</dt><dd class="tabular"><%= dayTime(dayActivity.day.logout, dayActivity.day) %></dd></div>
+        <div><dt>First activity</dt><dd class="tabular"><%= dayTime(dayActivity.day.firstActivity, dayActivity.day) %></dd></div>
+        <div><dt>Last activity</dt><dd class="tabular"><%= dayTime(dayActivity.day.lastActivity, dayActivity.day) %></dd></div>
+      </dl>
+      <div class="attendance-day-split <%= !dayActivity.actions.length ? 'is-empty-actions' : '' %>">
+        <div>
+          <div class="attendance-section-label"><h3>Active work timeline</h3><span class="muted"><%= dayActivity.windows.length %> <%= dayActivity.windows.length === 1 ? 'period' : 'periods' %></span></div>
+          <p class="attendance-timeline-help muted">Times shown in IST. Scheduled lunch is a break whether the employee is online or away.</p>
+          <% if (!dayActivity.windows.length) { %><p class="empty">No active sessions recorded on <%= dayActivity.day.fullLabel %>.</p><% } else { %>
+            <ul class="attendance-timeline" aria-label="Activity periods on <%= dayActivity.day.fullLabel %>">
+              <% for (const win of dayActivity.windows) { %>
+                <li class="attendance-period <%= !win.durationMs ? 'is-instant' : win.workType === 'overtime' ? 'is-overtime' : win.workType === 'lunch' ? 'is-lunch' : win.workType === 'inactive' ? 'is-inactive' : 'is-active' %>"><div class="attendance-period-info"><span class="attendance-period-type"><span aria-hidden="true"></span><%= !win.durationMs ? 'Activity detected' : win.workType === 'regular' ? 'Regular work' : win.workType === 'overtime' ? 'Overtime' : win.workType === 'lunch' ? 'Scheduled lunch' : win.workType === 'inactive' ? 'Inactive' : 'Active' %></span><strong><%= activityTimeRange(win.from, win.to) %></strong><% if (win.continuedFromPreviousDay) { %><small>Session started before midnight</small><% } %><% if (win.workType === 'lunch') { %><small>Scheduled break</small><% } %></div><span class="attendance-period-length"><%= win.durationMs ? workDuration(win.durationMs, true) : 'Instant' %></span></li>
+              <% } %>
+            </ul>
+          <% } %>
+        </div>
+        <div id="recorded-actions">
+          <div class="attendance-section-label"><h3>Recorded workspace actions</h3><span class="muted"><%= dayActivity.actionCount %> recorded</span></div>
+          <% if (!dayActivity.actions.length) { %><p class="empty">No workspace actions recorded on this day.</p><% } else { %>
+            <ul class="attendance-actions-log" aria-label="Logged actions on <%= dayActivity.day.fullLabel %>">
+              <% for (const item of dayActivity.actions) { %><li><time class="tabular" datetime="<%= item.createdAt.toISOString() %>"><%= timeLabel(item.createdAt) %></time><div><strong><%= formatAction(item.action) %></strong><% if (item.detail || item.target) { %><small><%= item.detail || item.target %></small><% } %></div></li><% } %>
+            </ul>
+            <% if (dayActivity.actionPagination.pages > 1) { %><nav class="pagination" aria-label="Recorded action pages"><% if (dayActivity.actionPagination.previous) { %><a class="button secondary button-sm" href="<%= dayActivity.actionPagination.previous %>">Previous</a><% } %><span class="muted">Page <%= dayActivity.actionPagination.page %> of <%= dayActivity.actionPagination.pages %></span><% if (dayActivity.actionPagination.next) { %><a class="button secondary button-sm" href="<%= dayActivity.actionPagination.next %>">Next</a><% } %></nav><% } %>
+          <% } %>
+        </div>
+      </div>
+    </section>
+  <% } %>
+  <div class="attendance-monthbar">
+    <div><h2>Month overview</h2><p class="muted"><%= range.label %> · Indian Standard Time</p></div>
+    <form class="attendance-date-form" method="get" action="<%= listPath %>"><label><span>Attendance month</span><input type="month" name="month" value="<%= range.month %>" required></label><button type="submit" class="button secondary">View month</button></form>
+  </div>
+  <dl class="metric-grid attendance-metrics attendance-eight-metrics" data-attendance-live="summary">
+    <div class="metric-card"><dt>Regular work this month</dt><dd><%= workDuration(record.regularMs) %></dd></div>
+    <div class="metric-card attendance-overtime-metric"><dt>Overtime this month</dt><dd><%= workDuration(record.overtimeMs) %></dd></div>
+    <div class="metric-card"><dt>Total work this month</dt><dd><%= workDuration(record.workedMs) %></dd></div>
+    <div class="metric-card"><dt>Scheduled lunch time</dt><dd><%= workDuration(record.lunchMs) %></dd></div>
+    <div class="metric-card"><dt>Days present</dt><dd><%= record.present %></dd></div>
+    <div class="metric-card"><dt>Days without activity</dt><dd><%= record.missed %></dd></div>
+    <div class="metric-card"><dt>Scheduled workdays</dt><dd><%= record.workingDays %></dd><small><%= record.holidays %> company holidays</small></div>
+    <div class="metric-card"><dt>Monthly work target</dt><dd><%= workDuration(record.scheduledMs) %></dd></div>
+  </dl>
+  <section class="workspace-panel attendance-month-panel" data-attendance-live="month">
+    <div class="panel-header attendance-panel-heading"><div><h2>Daily attendance</h2><p class="muted">Default target without a shift <%= duration(company.policy.dailyMinutes) %> · Away timeout <%= company.policy.idleMinutes %>m · All times in IST</p></div><span class="muted attendance-auto-refresh">Live updates every 5 seconds</span></div>
+    <div class="table-card"><div class="table-wrap" role="region" aria-label="Daily attendance calendar" tabindex="0"><table class="attendance-table attendance-days">
+      <thead><tr><th scope="col">Date</th><th scope="col">Schedule</th><th scope="col">Attendance</th><th scope="col">First sign-in</th><th scope="col">Last sign-out</th><th scope="col">First / last activity</th><th scope="col">Work time</th><th scope="col">Activity</th></tr></thead>
+      <tbody><% for (const day of record.days) { %><tr class="<%= day.key === selectedDate ? 'attendance-selected-row' : day.key === range.today ? 'attendance-today' : '' %>">
+        <th scope="row"><a class="attendance-date-link" href="<%= listPath %>?month=<%= range.month %>&date=<%= day.key %>#day-activity"><%= day.label %></a><% if (day.key === range.today) { %><small>Today</small><% } %></th>
+        <td data-label="Schedule"><%= day.holiday || (day.working ? 'Working day' : 'Weekly off') %><% if (day.schedule.shift) { %><small><%= day.schedule.shift.name %></small><% } %></td>
+        <td data-label="Attendance"><span class="attendance-day-status <%= day.present ? 'is-present' : day.status === 'No activity' ? 'is-missed' : '' %>"><%= day.status %></span></td>
+        <td data-label="First sign-in" class="tabular attendance-desktop-only"><%= timeLabel(day.login) %></td><td data-label="Last sign-out" class="tabular attendance-desktop-only"><%= timeLabel(day.logout) %></td>
+        <td data-label="First / last activity" class="tabular attendance-desktop-only"><%= day.firstActivity ? `${timeLabel(day.firstActivity)} – ${timeLabel(day.lastActivity)}` : '—' %></td>
+        <td data-label="Work time" class="attendance-work-cell"><strong><%= workDuration(day.workedMs) %></strong><small>Regular <%= workDuration(day.regularMs) %></small><small class="attendance-overtime-text">OT <%= workDuration(day.overtimeMs) %></small></td>
+        <td class="attendance-cell-action"><a class="button secondary button-sm" href="<%= listPath %>?month=<%= range.month %>&date=<%= day.key %>#day-activity">Inspect day</a></td>
+      </tr><% } %></tbody>
+    </table></div></div>
+    <p class="attendance-note muted">Regular work is recorded within scheduled work hours. Work outside assigned shifts and on scheduled days off counts as overtime. Scheduled lunch is counted as lunch even when the employee is away. Work and inactive totals exclude lunch. Overnight shifts follow the schedule on the day the shift starts.</p>
+  </section>
+  <section class="workspace-panel attendance-session-panel" data-attendance-live="sessions">
+    <div class="panel-header"><h2>Session history</h2></div>
+    <% if (!sessions.length) { %><p class="empty">No attendance sessions were recorded for this month.</p><% } else { %>
+      <div class="table-card"><div class="table-wrap" role="region" aria-label="Sign-in and sign-out history" tabindex="0"><table class="attendance-table">
+        <thead><tr><th scope="col">Sign-in</th><th scope="col">Last observed activity</th><th scope="col">Sign-out</th><th scope="col">Current status</th><th scope="col">Recorded website time</th></tr></thead>
+        <tbody><% for (const session of sessions) { %><tr>
+          <td data-label="Sign-in"><%= dateTimeLabel(session.loginAt) %></td><td data-label="Last observed activity"><%= dateTimeLabel(session.lastSeenAt) %></td><td data-label="Sign-out"><%= session.signedOutAt ? dateTimeLabel(session.signedOutAt) : 'Not recorded' %></td>
+          <td data-label="Current status"><span class="attendance-presence <%= session.onLunch ? 'is-lunch' : session.online ? 'is-online' : '' %>"><span aria-hidden="true"></span><%= session.signedOutAt ? 'Signed out' : session.onLunch ? 'On lunch' : session.online ? 'Online' : 'Offline' %></span></td>
+          <td data-label="Recorded website time" class="tabular"><%= workDuration(session.trackedMs) %></td>
+        </tr><% } %></tbody>
+      </table></div></div>
+    <% } %>
+    <p class="attendance-note muted">Session history shows raw website time. Daily and monthly work summaries combine overlapping sessions and account for scheduled shifts and lunch breaks.</p>
+  </section>
+</div>

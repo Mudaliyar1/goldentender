@@ -5,31 +5,15 @@
 %>
 <nav class="workspace-nav" aria-label="Workspace">
   <% link('Dashboard', profile.home, path === profile.home); %>
-  <% if (['tenders','imports','directory','depts','categories','enquiries','client-submit'].some(can)) { %><div class="workspace-nav-group">
-    <p>Operations</p>
-    <% if (can('tenders')) { link('Tenders', '/admin/tenders', (path === '/admin/tenders' && !oldView) || path.startsWith('/admin/tenders/')); link('Old tenders', '/admin/tenders?lifecycle=old', oldView); } %>
-    <% if (can('imports')) { link('Imports', '/admin/imports'); } %>
-    <% if (can('directory')) { link('Directory', '/admin/directory'); } %>
-    <% if (can('depts')) { link('Depts', '/admin/depts'); } %>
-    <% if (can('categories')) { link('Categories', '/admin/categories'); } %>
-    <% if (can('enquiries')) { link('Enquiries', '/admin/enquiries'); } %>
-    <% if (can('client-submit')) { link('Manage clients', '/staff/clients'); } %>
-  </div><% } %>
-  <% if (['accounts','team','client-review','salesmen','content','services','audit','settings'].some(can)) { %>
+  <% for (const group of workspaceNavigation(user, path, oldView)) { %>
     <div class="workspace-nav-group">
-      <p>Management</p>
-      <% if (can('accounts')) { link('Accounts', '/admin/accounts'); } %>
-      <% if (can('team')) { link('Staff access', '/admin/team'); } %>
-      <% if (can('client-review')) { link('Client requests', '/admin/client-requests'); } %>
-      <% if (can('salesmen')) { link('Salesmen', '/admin/salesmen'); } %>
-      <% if (can('content')) { link('Public content', '/admin/content'); } %>
-      <% if (can('services')) { link('Services page', '/admin/services'); } %>
-      <% if (can('audit')) { link('Audit history', '/admin/audit'); } %>
-      <% if (can('settings')) { link('Website settings', '/admin/settings'); } %>
+      <p><%= group.title %></p>
+      <% for (const item of group.links) { link(item.label, item.href, item.active); } %>
     </div>
   <% } %>
   <div class="workspace-nav-group">
     <p>Personal</p>
+    <% link('My attendance', '/staff/attendance'); %>
     <% link('My account', '/account'); %>
   </div>
 </nav>

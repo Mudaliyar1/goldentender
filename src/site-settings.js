@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import multer from 'multer';
 import sharp from 'sharp';
 import { z } from 'zod';
@@ -7,6 +9,7 @@ import { csrf, permit } from './security.js';
 import { guard } from './traffic.js';
 import { urlSafe } from './tenders.js';
 import { auditable, missingEntry, workspaceError } from './workspace-data.js';
+import { allowsLegacyMedia, cloudMediaEnabled, discardCloudMedia, mediaMatches, mediaUnavailable, openCloudMedia, queueCloudMedia, removeBrandingVersion, retainCloudMedia, stageCloudMedia } from './media.js';
 
 const id = 'site';
 const route = '/admin/settings';
@@ -157,8 +160,17 @@ function sendBrandImage(kind) {
     if (!/^[a-f0-9]{64}$/.test(version)) return res.status(404).end();
     const bytes = kind + 'Bytes';
     const record = await SiteSettings.findOne({ _id: id, [kind + 'Version']: version }).select('+' + bytes);
-    if (!record?.[bytes]) return res.status(404).end();
-    res.type('image/webp').set('Cache-Control', 'public, max-age=31536000, immutable').send(record[bytes]);
+    if (!record) return res.status(404).end();
+    let stream;
+    if (record[kind + 'Media'] && req.method !== 'HEAD') {
+      try { stream = await openCloudMedia(record[kind + 'Media'], version); }
+      catch { if (!record[bytes]) return res.status(503).end(); }
+    }
+    if (!record[kind + 'Media'] && !record[bytes]) return res.status(404).end();
+    res.type('image/webp').set('Cache-Control', 'public, max-age=31536000, immutable');
+    if (req.method === 'HEAD') return res.end();
+    if (stream) return pipeline(stream, res);
+    return res.send(record[bytes]);
   };
 }
 export const sendSiteLogo = sendBrandImage('logo');
@@ -200,6 +212,30 @@ function brandRevision(body) {
 
 function brandConflict() {
   return workspaceError(409, 'Website settings changed. Reload the page before saving again.');
+}
+
+const imageKinds = ['logo', 'wordmark'];
+const mediaReferences = record => imageKinds.map(kind => record?.[kind + 'Media']).filter(Boolean);
+
+async function brandImageSnapshot(record) {
+  const images = {}, staged = [];
+  try {
+    for (const kind of imageKinds) {
+      const version = record?.[kind + 'Version'];
+      if (!version) continue;
+      images[kind + 'Version'] = version;
+      if (record[kind + 'Media'] && await mediaMatches(record[kind + 'Media'], version)) { images[kind + 'Media'] = record[kind + 'Media']; continue; }
+      const bytes = record[kind + 'Bytes'];
+      if (!bytes?.length) throw workspaceError(409, 'A branding image is unavailable. Upload it again before saving or restoring a version.');
+      if (cloudMediaEnabled()) {
+        const asset = await stageCloudMedia(Readable.from([bytes]), { filename: kind + '.webp', size: bytes.length, resourceType: 'image', purpose: 'branding' });
+        images[kind + 'Media'] = asset.mediaAsset;
+        staged.push(asset.mediaAsset);
+      } else if (allowsLegacyMedia()) images[kind + 'Bytes'] = bytes;
+      else throw mediaUnavailable();
+    }
+    return { images, staged };
+  } catch (error) { await discardCloudMedia(staged); throw error; }
 }
 
 export function registerSiteSettings(router) {
@@ -302,63 +338,60 @@ export function registerSiteSettings(router) {
     if (!name || name.length > 80) errors.versionName = 'Enter a version name of up to 80 characters.';
     if (Object.keys(errors).length) return render(res, { ...res.locals.site, ...values, versionName: name }, errors, 422, '', 'logo');
     const revision = brandRevision(req.body);
-    await auditable(req, 'site.brand-version.saved', async session => {
-      const current = await SiteSettings.findById(id).select('+logoBytes +wordmarkBytes').session(session);
-      if ((current?.revision ?? 0) !== revision) throw brandConflict();
-      const images = {};
-      for (const kind of ['logo', 'wordmark']) {
-        const version = current?.[kind + 'Version'];
-        const bytes = current?.[kind + 'Bytes'];
-        if (version && !bytes?.length) throw workspaceError(409, 'A current branding image is unavailable. Upload it again before saving a version.');
-        if (version) Object.assign(images, { [kind + 'Version']: version, [kind + 'Bytes']: bytes });
-      }
-      const counter = await AccessLock.findOneAndUpdate({ _id: 'branding-version' }, { $inc: { revision: 1 } },
-        { upsert: true, returnDocument: 'after', session }).lean();
-      const [saved] = await BrandingVersion.create([{ number: counter.revision, name, settings: values, actor: req.user._id, ...images }], { session });
-      return saved._id;
-    });
+    const current = await SiteSettings.findById(id).select('+logoBytes +wordmarkBytes');
+    if ((current?.revision ?? 0) !== revision) throw brandConflict();
+    const { images, staged } = await brandImageSnapshot(current);
+    try {
+      await auditable(req, 'site.brand-version.saved', async session => {
+        const latest = await SiteSettings.findById(id, 'revision').session(session);
+        if ((latest?.revision ?? 0) !== revision) throw brandConflict();
+        await retainCloudMedia(mediaReferences(images), session);
+        const counter = await AccessLock.findOneAndUpdate({ _id: 'branding-version' }, { $inc: { revision: 1 } },
+          { upsert: true, returnDocument: 'after', session }).lean();
+        const [saved] = await BrandingVersion.create([{ number: counter.revision, name, settings: values, actor: req.user._id, ...images }], { session });
+        return saved._id;
+      });
+    } finally { await discardCloudMedia(staged); }
     res.redirect(303, route + '?tab=logo&saved=brand-version#branding-versions');
   });
   router.post('/settings/logo/versions/:id/restore', access, guard('STAFF_WRITE'), async (req, res) => {
     const revision = brandRevision(req.body);
+    const saved = await BrandingVersion.findById(req.params.id).select('+logoBytes +wordmarkBytes');
+    if (!saved) throw missingEntry();
+    const { images, staged } = await brandImageSnapshot(saved);
+    let previous = [];
     try {
       await auditable(req, 'site.brand-version.restored', async session => {
-        const saved = await BrandingVersion.findById(req.params.id).select('+logoBytes +wordmarkBytes').session(session);
-        if (!saved) throw missingEntry();
-        const settings = Object.fromEntries(brandFields.map(key => [key, saved.settings[key] ?? siteDefaults[key]]));
+        if (!await BrandingVersion.exists({ _id: saved._id }).session(session)) throw missingEntry();
+        const current = await SiteSettings.findById(id, 'logoMedia wordmarkMedia').session(session);
+        previous = mediaReferences(current);
+        const settings = { ...Object.fromEntries(brandFields.map(key => [key, saved.settings[key] ?? siteDefaults[key]])), ...images };
         const unset = {};
-        for (const kind of ['logo', 'wordmark']) {
-          const version = saved[kind + 'Version'];
-          const bytes = saved[kind + 'Bytes'];
-          if (version) {
-            if (!bytes?.length) throw workspaceError(409, 'An image in this branding version is unavailable.');
-            settings[kind + 'Version'] = version;
-            settings[kind + 'Bytes'] = bytes;
-          } else {
-            unset[kind + 'Version'] = '';
-            unset[kind + 'Bytes'] = '';
-          }
-        }
+        for (const kind of imageKinds) for (const suffix of ['Version', 'Bytes', 'Media']) if (!(kind + suffix in images)) unset[kind + suffix] = '';
         if (!settings.wordmarkVersion) settings.wordmarkMode = 'text';
+        await retainCloudMedia(mediaReferences(images), session);
         const update = { $set: settings, $inc: { revision: 1 } };
         if (Object.keys(unset).length) update.$unset = unset;
         const result = await SiteSettings.updateOne({ _id: id, revision }, update, { upsert: revision === 0, session });
         if (!result.matchedCount && !result.upsertedCount) throw brandConflict();
+        await queueCloudMedia(previous, session);
         return saved._id;
       });
     } catch (error) {
       if (error.code === 11000) throw brandConflict();
       throw error;
-    }
+    } finally { await discardCloudMedia([...staged, ...previous]); }
     res.redirect(303, route + '?tab=logo&saved=brand-restored');
   });
   router.post('/settings/logo/versions/:id/delete', access, guard('STAFF_WRITE'), async (req, res) => {
     if (req.body.confirm !== 'yes') throw workspaceError(422, 'Confirm that you want to delete the branding version.');
+    let removed;
     await auditable(req, 'site.brand-version.deleted', async session => {
-      const removed = await BrandingVersion.deleteOne({ _id: req.params.id }, { session });
-      if (!removed.deletedCount) throw missingEntry();
+      removed = await removeBrandingVersion(req.params.id, session);
+      if (!removed) throw missingEntry();
       return req.params.id;
     });
+    await discardCloudMedia(mediaReferences(removed));
     res.redirect(303, route + '?tab=logo&saved=brand-deleted#branding-versions');
   });
   for (const kind of ['logo', 'wordmark']) {
@@ -366,6 +399,7 @@ export function registerSiteSettings(router) {
     const label = wordmark ? 'text PNG' : 'logo';
     const versionField = kind + 'Version';
     const bytesField = kind + 'Bytes';
+    const mediaField = kind + 'Media';
     router.post('/settings/' + kind, access, guard('UPLOAD'), upload.single(kind), csrf, async (req, res) => {
       const file = req.file;
       let bytes;
@@ -380,22 +414,40 @@ export function registerSiteSettings(router) {
         const message = wordmark ? 'Choose a valid, static PNG text image up to 2 MB.' : 'Choose a valid, static PNG, JPEG or WebP logo up to 2 MB.';
         return render(res, res.locals.site, { [kind]: message }, 422, '', 'logo');
       }
-      const values = { [versionField]: createHash('sha256').update(bytes).digest('hex'), [bytesField]: bytes };
+      const values = { [versionField]: createHash('sha256').update(bytes).digest('hex') };
+      let staged;
+      if (cloudMediaEnabled()) {
+        req.setTimeout(120_000);
+        try { staged = (await stageCloudMedia(Readable.from([bytes]), { filename: kind + '.webp', size: bytes.length, resourceType: 'image', purpose: 'branding' })).mediaAsset; }
+        catch (error) { return render(res, res.locals.site, { [kind]: error.publicMessage || 'Cloudinary could not store the image.' }, 503, '', 'logo'); }
+        values[mediaField] = staged;
+      } else if (allowsLegacyMedia()) values[bytesField] = bytes;
+      else return render(res, res.locals.site, { [kind]: mediaUnavailable().publicMessage }, 503, '', 'logo');
       if (wordmark) Object.assign(values, { wordmarkMode: 'image', showSiteName: true });
-      await auditable(req, 'site.' + kind + '.updated', async session => {
-        await SiteSettings.updateOne({ _id: id }, { $set: values, $inc: { revision: 1 } }, { upsert: true, session });
-        return id;
-      });
+      let previous;
+      try {
+        await auditable(req, 'site.' + kind + '.updated', async session => {
+          previous = (await SiteSettings.findById(id, mediaField).session(session))?.[mediaField];
+          await retainCloudMedia([staged], session);
+          await SiteSettings.updateOne({ _id: id }, { $set: values, $unset: { [staged ? bytesField : mediaField]: '' }, $inc: { revision: 1 } }, { upsert: true, session });
+          await queueCloudMedia([previous], session);
+          return id;
+        });
+      } finally { await discardCloudMedia([staged, previous]); }
       res.redirect(303, route + '?tab=logo&saved=logo');
     });
     router.post('/settings/' + kind + '/remove', access, guard('UPLOAD'), async (req, res) => {
       if (req.body.confirm !== 'yes') return render(res, res.locals.site, { [kind]: 'Confirm that you want to remove the current ' + label + '.' }, 422, '', 'logo');
+      let previous;
       await auditable(req, 'site.' + kind + '.removed', async session => {
-        const change = { $unset: { [versionField]: '', [bytesField]: '' }, $inc: { revision: 1 } };
+        previous = (await SiteSettings.findById(id, mediaField).session(session))?.[mediaField];
+        const change = { $unset: { [versionField]: '', [bytesField]: '', [mediaField]: '' }, $inc: { revision: 1 } };
         if (wordmark) change.$set = { wordmarkMode: 'text' };
         const result = await SiteSettings.updateOne({ _id: id, [versionField]: { $type: 'string' } }, change, { session });
+        if (result.modifiedCount) await queueCloudMedia([previous], session);
         return result.modifiedCount ? id : null;
       });
+      await discardCloudMedia([previous]);
       res.redirect(303, route + '?tab=logo&saved=logo');
     });
   }
