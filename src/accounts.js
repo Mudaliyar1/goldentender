@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { Secret } from 'otpauth';
-import { SavedSearch, SavedTender, Tender, User } from './db.js';
+import { SavedSearch, SavedTender, Subscriber, Tender, User } from './db.js';
 import { clean, listFields, publicNotice, publicScope, readFilters } from './tenders.js';
 import { authenticatorFilter, equalText, finishSession, mfaUserFields, objectId, requireUser, saveSession, seal, unseal,
   unsubscribeSignature, verifiedAuthenticatorStep, verifyPassword } from './security.js';
@@ -169,6 +169,29 @@ export function unsubscribeRouter(config) {
   router.post(path, guard('UNSUBSCRIBE'), signed, async (req, res) => {
     await User.updateOne({ _id: req.params.id }, { $set: { alerts: false } });
     res.page('message', { title: 'Tender alerts turned off', message: 'You can re-enable optional alerts in account settings.' });
+  });
+  const subscriberPath = '/unsubscribe/subscriber/:id/:signature';
+  function signedSubscriber(req, res, next) {
+    const { id, signature } = req.params;
+    if (!objectId(id) || !equalText(signature, unsubscribeSignature(`subscriber:${id}`, config.sessionSecret))) {
+      return res.status(404).page('message', { title: 'Link unavailable', message: 'This unsubscribe link is unavailable.' });
+    }
+    next();
+  }
+  router.get(subscriberPath, signedSubscriber, (req, res) => res.page('form', {
+    title: 'Unsubscribe from website tender updates',
+    action: `/unsubscribe/subscriber/${req.params.id}/${req.params.signature}`,
+    fields: [],
+    submit: 'Unsubscribe',
+    noCsrf: true,
+  }));
+  router.post(subscriberPath, guard('UNSUBSCRIBE'), signedSubscriber, async (req, res) => {
+    await Subscriber.updateOne({ _id: req.params.id }, { $set: { status: 'unsubscribed', unsubscribedAt: new Date() } });
+    res.page('message', {
+      title: 'Unsubscribed from website updates',
+      message: 'You will no longer receive website tender digest or announcement emails.',
+      link: { href: '/tenders', text: 'Browse tenders' },
+    });
   });
   return router;
 }

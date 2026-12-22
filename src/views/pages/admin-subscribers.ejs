@@ -1,0 +1,107 @@
+<div class="workspace-page workspace-dashboard">
+  <header class="workspace-header">
+    <div>
+      <h1><%= title %></h1>
+      <p>Visitors who subscribed via the website footer for tender digests and important updates.</p>
+    </div>
+    <div class="workspace-actions">
+      <a class="button secondary" href="/admin/subscribers/export.csv<%= exportQuery ? '?' + exportQuery : '' %>">Export CSV</a>
+      <form method="post" action="/admin/subscribers/send-digest">
+        <%- include('../partials/csrf') %>
+        <button class="button" type="submit">Send latest tender digest</button>
+      </form>
+    </div>
+  </header>
+
+  <% if (noticeMessage) { %>
+    <p class="settings-feedback" role="status"><%= noticeMessage %></p>
+  <% } %>
+
+  <dl class="metric-grid">
+    <% for (const metric of summary) { %>
+      <div class="metric-card">
+        <dt><%= metric.label %></dt>
+        <dd class="tabular"><%= metric.value.toLocaleString('en-IN') %></dd>
+      </div>
+    <% } %>
+  </dl>
+
+  <section class="workspace-panel reading" aria-labelledby="subscriber-broadcast-heading">
+    <div class="panel-header">
+      <div>
+        <h2 id="subscriber-broadcast-heading">Send announcement to active subscribers</h2>
+        <p class="muted">Queues a notice to every active subscriber with an automatic one-click unsubscribe link.</p>
+      </div>
+    </div>
+    <% if (broadcastError) { %><p class="form-error" role="alert"><%= broadcastError %></p><% } %>
+    <form method="post" action="/admin/subscribers/broadcast" class="stack-form">
+      <%- include('../partials/csrf') %>
+      <label>
+        <span>Email subject</span>
+        <input type="text" name="subject" maxlength="140" required value="<%= broadcastValues.subject %>" placeholder="e.g. New Infrastructure &amp; PWD Tenders This Week">
+      </label>
+      <label>
+        <span>Message</span>
+        <textarea name="body" rows="4" maxlength="3000" required placeholder="Share highlights of newly published tenders, closing deadlines, or platform updates."><%= broadcastValues.body %></textarea>
+      </label>
+      <div>
+        <button class="button" type="submit">Queue announcement email</button>
+      </div>
+    </form>
+  </section>
+
+  <%- include('../partials/workspace-filters', { filterTitle: 'Filter subscribers' }) %>
+
+  <% if (!records.length) { %>
+    <p class="empty">No subscriber records match these filters.</p>
+  <% } else { %>
+    <form id="bulk-subscriber-delete" method="post" action="/admin/subscribers/bulk-delete" class="bulk-toolbar">
+      <%- include('../partials/csrf') %>
+      <button type="submit" class="button secondary button-sm danger-text" data-bulk-submit="subscriber-bulk">Delete selected</button>
+      <span class="muted" data-bulk-count="subscriber-bulk"></span>
+    </form>
+    <div class="table-card">
+      <div class="table-wrap" tabindex="0" role="region" aria-label="Subscribers table">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col" class="check-col"><input type="checkbox" aria-label="Select all subscribers on this page" data-select-all="subscriber-bulk"></th>
+              <th scope="col">Email</th>
+              <th scope="col">Status</th>
+              <th scope="col">Source</th>
+              <th scope="col">Subscribed</th>
+              <th scope="col">Last digest</th>
+              <th scope="col">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            <% for (const row of records) { %>
+              <tr>
+                <td class="check-col"><input type="checkbox" form="bulk-subscriber-delete" name="ids" value="<%= row._id %>" aria-label="Select <%= row.email %>" data-bulk-item="subscriber-bulk"></td>
+                <th scope="row"><%= row.email %></th>
+                <td><span class="badge badge-<%= row.status === 'active' ? 'published' : 'rejected' %>"><%= row.status %></span></td>
+                <td><%= row.source || 'footer' %></td>
+                <td class="tabular"><%= formatDate(row.consentAt || row.createdAt) %></td>
+                <td class="tabular"><%= row.lastDigestAt ? formatDate(row.lastDigestAt) : 'Not sent yet' %></td>
+                <td>
+                  <div class="workspace-row-actions">
+                    <form method="post" action="/admin/subscribers/<%= row._id %>/status">
+                      <%- include('../partials/csrf') %>
+                      <button type="submit" class="button secondary button-sm"><%= row.status === 'active' ? 'Unsubscribe' : 'Reactivate' %></button>
+                    </form>
+                    <form method="post" action="/admin/subscribers/<%= row._id %>/delete">
+                      <%- include('../partials/csrf') %>
+                      <button type="submit" class="button secondary button-sm danger-text">Delete</button>
+                    </form>
+                  </div>
+                </td>
+              </tr>
+            <% } %>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  <% } %>
+
+  <%- include('../partials/workspace-pagination') %>
+</div>

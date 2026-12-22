@@ -1,7 +1,7 @@
 <% if (pager && (pager.previous || pager.next)) { %>
   <nav class="pagination" aria-label="Register pages">
     <% if (pager.previous) { %><a href="<%= pager.previous %>" class="button secondary">Previous</a><% } %>
-    <span class="muted tabular">Page <%= pager.page %></span>
+    <span class="muted tabular">Page <%= pager.page %><% if (pager.pages) { %> of <%= pager.pages %><% } %><% if (typeof pager.total === 'number') { %> · <%= pager.total.toLocaleString('en-IN') %> records<% } %></span>
     <% if (pager.next) { %><a href="<%= pager.next %>" class="button secondary">Next</a><% } %>
   </nav>
 <% } %>

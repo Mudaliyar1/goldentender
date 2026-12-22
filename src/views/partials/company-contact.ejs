@@ -1,4 +1,4 @@
-<% if (site.legalName || site.address || site.phone || site.contactEmail || site.gstin || site.supportHours || site.mapUrl || site.whatsapp) { %>
+<% if (site.legalName || site.address || site.phone || site.contactEmail || site.gstin || site.supportHours || site.mapUrl) { %>
   <div class="company-contact">
     <% if (site.legalName && site.legalName !== site.siteName) { %><strong><%= site.legalName %></strong><% } %>
     <% if (site.address) { %><address class="preserve"><%= site.address %></address><% } %>
@@ -7,9 +7,21 @@
     <% if (site.supportHours) { %><span>Support hours · <%= site.supportHours %></span><% } %>
     <% if (site.gstin) { %><span>GSTIN · <%= site.gstin %></span><% } %>
     <% if (site.mapUrl) { %><a href="<%= site.mapUrl %>" rel="noopener noreferrer">Directions</a><% } %>
-    <% if (site.whatsapp) { %><a href="<%= site.whatsappUrl %>" rel="noopener noreferrer">WhatsApp support</a><% } %>
   </div>
 <% } %>
-<% if (site.profiles.length) { %><nav class="company-social" aria-label="Social profiles">
-  <% for (const profile of site.profiles) { %><a href="<%= profile.url %>" rel="noopener noreferrer"><%= profile.label %></a><% } %>
-</nav><% } %>
+<% if (site.whatsapp || site.profiles.length) { %>
+  <nav class="company-social" aria-label="Social profiles">
+    <% if (site.whatsapp) { %>
+      <a class="social-icon-link social-icon-whatsapp" href="<%= site.whatsappUrl %>" target="_blank" rel="noopener noreferrer" aria-label="WhatsApp" title="Chat on WhatsApp">
+        <%- include('social-icon', { name: 'whatsapp' }) %>
+        <span class="sr-only">WhatsApp support</span>
+      </a>
+    <% } %>
+    <% for (const profile of site.profiles) { %>
+      <a class="social-icon-link" href="<%= profile.url %>" target="_blank" rel="noopener noreferrer" aria-label="<%= profile.label %>" title="<%= profile.label %>">
+        <%- include('social-icon', { name: profile.key }) %>
+        <span class="sr-only"><%= profile.label %></span>
+      </a>
+    <% } %>
+  </nav>
+<% } %>

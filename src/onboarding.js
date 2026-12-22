@@ -1,29 +1,28 @@
 import { rm } from 'node:fs/promises';
 import { Router } from 'express';
 import { z } from 'zod';
-import { emailField, nameField } from './auth.js';
+import { emailField, locationField, nameField, phoneField, phonePatternHtml } from './auth.js';
 import { AccessLock, ClientRequest, Job, User } from './db.js';
-import { commitContentMediaStaging, discardAttachments, paymentProofUpload, preparePaymentImage, sendContentMedia } from './attachments.js';
+import { commitContentMediaStaging, discardAttachments, paymentProofUpload, preparePaymentImage, purgeContentMediaFiles, sendContentMedia } from './attachments.js';
 import { dayInIndia, queueClientWelcome } from './mail.js';
 import { findActivePlan, formatInrPrice, readPricing } from './pricing.js';
 import { can, csrf, hashPassword, objectId, permit, requireUser, staffProfile } from './security.js';
 import { guard } from './traffic.js';
 import { createStaffInvitation, staffGrants } from './staff-access.js';
 import { auditable, missingEntry, workspaceError } from './workspace-data.js';
-import { listPage } from './workspace-filters.js';
+import { byTime, clientRequestControls, listPage, workspaceFilter } from './workspace-filters.js';
 
 const passwordPattern = '(?=.*[A-Z])(?=.*[a-z])(?=.*[0-9]).{8,128}';
 const password = z.string().regex(new RegExp(`^${passwordPattern}(?![\\s\\S])`, 'u'));
 const passwordHint = 'Use 8 to 128 characters, including an uppercase letter, a lowercase letter and a number.';
-const phone = z.string().trim().regex(/^\+?[\d ()-]{7,24}$/).refine((value) => value.replace(/\D/g, '').length >= 7);
-const contact = { email: emailField, phone, state: nameField, city: nameField };
+const contact = { email: emailField, phone: phoneField, state: locationField, city: locationField };
 const optional = (field) => z.preprocess((value) => typeof value === 'string' && !value.trim() ? undefined : value, field.optional());
 const clientInput = z.object({ ...contact, firstName: nameField, lastName: nameField, businessName: nameField, paymentNote: optional(z.string().trim().max(500)) });
 const salesmanInput = z.object({ ...contact, name: nameField, password });
 const accountInput = clientInput.extend({
-  businessName: optional(nameField), phone: optional(phone), state: optional(nameField), city: optional(nameField),
+  businessName: optional(nameField), phone: optional(phoneField), state: optional(locationField), city: optional(locationField),
 });
-const contactFields = [['email', 'Email address', 'email', 254], ['phone', 'Phone number', 'tel', 25], ['state', 'State'], ['city', 'City']];
+const contactFields = [['email', 'Email address', 'email', 254], ['phone', 'Phone number', 'tel', 24], ['state', 'State'], ['city', 'City']];
 const clientFields = [['firstName', 'First name'], ['lastName', 'Last name'], ['businessName', 'Business name'], ...contactFields];
 const salesmanFields = [['name', 'Full name'], ...contactFields, ['password', 'Password', 'password', 128]];
 const requiredAccountFields = ['firstName', 'lastName', 'email'];
@@ -35,7 +34,6 @@ const accountsPath = '/admin/accounts';
 const requestsPath = '/admin/client-requests';
 const salesPath = '/admin/salesmen';
 const ownPath = '/staff/clients';
-const states = ['pending', 'approved', 'rejected'];
 const submitAccess = [requireUser, permit('client-submit')];
 const staffPricingAccess = [requireUser, (req, res, next) => staffProfile(req.user) ? next()
   : res.status(403).page('message', { title: 'Access unavailable', message: 'Pricing plans are only available inside staff and salesman dashboards.' })];
@@ -43,7 +41,6 @@ const reviewAccess = [requireUser, permit('client-review')];
 const salesAccess = [requireUser, permit('salesmen')];
 const accountAccess = [requireUser, permit('accounts')];
 const write = guard('STAFF_WRITE');
-const newest = { createdAt: -1, _id: -1 };
 const clientFieldsProjection = 'firstName lastName businessName email phone city state status source plan paymentNote paymentProof calledAt submittedBy createdAt';
 const formActions = {
   [ownPath + '/new']: { returnPath: ownPath, submit: 'Send for approval', callLog: true },
@@ -86,17 +83,62 @@ async function metrics(submittedBy) {
   return [...counts.slice(0, 2), { label: 'Clients called', value: called[0]?.value || 0 }, ...counts.slice(2)];
 }
 
-async function requestList(req, path, scope) {
-  const status = states.includes(req.query.status) ? req.query.status : '';
-  const page = await listPage({ model: ClientRequest, filter: { ...scope, ...(status ? { status } : {}) },
-    fields: clientFieldsProjection, sort: newest, query: req.query, panel: { path, values: status ? { status } : {} } });
-  return { ...page, filterStatus: status };
+const filterCollator = new Intl.Collator('en-IN', { sensitivity: 'base', numeric: true });
+const cleanDistinct = (values) => [...new Set(values.filter((v) => typeof v === 'string' && v.trim()).map((v) => v.trim()))].sort(filterCollator.compare);
+
+async function requestList(req, path, scope, { showSubmitter = false } = {}) {
+  const [rawSubmitterIds, rawStates, rawCities, rawPlans] = await Promise.all([
+    showSubmitter ? ClientRequest.distinct('submittedBy', scope) : Promise.resolve([]),
+    ClientRequest.distinct('state', scope),
+    ClientRequest.distinct('city', scope),
+    ClientRequest.distinct('plan.name', scope),
+  ]);
+  const submitterIds = rawSubmitterIds.filter(Boolean);
+  const submitters = submitterIds.length
+    ? await User.find({ _id: { $in: submitterIds } }, 'name email employeeId').sort({ name: 1, _id: 1 }).lean()
+    : [];
+  const controls = clientRequestControls({
+    submitters,
+    states: cleanDistinct(rawStates),
+    cities: cleanDistinct(rawCities),
+    plans: cleanDistinct(rawPlans),
+    showSubmitter,
+  });
+  const { panel, values, filter } = workspaceFilter(req.query, path, controls, scope);
+  const page = await listPage({ model: ClientRequest, filter, fields: clientFieldsProjection,
+    sort: byTime('createdAt', values.sort), query: req.query, panel, size: 20 });
+  const rowSubmitterIds = [...new Set(page.records.map((row) => row.submittedBy && String(row.submittedBy)).filter(Boolean))];
+  const extraUsers = showSubmitter || !rowSubmitterIds.length ? []
+    : await User.find({ _id: { $in: rowSubmitterIds } }, 'name email employeeId').lean();
+  const submitterMap = new Map([...submitters, ...extraUsers].map((user) => [String(user._id), user]));
+  return {
+    ...page,
+    records: page.records.map((row) => ({ ...row, submittedByInfo: row.submittedBy ? submitterMap.get(String(row.submittedBy)) || null : null })),
+    workspaceFilters: panel,
+    filterStatus: values.status || '',
+  };
+}
+
+function clientNotice(query) {
+  if (query.submitted === '1') return 'Client request submitted successfully.';
+  if (query.revoked === '1') return 'Pending client request revoked and removed.';
+  if (query.deleted === '1') return 'Client request deleted permanently.';
+  if (typeof query.deletedCount === 'string' && /^\d{1,4}$/.test(query.deletedCount) && Number(query.deletedCount) > 0) {
+    const count = Number(query.deletedCount);
+    return `${count} reviewed client request${count === 1 ? '' : 's'} deleted permanently.`;
+  }
+  return '';
+}
+
+function selectedRequestIds(body) {
+  const raw = Array.isArray(body?.ids) ? body.ids : typeof body?.ids === 'string' ? [body.ids] : [];
+  return [...new Set(raw.filter((id) => objectId(id)))];
 }
 
 function showForm(res, title, action, fields, values = {}, error = '', status = 200, roles = [], extra = {}) {
   const safeValues = { ...values };
   delete safeValues.password;
-  return res.status(status).page('onboarding-form', { title, action, fields, values: safeValues, error, passwordPattern, passwordHint, callLog: false,
+  return res.status(status).page('onboarding-form', { title, action, fields, values: safeValues, error, passwordPattern, passwordHint, phonePatternHtml, callLog: false,
     roles, plans: [], paymentProofOption: false, formatInrPrice, ...extra, ...formActions[action] });
 }
 
@@ -154,7 +196,7 @@ export function onboardingRouter(config) {
     const [summary, data] = await Promise.all([
       metrics(req.user._id), requestList(req, '/salesman', { submittedBy: req.user._id }),
     ]);
-    res.page('client-requests', { title: 'Salesman dashboard', ...data, summary, review: false, listPath: ownPath, person: null, formatInrPrice, submitted: req.query.submitted === '1' });
+    res.page('client-requests', { title: 'Salesman dashboard', ...data, summary, review: false, listPath: '/salesman', person: null, formatInrPrice, noticeMessage: clientNotice(req.query), deleteAction: ownPath + '/bulk-delete', returnTo: 'salesman' });
   });
 
   const renderStaffPricing = (req, res, { pricing, selectedPlan, values = {}, error = '', status = 200 }) => res.status(status).page('pricing', {
@@ -239,7 +281,7 @@ export function onboardingRouter(config) {
 
   router.get(ownPath, ...submitAccess, async (req, res) => {
     const data = await requestList(req, ownPath, { submittedBy: req.user._id });
-    res.page('client-requests', { title: 'Manage clients', ...data, summary: [], review: false, listPath: ownPath, person: null, formatInrPrice, submitted: req.query.submitted === '1' });
+    res.page('client-requests', { title: 'Manage clients', ...data, summary: [], review: false, listPath: ownPath, person: null, formatInrPrice, noticeMessage: clientNotice(req.query), deleteAction: ownPath + '/bulk-delete', returnTo: 'clients' });
   });
 
   router.get(ownPath + '/new', ...submitAccess, async (_req, res) => {
@@ -313,12 +355,107 @@ export function onboardingRouter(config) {
       { _id: entryId(req), submittedBy: req.user._id, calledAt: null }, { $set: { calledAt: new Date() } },
     );
     if (!result.matchedCount && !await ClientRequest.exists({ _id: req.params.id, submittedBy: req.user._id })) throw missingEntry();
-    res.redirect(303, ownPath);
+    res.redirect(303, req.body?.returnTo === 'salesman' ? '/salesman' : ownPath);
+  });
+  router.post(ownPath + '/:id/revoke', ...submitAccess, write, async (req, res) => {
+    const id = entryId(req);
+    const existing = await ClientRequest.findOne({ _id: id, submittedBy: req.user._id }, 'status').lean();
+    if (!existing) throw missingEntry();
+    if (existing.status !== 'pending') throw workspaceError(409, 'Only pending client requests can be revoked.');
+    let files = [];
+    await auditable(req, 'client.revoked', async (session) => {
+      const removed = await ClientRequest.findOneAndDelete({ _id: id, submittedBy: req.user._id, status: 'pending' }, { session }).select('paymentProof').lean();
+      if (!removed) throw workspaceError(409, 'This request can no longer be revoked.');
+      if (removed.paymentProof) {
+        files = [removed.paymentProof];
+        await purgeContentMediaFiles(files, session);
+      }
+      return id;
+    });
+    await discardAttachments(files);
+    const dest = req.body?.returnTo === 'salesman' ? '/salesman?revoked=1' : ownPath + '?revoked=1';
+    return res.redirect(303, dest);
+  });
+  router.post(ownPath + '/:id/delete', ...submitAccess, write, async (req, res) => {
+    const id = entryId(req);
+    const existing = await ClientRequest.findOne({ _id: id, submittedBy: req.user._id }, 'status').lean();
+    if (!existing) throw missingEntry();
+    if (existing.status === 'pending') throw workspaceError(409, 'Pending requests cannot be deleted. Revoke a pending request instead.');
+    let files = [];
+    await auditable(req, 'client.deleted', async (session) => {
+      const removed = await ClientRequest.findOneAndDelete({ _id: id, submittedBy: req.user._id, status: { $in: ['approved', 'rejected'] } }, { session }).select('paymentProof').lean();
+      if (!removed) throw workspaceError(409, 'Only approved or rejected requests can be deleted.');
+      if (removed.paymentProof) {
+        files = [removed.paymentProof];
+        await purgeContentMediaFiles(files, session);
+      }
+      return id;
+    });
+    await discardAttachments(files);
+    const dest = req.body?.returnTo === 'salesman' ? '/salesman?deleted=1' : ownPath + '?deleted=1';
+    return res.redirect(303, dest);
+  });
+  router.post(ownPath + '/bulk-delete', ...submitAccess, write, async (req, res) => {
+    const ids = selectedRequestIds(req.body);
+    const back = req.body?.returnTo === 'salesman' ? '/salesman' : ownPath;
+    if (!ids.length) return res.redirect(303, back);
+    const pendingCount = await ClientRequest.countDocuments({ _id: { $in: ids }, submittedBy: req.user._id, status: 'pending' });
+    if (pendingCount) throw workspaceError(409, 'Pending requests cannot be deleted. Deselect pending items or revoke them first.');
+    let files = [];
+    let removedCount = 0;
+    await auditable(req, 'client.bulk-deleted', async (session) => {
+      const filter = { _id: { $in: ids }, submittedBy: req.user._id, status: { $in: ['approved', 'rejected'] } };
+      const rows = await ClientRequest.find(filter, 'paymentProof').session(session).lean();
+      files = rows.map((row) => row.paymentProof).filter(Boolean);
+      await purgeContentMediaFiles(files, session);
+      const result = await ClientRequest.deleteMany(filter, { session });
+      removedCount = result.deletedCount || 0;
+      return `${removedCount} records`;
+    });
+    await discardAttachments(files);
+    return res.redirect(303, `${back}?deletedCount=${removedCount}`);
   });
 
   router.get(requestsPath, ...reviewAccess, async (req, res) => {
-    const data = await requestList(req, requestsPath, {});
-    res.page('client-requests', { title: 'Client requests', ...data, summary: [], review: true, listPath: requestsPath, person: null, formatInrPrice, submitted: false });
+    const data = await requestList(req, requestsPath, {}, { showSubmitter: true });
+    res.page('client-requests', { title: 'Client requests', ...data, summary: [], review: true, listPath: requestsPath, person: null, formatInrPrice, noticeMessage: clientNotice(req.query), deleteAction: requestsPath + '/bulk-delete', returnTo: 'requests' });
+  });
+  router.post(requestsPath + '/bulk-delete', ...reviewAccess, write, async (req, res) => {
+    const ids = selectedRequestIds(req.body);
+    if (!ids.length) return res.redirect(303, requestsPath);
+    const pendingCount = await ClientRequest.countDocuments({ _id: { $in: ids }, status: 'pending' });
+    if (pendingCount) throw workspaceError(409, 'Pending requests cannot be deleted. Approve or reject them first.');
+    let files = [];
+    let removedCount = 0;
+    await auditable(req, 'client.bulk-deleted', async (session) => {
+      const filter = { _id: { $in: ids }, status: { $in: ['approved', 'rejected'] } };
+      const rows = await ClientRequest.find(filter, 'paymentProof').session(session).lean();
+      files = rows.map((row) => row.paymentProof).filter(Boolean);
+      await purgeContentMediaFiles(files, session);
+      const result = await ClientRequest.deleteMany(filter, { session });
+      removedCount = result.deletedCount || 0;
+      return `${removedCount} records`;
+    });
+    await discardAttachments(files);
+    return res.redirect(303, `${requestsPath}?deletedCount=${removedCount}`);
+  });
+  router.post(requestsPath + '/:id/delete', ...reviewAccess, write, async (req, res) => {
+    const id = entryId(req);
+    const existing = await ClientRequest.findById(id, 'status').lean();
+    if (!existing) throw missingEntry();
+    if (existing.status === 'pending') throw workspaceError(409, 'Pending requests cannot be deleted. Approve or reject the request first.');
+    let files = [];
+    await auditable(req, 'client.deleted', async (session) => {
+      const removed = await ClientRequest.findOneAndDelete({ _id: id, status: { $in: ['approved', 'rejected'] } }, { session }).select('paymentProof').lean();
+      if (!removed) throw workspaceError(409, 'Only approved or rejected requests can be deleted.');
+      if (removed.paymentProof) {
+        files = [removed.paymentProof];
+        await purgeContentMediaFiles(files, session);
+      }
+      return id;
+    });
+    await discardAttachments(files);
+    return res.redirect(303, requestsPath + '?deleted=1');
   });
   router.get(requestsPath + '/:id/proof', ...reviewAccess, async (req, res) => {
     const row = await ClientRequest.findById(entryId(req), 'paymentProof').lean();
@@ -326,7 +463,7 @@ export function onboardingRouter(config) {
     return sendContentMedia(res, row.paymentProof, { inline: true });
   });
   async function showReview(req, res, error = '', status = 200) {
-    const row = await ClientRequest.findById(entryId(req)).populate('submittedBy', 'name employeeId').lean();
+    const row = await ClientRequest.findById(entryId(req)).populate('submittedBy', 'name email employeeId role').lean();
     if (!row) throw missingEntry();
     const delivery = row.client ? await Job.findOne({ user: row.client, kind: 'client-welcome' }, 'status').lean() : null;
     return res.status(status).page('client-review', { title: 'Review client request', row, error, passwordPattern, passwordHint, delivery, formatInrPrice });
@@ -390,7 +527,7 @@ export function onboardingRouter(config) {
     if (!person) throw missingEntry();
     const listPath = salesPath + '/' + id;
     const [summary, data] = await Promise.all([metrics(person._id), requestList(req, listPath, { submittedBy: person._id })]);
-    res.page('client-requests', { title: person.name, ...data, summary, review: true, listPath, person, formatInrPrice, submitted: false });
+    res.page('client-requests', { title: person.name, ...data, summary, review: true, listPath, person, formatInrPrice, noticeMessage: clientNotice(req.query), deleteAction: requestsPath + '/bulk-delete', returnTo: 'requests' });
   });
   return router;
 }

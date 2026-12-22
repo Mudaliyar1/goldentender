@@ -1,7 +1,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { createHmac, randomInt, randomUUID } from 'node:crypto';
 import mongoose from 'mongoose';
-import { Job, SavedSearch, Tender, User } from './db.js';
+import { Job, SavedSearch, Subscriber, Tender, User } from './db.js';
 import { digest, equalText, hashPassword, seal, token, unseal, unsubscribeSignature } from './security.js';
 import { publicNotice, publicScope, readFilters, tenderQuery } from './tenders.js';
 import { readSite } from './site-settings.js';
@@ -12,6 +12,9 @@ export const verificationMinutes = 15;
 const accountPriority = 10;
 const codeKind = 'verification-code';
 const clientWelcome = 'client-welcome';
+const subscriberWelcome = 'subscriber-welcome';
+const subscriberDigest = 'subscriber-digest';
+const subscriberBroadcast = 'subscriber-broadcast';
 const codeHash = (config, challenge, code) => createHmac('sha256', config.sessionSecret)
   .update(`verify-email:${challenge}:${code}`).digest('hex');
 
@@ -100,10 +103,131 @@ export async function findAlertMatches(config, now = new Date()) {
   }
 }
 
+export async function queueSubscriberWelcome(subscriber, config, now = new Date()) {
+  if (!subscriber?._id || subscriber.status !== 'active') return;
+  const stamp = subscriber.consentAt ? new Date(subscriber.consentAt).getTime() : now.getTime();
+  const key = `${subscriberWelcome}:${subscriber._id}:${stamp}`;
+  try {
+    await Job.updateOne({ key }, { $setOnInsert: {
+      key, kind: subscriberWelcome, subscriber: subscriber._id, nextAt: now,
+      expiresAt: new Date(now.getTime() + 7 * 24 * 60 * min), priority: accountPriority, channel: config.mailTransport,
+    } }, { upsert: true });
+  } catch (error) { if (error.code !== 11000) throw error; }
+}
+
+const formatTenderDate = (date) => date ? new Intl.DateTimeFormat('en-IN', {
+  dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata',
+}).format(date) + ' IST' : 'See tender page';
+
+export async function queueSubscriberDigests(config, now = new Date(), { manual = false } = {}) {
+  const scope = { ...publicScope(now), status: 'open', demo: false, deletedAt: null };
+  const latest = await Tender.find(scope, 'publishedAt').sort({ publishedAt: -1, _id: -1 }).limit(1).lean();
+  if (!latest.length) return 0;
+  const latestPublishedAt = latest[0].publishedAt;
+  const firstDigestAfter = new Date(now.getTime() - 24 * 60 * min);
+  const nextDigestAfter = new Date(now.getTime() - 7 * 24 * 60 * min);
+  const query = manual
+    ? { status: 'active' }
+    : {
+      status: 'active',
+      $or: [
+        { lastDigestAt: null, consentAt: { $lte: firstDigestAfter } },
+        { lastDigestAt: { $exists: false }, consentAt: { $lte: firstDigestAfter } },
+        { lastDigestAt: { $lte: nextDigestAfter } },
+      ],
+    };
+  const cursor = Subscriber.find(query, '_id consentAt lastDigestAt').lean().cursor();
+  let queued = 0;
+  const bucket = manual ? `${dayInIndia(now)}:${now.getTime()}` : dayInIndia(now);
+  for await (const sub of cursor) {
+    const since = sub.lastDigestAt || sub.consentAt;
+    if (!manual && since && latestPublishedAt && latestPublishedAt <= since) continue;
+    const key = `${subscriberDigest}:${sub._id}:${bucket}`;
+    try {
+      const res = await Job.updateOne({ key }, { $setOnInsert: {
+        key, kind: subscriberDigest, subscriber: sub._id, nextAt: now,
+        expiresAt: new Date(now.getTime() + 7 * 24 * 60 * min), priority: 0, channel: config.mailTransport,
+      } }, { upsert: true });
+      if (res.upsertedCount) {
+        await Subscriber.updateOne({ _id: sub._id }, { $set: { lastDigestAt: now } });
+        queued += 1;
+      }
+    } catch (error) { if (error.code !== 11000) throw error; }
+  }
+  return queued;
+}
+
+export async function queueSubscriberBroadcast({ subject, body }, config, now = new Date()) {
+  const subscribers = await Subscriber.find({ status: 'active' }, '_id').lean();
+  if (!subscribers.length) return 0;
+  const payload = seal(JSON.stringify({ subject, body }), config.sessionSecret, 'mail-token');
+  const stamp = now.getTime();
+  const expiresAt = new Date(now.getTime() + 7 * 24 * 60 * min);
+  const docs = subscribers.map((sub) => ({
+    key: `${subscriberBroadcast}:${sub._id}:${stamp}`,
+    kind: subscriberBroadcast,
+    subscriber: sub._id,
+    payload,
+    nextAt: now,
+    expiresAt,
+    priority: 5,
+    channel: config.mailTransport,
+  }));
+  await Job.insertMany(docs, { ordered: false }).catch((error) => { if (error.code !== 11000) throw error; });
+  return subscribers.length;
+}
+
 export const dayInIndia = (date) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata',
   year: 'numeric', month: '2-digit', day: '2-digit' }).format(date);
 
 async function messageFor(job, config) {
+  if ([subscriberWelcome, subscriberDigest, subscriberBroadcast].includes(job.kind)) {
+    const sub = await Subscriber.findOne({ _id: job.subscriber, status: 'active' }, 'email').lean();
+    if (!sub) return null;
+    const { siteName } = await readSite();
+    const unsubscribe = `${config.origin}/unsubscribe/subscriber/${sub._id}/${unsubscribeSignature(`subscriber:${sub._id}`, config.sessionSecret)}`;
+    const headers = { 'List-Unsubscribe': `<${unsubscribe}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' };
+    if (job.kind === subscriberWelcome) {
+      return {
+        to: sub.email,
+        subject: `Subscribed to ${siteName} tender updates`,
+        text: `You are subscribed to ${siteName} tender updates.\n\n`
+          + `Browse live tenders: ${config.origin}/tenders\n`
+          + `View bid support plans: ${config.origin}/pricing\n\n`
+          + `Unsubscribe anytime: ${unsubscribe}`,
+        headers,
+      };
+    }
+    if (job.kind === subscriberDigest) {
+      const now = new Date();
+      const notices = await Tender.find({ ...publicScope(now), status: 'open', demo: false, deletedAt: null },
+        'title slug reference referenceHistory publicReference authority state city closingDate closingAt')
+        .sort({ publishedAt: -1, _id: -1 }).limit(6).lean();
+      if (!notices.length) return null;
+      const lines = notices.map((record, index) => {
+        const visible = publicNotice(record);
+        const location = [visible.city, visible.state].filter(Boolean).join(', ');
+        return `${index + 1}. ${visible.title}\n`
+          + `   Ref: ${visible.publicReference || 'See notice'}${visible.authority ? ` · ${visible.authority}` : ''}${location ? ` · ${location}` : ''}\n`
+          + `   Closing: ${formatTenderDate(record.closingAt || record.closingDate)}\n`
+          + `   ${config.origin}/tenders/${visible.slug}`;
+      });
+      return {
+        to: sub.email,
+        subject: `${siteName} tender digest — latest live opportunities`,
+        text: `Here are the latest open tenders on ${siteName}:\n\n${lines.join('\n\n')}\n\n`
+          + `Search all tenders: ${config.origin}/tenders\n\nUnsubscribe: ${unsubscribe}`,
+        headers,
+      };
+    }
+    const content = JSON.parse(unseal(job.payload, config.sessionSecret, 'mail-token'));
+    return {
+      to: sub.email,
+      subject: content.subject,
+      text: `${content.body}\n\nBrowse tenders: ${config.origin}/tenders\n\nUnsubscribe: ${unsubscribe}`,
+      headers,
+    };
+  }
   const user = await User.findOne({ _id: job.user, suspendedAt: null }, 'email verifiedAt alerts verification verificationCode recovery sessionVersion').lean();
   if (!user) return null;
   if (job.kind === 'alert') {

@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import mongoose from 'mongoose';
 import { AccessLock, Attachment, AttendanceHoliday, AttendancePolicy, AttendanceSession, AttendanceShift, AttendanceShiftAssignment,
-  Audit, BrandingVersion, ClientRequest, Content, Directory, Enquiry, ImportRun, Job, MediaAsset, SavedSearch, SavedTender, SiteSettings, Tender,
+  Audit, BrandingVersion, ClientRequest, Content, Directory, Enquiry, ImportRun, Job, MediaAsset, SavedSearch, SavedTender, SiteSettings, Subscriber, Tender,
   ThemeVersion, TrafficCounter, User } from './db.js';
 import { discardAttachments, purgeContentMediaFiles, purgeTenderData, removeAttachmentData } from './attachments.js';
 import { canDeleteAccount } from './staff-access.js';
@@ -25,6 +25,8 @@ const groups = {
     warning: 'Account removal follows the account deletion workflow and requires your current password.' },
   enquiries: { model: Enquiry, title: 'Enquiries', fields: ['name', 'kind', 'status'], label: row => row.name, detail: row => `${row.kind} · ${row.status}`,
     warning: 'This permanently removes the enquiry and its correspondence details.' },
+  subscribers: { model: Subscriber, title: 'Website subscribers', fields: ['email', 'status', 'source'], label: row => row.email, detail: row => `${row.status} · ${row.source || 'footer'}`,
+    warning: 'This permanently removes the subscriber email record and any queued mail jobs for it.' },
   imports: { model: ImportRun, title: 'Import history', fields: ['name', 'status'], label: row => row.name, detail: row => row.status,
     warning: 'Deleting an import removes its stored preview or history. Tender notices already imported remain in the register.' },
   branding: { model: BrandingVersion, title: 'Saved branding versions', fields: ['name', 'number'], label: row => row.name, detail: row => `Version ${row.number}`,
@@ -44,6 +46,7 @@ const collectionHints = {
   documents: 'Attached tender PDF and spreadsheet details',
   accounts: 'Customer, staff, salesman, and admin user accounts',
   enquiries: 'Contact form and callback requests from visitors',
+  subscribers: 'Visitor email subscriptions for tender updates',
   imports: 'Uploaded Excel/CSV bulk import previews and logs',
   branding: 'Previous logo and layout snapshots',
   searches: 'Customer saved filter presets and email alerts',
@@ -435,6 +438,7 @@ export function storageRouter() {
         files = await purgeTenderData(ids, session);
         const result = await group.model.deleteMany({ ...group.filter, _id: { $in: ids } }, { session });
         removedCount = result.deletedCount || 0;
+        if (key === 'subscribers' && removedCount) await Job.deleteMany({ subscriber: { $in: ids } }, { session });
       } else if (key === 'documents') {
         for (const id of ids) {
           const removed = await removeAttachmentData({ ...group.filter, _id: id }, session);
@@ -454,9 +458,11 @@ export function storageRouter() {
         await purgeContentMediaFiles(files, session);
         const result = await group.model.deleteMany({ ...group.filter, _id: { $in: ids } }, { session });
         removedCount = result.deletedCount || 0;
+        if (key === 'subscribers' && removedCount) await Job.deleteMany({ subscriber: { $in: ids } }, { session });
       } else {
         const result = await group.model.deleteMany({ ...group.filter, _id: { $in: ids } }, { session });
         removedCount = result.deletedCount || 0;
+        if (key === 'subscribers' && removedCount) await Job.deleteMany({ subscriber: { $in: ids } }, { session });
       }
       return `${removedCount} records`;
     });
@@ -518,6 +524,7 @@ export function storageRouter() {
       } else {
         const removed = await group.model.deleteOne(filter, { session });
         if (!removed.deletedCount) throw missingEntry();
+        if (key === 'subscribers') await Job.deleteMany({ subscriber: record._id }, { session });
       }
       return record._id;
     });

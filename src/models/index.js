@@ -8,6 +8,7 @@ import { ClientRequest } from './client-request.model.js';
 import { SavedTender } from './saved-tender.model.js';
 import { SavedSearch } from './saved-search.model.js';
 import { Enquiry } from './enquiry.model.js';
+import { Subscriber } from './subscriber.model.js';
 import { Directory } from './directory.model.js';
 import { Tender } from './tender.model.js';
 import { Attachment } from './attachment.model.js';
@@ -38,6 +39,7 @@ export {
   SavedTender,
   SavedSearch,
   Enquiry,
+  Subscriber,
   Directory,
   Tender,
   Attachment,
@@ -68,6 +70,7 @@ export const models = [
   SavedTender,
   SavedSearch,
   Enquiry,
+  Subscriber,
   Content,
   SiteSettings,
   BrandingVersion,

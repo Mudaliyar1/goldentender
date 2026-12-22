@@ -13,15 +13,16 @@ import { deptCatalog, deptErrors, deptKind, ensureDepts, registerDeptRoutes } fr
 import { auditable, registerDeleteRoutes, taxonomyLock } from './workspace-data.js';
 import { registerSiteSettings } from './site-settings.js';
 import { registerSectionRoutes } from './sections.js';
+import { registerSubscriberRoutes } from './subscribers.js';
 import { allocateTenderReference, createPublicSlug, previewTenderReference, refreshTenderReference } from './tender-references.js';
-import { accountControls, auditControls, byName, byTime, contentControls, directoryControls, enquiryControls,
-  importControls, importRowControls, listPage, tenderControls, workspaceFilter } from './workspace-filters.js';
+import { accountControls, auditControls, buildTenderControls, byName, byTime, contentControls, directoryControls, enquiryControls,
+  importControls, importRowControls, listPage, workspaceFilter } from './workspace-filters.js';
 
 export const contentTitles = { about: 'About', help: 'Help and FAQ', privacy: 'Privacy', terms: 'Terms', disclaimer: 'Disclaimer',
   'refund-policy': 'Refund policy', 'dpdp-policy': 'DPDP Act policy' };
 const editableContentTitles = { ...contentTitles, 'homepage-testimonials': 'Homepage testimonials' };
 export const reservedContentSlugs = new Set([
-  ...Object.keys(editableContentTitles), 'homepage-explore', 'homepage-faq', 'services', 'pricing', 'website-pricing', 'tenders', 'browse', 'contact', 'callback',
+  ...Object.keys(editableContentTitles), 'homepage-explore', 'homepage-faq', 'services', 'pricing', 'website-pricing', 'tenders', 'browse', 'contact', 'callback', 'subscribe',
   'login', 'register', 'logout', 'recover', 'resend', 'reset', 'verify', 'verify-code',
   'unsubscribe', 'account', 'admin', 'super-admin', 'salesman', 'staff', 'staff-auth', 'staff-invite',
   'api', 'auth', 'assets', 'sitemaps', 'page-media', 'healthz', 'robots.txt', 'sitemap.xml', 'sitemap.txt',
@@ -69,6 +70,7 @@ export function adminRouter(config) {
   registerCategoryRoutes(router);
   registerSiteSettings(router);
   registerSectionRoutes(router);
+  registerSubscriberRoutes(router, config);
   registerDeleteRoutes(router, {
     path: '/tenders', model: Tender, permission: tenderAccess, name: 'tender', action: 'tender', label: 'title',
     async onDelete(record, session) {
@@ -84,7 +86,23 @@ export function adminRouter(config) {
     await cleanupExpiredTenders();
     const oldView = clean(req.query.lifecycle) === 'old';
     const base = oldView ? oldWindow() : activeWindow();
-    const { panel, filter, values } = workspaceFilter(req.query, '/admin/tenders', tenderControls, base);
+    const collator = new Intl.Collator('en-IN', { sensitivity: 'base', numeric: true });
+    const cleanValues = (items) => [...new Set(items.filter((v) => typeof v === 'string' && v.trim()).map((v) => v.trim()))].sort(collator.compare);
+    const [rawDepts, rawCats, rawSubs, rawStates, rawCities] = await Promise.all([
+      Tender.distinct('department', base),
+      Tender.distinct('category', base),
+      Tender.distinct('subcategory', base),
+      Tender.distinct('state', base),
+      Tender.distinct('city', base),
+    ]);
+    const controls = buildTenderControls({
+      departments: cleanValues(rawDepts),
+      categories: cleanValues(rawCats),
+      subcategories: cleanValues(rawSubs),
+      states: cleanValues(rawStates),
+      cities: cleanValues(rawCities),
+    });
+    const { panel, filter, values } = workspaceFilter(req.query, '/admin/tenders', controls, base);
     const results = await listPage({ model: Tender, filter, fields: 'title authority department reference publicReference publication visibility closingDate updatedAt',
       sort: values.sort === 'title' ? byName('title') : byTime('updatedAt', values.sort), query: req.query, panel });
     res.page('admin-list', { title: oldView ? 'Old tenders' : 'Tender register', kind: 'tenders',
@@ -336,14 +354,32 @@ export function adminRouter(config) {
   });
 
   router.get('/enquiries', enquiryAccess, async (req, res) => {
-    const staff = await User.find(enquiryStaff, 'name').sort({ name: 1 }).limit(150).lean();
-    const { panel, filter, values } = workspaceFilter(req.query, '/admin/enquiries', enquiryControls(staff, req.user._id));
-    const results = await listPage({ model: Enquiry, filter, fields: 'name email kind status createdAt',
+    const collator = new Intl.Collator('en-IN', { sensitivity: 'base', numeric: true });
+    const cleanValues = (items) => [...new Set(items.filter((v) => typeof v === 'string' && v.trim()).map((v) => v.trim()))].sort(collator.compare);
+    const [staff, rawStates, rawCities] = await Promise.all([
+      User.find(enquiryStaff, 'name').sort({ name: 1 }).limit(150).lean(),
+      Enquiry.distinct('state'),
+      Enquiry.distinct('city'),
+    ]);
+    const { panel, filter, values } = workspaceFilter(req.query, '/admin/enquiries', enquiryControls(staff, req.user._id, {
+      states: cleanValues(rawStates),
+      cities: cleanValues(rawCities),
+    }));
+    const results = await listPage({ model: Enquiry, filter, fields: 'name email phone state city kind status createdAt',
       sort: byTime('createdAt', values.sort), query: req.query, panel });
-    res.page('admin-list', { title: 'Enquiries', kind: 'enquiries', ...results, workspaceFilters: panel });
+    res.page('admin-list', { title: 'Enquiries', kind: 'enquiries', ...results, workspaceFilters: panel, statusMessage: clean(req.query.status, 40) });
+  });
+  router.post('/enquiries/bulk-delete', enquiryAccess, guard('STAFF_WRITE'), async (req, res) => {
+    const ids = [...new Set([req.body.ids].flat().filter((id) => objectId(id)))].slice(0, 100);
+    if (!ids.length) return res.redirect(303, '/admin/enquiries');
+    await auditable(req, 'enquiry.bulk.deleted', async (session) => {
+      const result = await Enquiry.deleteMany({ _id: { $in: ids } }, { session });
+      return result.deletedCount ? `${result.deletedCount} enquiries` : null;
+    });
+    return res.redirect(303, '/admin/enquiries?status=bulk-deleted');
   });
   router.get('/enquiries/:id', enquiryAccess, async (req, res) => {
-    const record = await Enquiry.findOne({ _id: req.params.id }, 'name email phone message kind status assignedTo createdAt').lean();
+    const record = await Enquiry.findOne({ _id: req.params.id }, 'name email phone state city message kind status assignedTo createdAt').lean();
     if (!record) return missing(res);
     const staff = await User.find({ ...enquiryStaff, suspendedAt: null }, 'name').sort({ name: 1 }).limit(100).lean();
     res.page('admin-enquiry', { title: 'Enquiry', record, staff, states: enquiriesStates });
@@ -381,16 +417,34 @@ export function adminRouter(config) {
       const matches = !query || [slug, title, record?.title, record?.draftTitle].some((value) => value?.toLowerCase().includes(query));
       return matches && (!values.status || state === values.status);
     }));
-    const customPages = records.filter((record) => {
+    const allCustomPages = records.filter((record) => {
       if (!record.isCustom) return false;
       const state = record.publishedAt ? 'published' : 'draft';
       const matches = !query || [record.slug, record.title, record.draftTitle].some((value) => value?.toLowerCase().includes(query));
       return matches && (!values.status || state === values.status);
     });
+    const pageSize = 15;
+    const totalCustomPages = allCustomPages.length;
+    const pagesCount = Math.max(1, Math.ceil(totalCustomPages / pageSize));
+    const currentPage = Math.max(1, Math.min(pagesCount, Number.parseInt(clean(req.query.page, 12), 10) || 1));
+    const customPages = allCustomPages.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+    const pageHref = (num) => {
+      const qs = new URLSearchParams({ ...values, ...(num > 1 ? { page: String(num) } : {}) }).toString();
+      return qs ? `/admin/content?${qs}` : '/admin/content';
+    };
+    const pager = {
+      page: currentPage,
+      pages: pagesCount,
+      total: totalCustomPages,
+      previous: currentPage > 1 ? pageHref(currentPage - 1) : '',
+      next: currentPage < pagesCount ? pageHref(currentPage + 1) : '',
+    };
     res.page('admin-content', {
       title: 'Public content',
       pages: builtInPages,
       customPages,
+      totalCustomPages,
+      pager,
       records,
       openSlug: clean(req.query.open, 80),
       saved: clean(req.query.saved, 40),

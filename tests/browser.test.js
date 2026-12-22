@@ -792,8 +792,12 @@ test('super admin storage overview and password confirmation fit desktop and mob
     await page.getByRole('heading', { name: 'Pricing packages' }).waitFor();
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false);
     await page.goto(origin + '/admin/client-requests');
-    await page.getByRole('row').filter({ hasText: 'rohan-browser-pricing@example.org' }).getByRole('link', { name: 'Review' }).click();
+    await page.getByText('Filter client requests').waitFor();
+    const submittedRow = page.getByRole('row').filter({ hasText: 'rohan-browser-pricing@example.org' });
+    await submittedRow.getByText('browser-pricing-salesman@example.org').waitFor();
+    await submittedRow.getByRole('link', { name: 'Review' }).click();
     await page.getByText('MSME Bid Support').waitFor();
+    await page.getByText('browser-pricing-salesman@example.org').waitFor();
     const proofImg = page.locator('img.client-proof-preview');
     await proofImg.waitFor();
     assert.ok(await proofImg.evaluate((img) => img.complete && img.naturalWidth > 0));
@@ -837,6 +841,30 @@ test('super admin storage overview and password confirmation fit desktop and mob
     await page.getByRole('button', { name: 'Restore default theme' }).click();
     await page.getByText('Website theme and font restored to defaults.').waitFor();
     assert.equal(await page.locator('input[name="themeBtnBgColor"]').inputValue(), '#F5A000');
+
+    // Verify client-side phone validation (rejects alphabets & emojis), contact state/city submission, and /admin/enquiries bulk delete.
+    const enqCtx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    const contactPage = await enqCtx.newPage();
+    await contactPage.goto(origin + '/contact');
+    await contactPage.fill('input[name="name"]', 'Karan Desai');
+    await contactPage.fill('input[name="email"]', 'karan-browser-enq@example.org');
+    await contactPage.fill('input[name="phone"]', 'abc9876543😀');
+    assert.equal(await contactPage.locator('input[name="phone"]').evaluate((el) => el.checkValidity()), false);
+    await contactPage.fill('input[name="phone"]', '+91 98250 11223');
+    assert.equal(await contactPage.locator('input[name="phone"]').evaluate((el) => el.checkValidity()), true);
+    await contactPage.fill('input[name="state"]', 'Gujarat');
+    await contactPage.fill('input[name="city"]', 'Rajkot');
+    await contactPage.fill('textarea[name="message"]', 'Checking tender support options.');
+    await contactPage.getByRole('button', { name: 'Send message' }).click();
+    await contactPage.waitForURL(/\/contact\/received$/);
+    await enqCtx.close();
+
+    await page.goto(origin + '/admin/enquiries');
+    await page.getByText('Rajkot, Gujarat').waitFor();
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false);
+    await page.getByRole('row').filter({ hasText: 'karan-browser-enq@example.org' }).locator('input[data-bulk-item="enquiry-bulk"]').check();
+    await page.getByRole('button', { name: 'Delete selected' }).click();
+    await page.getByText('Selected enquiries permanently deleted.').waitFor();
   } finally {
     await browser?.close();
     if (server) await new Promise(resolve => server.close(resolve));

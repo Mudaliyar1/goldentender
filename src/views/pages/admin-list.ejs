@@ -14,7 +14,7 @@
   </header>
 
   <% if (kind === 'accounts' && accountDeleted) { %><p class="settings-feedback" role="status">Account deleted.</p><% } %>
-  <% if (kind === 'tenders' && typeof statusMessage === 'string' && statusMessage === 'bulk-deleted') { %><p class="settings-feedback" role="status">Selected tenders permanently deleted.</p><% } %>
+  <% if ((kind === 'tenders' || kind === 'enquiries') && typeof statusMessage === 'string' && statusMessage === 'bulk-deleted') { %><p class="settings-feedback" role="status">Selected <%= kind === 'enquiries' ? 'enquiries' : 'tenders' %> permanently deleted.</p><% } %>
   <%- include('../partials/workspace-filters', kind === 'accounts' ? { filterTitle: 'Account filters', filtersOpen: true } : {}) %>
 
   <% if (!records.length) { %>
@@ -26,6 +26,12 @@
         <input type="hidden" name="returnTo" value="<%= oldView ? 'old' : 'active' %>">
         <button type="submit" class="button secondary button-sm danger-text" data-bulk-submit="tender-bulk">Delete selected</button>
         <span class="muted" data-bulk-count="tender-bulk"></span>
+      </form>
+    <% } else if (kind === 'enquiries') { %>
+      <form id="bulk-enquiry-delete" method="post" action="/admin/enquiries/bulk-delete" class="bulk-toolbar">
+        <%- include('../partials/csrf') %>
+        <button type="submit" class="button secondary button-sm danger-text" data-bulk-submit="enquiry-bulk">Delete selected</button>
+        <span class="muted" data-bulk-count="enquiry-bulk"></span>
       </form>
     <% } %>
     <div class="table-card">
@@ -47,11 +53,13 @@
               <% } %>
             </tbody>
           <% } else if (kind === 'enquiries') { %>
-            <thead><tr><th scope="col">Enquirer</th><th scope="col">Type</th><th scope="col">Status</th><th scope="col">Received</th><th scope="col">Actions</th></tr></thead>
+            <thead><tr><th scope="col" class="check-col"><input type="checkbox" aria-label="Select all enquiries on this page" data-select-all="enquiry-bulk"></th><th scope="col">Enquirer</th><th scope="col">Location</th><th scope="col">Type</th><th scope="col">Status</th><th scope="col">Received</th><th scope="col">Actions</th></tr></thead>
             <tbody>
               <% for (const row of records) { %>
                 <tr>
-                  <th scope="row"><%= row.name %><small><%= row.email %></small></th>
+                  <td class="check-col"><input type="checkbox" form="bulk-enquiry-delete" name="ids" value="<%= row._id %>" aria-label="Select <%= row.name %>" data-bulk-item="enquiry-bulk"></td>
+                  <th scope="row"><%= row.name %><small><%= row.email %></small><% if (row.phone) { %><small><%= row.phone %></small><% } %></th>
+                  <td><%= [row.city, row.state].filter(Boolean).join(', ') || '—' %></td>
                   <td><%= row.kind %></td>
                   <td><span class="badge badge-<%= row.status %>"><%= row.status %></span></td>
                   <td class="tabular"><%= formatDate(row.createdAt) %></td>

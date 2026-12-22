@@ -8,6 +8,7 @@ const nextDay = (value) => new Date(day(value).getTime() + 86_400_000);
 const escape = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const pretty = (value) => value.split(/[-_]/).map((word) => word[0]?.toUpperCase() + word.slice(1)).join(' ');
 const makeOptions = (values) => Array.isArray(values) ? Object.fromEntries(values.map((value) => [value, pretty(value)])) : values;
+const rawOptions = (values) => Object.fromEntries(values.map((value) => [value, value]));
 export const textFilter = (name, label, match, type = 'search', parse) => ({ name, label, type, match, parse });
 export const keyword = (columns, name = 'q', label = 'Search') => textFilter(name, label, (value) => ({
   $or: columns.map((column) => ({ [column]: new RegExp(escape(value), 'i') })),
@@ -51,31 +52,63 @@ function filterUrl(path, values) {
   return query ? `${path}?${query}` : path;
 }
 
-export async function listPage({ model, filter, fields, sort, query, panel, size = 30 }) {
+export async function listPage({ model, filter, fields, sort, query, panel, size = 20 }) {
   const requested = clean(query.page, 12);
-  const page = /^\d{1,4}$/.test(requested) ? Math.min(200, Math.max(1, Number(requested))) : 1;
-  const rows = await model.find(filter, fields).sort(sort).skip((page - 1) * size).limit(size + 1).maxTimeMS(5000).lean();
+  const total = await model.countDocuments(filter).maxTimeMS(5000);
+  const pages = Math.max(1, Math.min(200, Math.ceil(total / size)));
+  const page = /^\d{1,4}$/.test(requested) ? Math.min(pages, Math.max(1, Number(requested))) : 1;
+  const rows = await model.find(filter, fields).sort(sort).skip((page - 1) * size).limit(size).maxTimeMS(5000).lean();
   const link = (number) => filterUrl(panel.path, { ...panel.preserve, ...panel.values, ...(number > 1 ? { page: number } : {}) });
-  return { records: rows.slice(0, size), pager: { page, previous: page > 1 ? link(page - 1) : '', next: rows.length > size && page < 200 ? link(page + 1) : '' } };
+  return { records: rows, pager: { page, pages, total, previous: page > 1 ? link(page - 1) : '', next: page < pages ? link(page + 1) : '' } };
 }
 
-export const tenderControls = [
-  keyword(['title', 'reference', 'referenceHistory', 'publicReference', 'publicReferenceHistory', 'authority'], 'q', 'Title, original or public reference'),
-  choice('lifecycle', 'Tender period', { active: 'Active tenders', old: 'Old tenders (closed ≤ 1 month)' }, (value) => value === 'old' ? oldWindow() : activeWindow()),
-  choice('publication', 'Publication', ['draft', 'published', 'archived']),
-  choice('status', 'Tender status', statuses), choice('visibility', 'Visibility', ['public', 'restricted']),
-  exact('department', 'Dept'), exact('category', 'Category'), exact('subcategory', 'Subcategory'), exact('state', 'State'),
-  exact('city', 'City or district'), ...dates('updatedAt', 'Last updated'),
-  sortControl({ ...sortModes, title: 'Title A–Z' }),
-];
-export function enquiryControls(staff, actor) {
+export function buildTenderControls({ departments = [], categories = [], subcategories = [], states = [], cities = [] } = {}) {
+  const selectOrExact = (name, label, values) => values.length
+    ? choice(name, label, rawOptions(values), (value) => ({ [name]: value }))
+    : exact(name, label);
+  return [
+    keyword(['title', 'reference', 'referenceHistory', 'publicReference', 'publicReferenceHistory', 'authority'], 'q', 'Title, original or public reference'),
+    choice('lifecycle', 'Tender period', { active: 'Active tenders', old: 'Old tenders (closed ≤ 1 month)' }, (value) => value === 'old' ? oldWindow() : activeWindow()),
+    choice('publication', 'Publication', ['draft', 'published', 'archived']),
+    choice('status', 'Tender status', statuses), choice('visibility', 'Visibility', ['public', 'restricted']),
+    selectOrExact('department', 'Dept', departments),
+    selectOrExact('category', 'Category', categories),
+    selectOrExact('subcategory', 'Subcategory', subcategories),
+    selectOrExact('state', 'State', states),
+    selectOrExact('city', 'City or district', cities),
+    ...dates('updatedAt', 'Last updated'),
+    sortControl({ ...sortModes, title: 'Title A–Z' }),
+  ];
+}
+export const tenderControls = buildTenderControls();
+export function enquiryControls(staff, actor, { states = [], cities = [] } = {}) {
   const assignees = { mine: 'Assigned to me', unassigned: 'Unassigned' };
   for (const person of staff) assignees[person._id] = person.name;
   return [
-    keyword(['name', 'email', 'phone']), choice('kind', 'Request type', { contact: 'Contact', callback: 'Callback' }),
+    keyword(['name', 'email', 'phone', 'state', 'city'], 'q', 'Name, email, phone, state or city'),
+    choice('kind', 'Request type', { contact: 'Contact', callback: 'Callback' }),
     choice('status', 'Status', ['new', 'in-progress', 'resolved']),
     choice('assignee', 'Assigned to', assignees, (value) => ({ assignedTo: value === 'mine' ? actor : value === 'unassigned' ? null : value })),
+    ...(states.length ? [choice('state', 'State', rawOptions(states), (value) => ({ state: value }))] : []),
+    ...(cities.length ? [choice('city', 'City', rawOptions(cities), (value) => ({ city: value }))] : []),
     ...dates('createdAt', 'Received'), sortControl(),
+  ];
+}
+export function clientRequestControls({ submitters = [], states = [], cities = [], plans = [], showSubmitter = true } = {}) {
+  const submitterOptions = Object.fromEntries(submitters.map((person) => [
+    String(person._id),
+    person.email ? `${person.name} (${person.email})` : person.name,
+  ]));
+  return [
+    keyword(['firstName', 'lastName', 'businessName', 'email', 'phone', 'city', 'state', 'plan.name', 'paymentNote'], 'q', 'Client, business, email, phone or package'),
+    choice('status', 'Request status', ['pending', 'approved', 'rejected']),
+    ...(showSubmitter && Object.keys(submitterOptions).length
+      ? [choice('submittedBy', 'Submitted by', submitterOptions, (value) => ({ submittedBy: value }))] : []),
+    ...(plans.length ? [choice('plan', 'Package', rawOptions(plans), (value) => ({ 'plan.name': value }))] : []),
+    ...(states.length ? [choice('state', 'State', rawOptions(states), (value) => ({ state: value }))] : []),
+    ...(cities.length ? [choice('city', 'City', rawOptions(cities), (value) => ({ city: value }))] : []),
+    ...dates('createdAt', 'Submitted'),
+    sortControl(),
   ];
 }
 const accountStates = {
@@ -127,6 +160,15 @@ export const contentControls = [
   textFilter('q', 'Title or page address', () => null),
   choice('status', 'Visibility', { published: 'Published', draft: 'Draft only', unconfigured: 'Awaiting copy' }, () => null),
 ];
+export function subscriberControls(sources = []) {
+  return [
+    keyword(['email'], 'q', 'Email address'),
+    choice('status', 'Subscription status', { active: 'Active', unsubscribed: 'Unsubscribed' }),
+    ...(sources.length ? [choice('source', 'Source', rawOptions(sources), (value) => ({ source: value }))] : []),
+    ...dates('createdAt', 'Subscribed'),
+    sortControl(),
+  ];
+}
 
 export function activityFilter(query, path) {
   const fields = [

@@ -1,7 +1,7 @@
 import { model, ref } from './helpers.js';
 
 export const Job = model('Job', {
-  key: { type: String, unique: true }, kind: String, user: ref('User'), tender: ref('Tender', false),
+  key: { type: String, unique: true }, kind: String, user: ref('User', false), subscriber: ref('Subscriber', false), tender: ref('Tender', false),
   payload: String, linkOrigin: String, status: { type: String, default: 'queued' }, nextAt: Date,
   leaseUntil: Date, leaseId: String, attempts: { type: Number, default: 0 }, outcome: String,
   providerId: String, firstAttemptAt: Date, expiresAt: Date, priority: { type: Number, default: 0 }, channel: String,

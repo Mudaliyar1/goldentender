@@ -1,5 +1,5 @@
 import { setTimeout as sleep } from 'node:timers/promises';
-import { findAlertMatches, processMail } from './mail.js';
+import { findAlertMatches, processMail, queueSubscriberDigests } from './mail.js';
 
 export function runMailWorker(config, signal) {
   async function run(task, interval) {
@@ -14,5 +14,9 @@ export function runMailWorker(config, signal) {
       }
     }
   }
-  return Promise.all([run(() => processMail(config), 2000), run(() => findAlertMatches(config), 5 * 60_000)]);
+  return Promise.all([
+    run(() => processMail(config), 2000),
+    run(() => findAlertMatches(config), 5 * 60_000),
+    run(async () => { await queueSubscriberDigests(config); return false; }, 30 * 60_000),
+  ]);
 }

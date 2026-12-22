@@ -2,7 +2,7 @@ import { model, ref } from './helpers.js';
 
 export const SiteSettings = model('SiteSettings', {
   _id: String, revision: { type: Number, default: 0 }, siteName: String, legalName: String, tagline: String, seoDescription: String,
-  contactEmail: String, phone: String, whatsapp: String, address: String, gstin: String, supportHours: String, mapUrl: String,
+  contactEmail: String, phone: String, whatsapp: String, whatsappMessage: String, address: String, gstin: String, supportHours: String, mapUrl: String,
   instagram: String, facebook: String, twitter: String, linkedin: String, youtube: String,
   maintenance: Boolean, maintenanceMessage: String,
   attachmentLimit: Number, attachmentMaxMb: Number, attachmentSizeUnit: String,

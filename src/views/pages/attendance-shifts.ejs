@@ -20,7 +20,15 @@
         <% if (shift.upcoming) { %><p class="muted attendance-shift-date">Next schedule: <%= shift.upcoming.effectiveFrom %></p><% } %>
         <div class="workspace-actions"><a class="button secondary button-sm" href="/admin/attendance/shifts/<%= shift._id %>/edit">Edit shift</a><form method="post" action="/admin/attendance/shifts/<%= shift._id %>/status"><%- include('../partials/csrf') %><button class="button secondary button-sm" type="submit" name="action" value="<%= shift.archivedAt ? 'restore' : 'archive' %>"><%= shift.archivedAt ? 'Restore' : 'Archive' %></button></form></div>
       </article><% } %>
-    </div><p class="attendance-note muted">Archiving prevents new assignments. Employees with existing assignments retain their schedule until reassigned.</p><% } %>
+    </div>
+    <% if (typeof shiftPagination !== 'undefined' && shiftPagination.pages > 1) { %>
+      <nav class="pagination" aria-label="Shift library pages">
+        <% if (shiftPagination.previous) { %><a class="button secondary button-sm" href="<%= shiftPagination.previous %>">Previous</a><% } %>
+        <span class="muted">Page <%= shiftPagination.page %> of <%= shiftPagination.pages %> · <%= shiftPagination.total %> shifts</span>
+        <% if (shiftPagination.next) { %><a class="button secondary button-sm" href="<%= shiftPagination.next %>">Next</a><% } %>
+      </nav>
+    <% } %>
+    <p class="attendance-note muted">Archiving prevents new assignments. Employees with existing assignments retain their schedule until reassigned.</p><% } %>
   </section>
   <section class="workspace-panel attendance-register attendance-shift-employees">
     <div class="panel-header attendance-panel-heading"><div><h2>Employee assignments</h2><p class="muted">Assign a different shift to individual employees. Changes start on the effective date selected.</p></div></div>

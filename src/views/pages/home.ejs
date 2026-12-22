@@ -138,7 +138,7 @@
           <div><h2 id="support-heading">Ready to win your next tender?</h2><p>Talk to our team and find the right plan for your business.</p></div>
           <div class="home-support-actions">
             <a class="button" href="/callback">Request a free callback <span aria-hidden="true">&#8594;</span></a>
-            <a class="button secondary home-support-whatsapp" href="<%= site.whatsappUrl || '/contact' %>"<% if (site.whatsappUrl) { %> target="_blank" rel="noopener"<% } %>>Chat on WhatsApp</a>
+            <a class="button secondary home-support-whatsapp" href="<%= site.whatsappUrl || '/contact' %>"<% if (site.whatsappUrl) { %> target="_blank" rel="noopener noreferrer"<% } %>><%- include('../partials/social-icon', { name: 'whatsapp' }) %><span>Chat on WhatsApp</span></a>
           </div>
         </div>
       </section>

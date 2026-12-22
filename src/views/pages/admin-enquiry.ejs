@@ -8,7 +8,7 @@
   </header>
   <div class="workspace-panel reading">
     <dl class="facts">
-      <% for (const [label, value] of [['Name',record.name],['Email',record.email],['Phone',record.phone],['Type',record.kind],['Received',formatDate(record.createdAt)]]) { %>
+      <% for (const [label, value] of [['Name',record.name],['Email',record.email],['Phone',record.phone],['State',record.state],['City',record.city],['Type',record.kind],['Received',formatDate(record.createdAt)]]) { %>
         <div><dt><%= label %></dt><dd><%= value || 'Not provided' %></dd></div>
       <% } %>
     </dl>

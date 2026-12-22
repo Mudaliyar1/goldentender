@@ -887,3 +887,39 @@ if (themeEditor) {
       .catch(() => { /* Keep built-in curated font suggestions when offline. */ });
   }
 }
+
+// Instant client-side validation for phone numbers (digits/7-15 digits, no letters/emojis) and name/location fields (no emojis).
+const emojiPattern = /[\p{Cc}\p{Cs}\p{Extended_Pictographic}]/u;
+for (const telInput of document.querySelectorAll('input[type="tel"]')) {
+  const validateTel = () => {
+    const val = telInput.value.trim();
+    if (!val) {
+      telInput.setCustomValidity('');
+      return;
+    }
+    const digits = val.replace(/\D/g, '').length;
+    if (!/^\+?[0-9][0-9 ()-]{5,22}[0-9]$/.test(val) || digits < 7 || digits > 15) {
+      telInput.setCustomValidity('Enter a valid 7 to 15 digit phone number without letters or emojis.');
+    } else {
+      telInput.setCustomValidity('');
+    }
+  };
+  telInput.addEventListener('input', validateTel);
+  validateTel();
+}
+for (const textInput of document.querySelectorAll('input[name="name"], input[name="firstName"], input[name="lastName"], input[name="businessName"], input[name="state"], input[name="city"]')) {
+  const validateText = () => {
+    const val = textInput.value.trim();
+    if (!val) {
+      textInput.setCustomValidity('');
+      return;
+    }
+    if (emojiPattern.test(val)) {
+      textInput.setCustomValidity('Emojis and control characters are not allowed here.');
+    } else {
+      textInput.setCustomValidity('');
+    }
+  };
+  textInput.addEventListener('input', validateText);
+  validateText();
+}

@@ -31,7 +31,7 @@
             <input name="<%= name %>" type="password" <%= roles.length ? '' : 'required' %> minlength="8" maxlength="<%= max %>" autocomplete="new-password" pattern="<%= passwordPattern %>" aria-labelledby="onboarding-label-<%= name %>" aria-describedby="onboarding-password">
             <small id="onboarding-password"><%= passwordHint %></small>
           <% } else { %>
-            <input name="<%= name %>" type="<%= type %>" maxlength="<%= max %>" value="<%= clean(values[name], max) %>" <%= required ? 'required' : '' %>>
+            <input name="<%= name %>" type="<%= type %>" maxlength="<%= max %>" value="<%= clean(values[name], max) %>" <%= required ? 'required' : '' %><% if (type === 'tel') { %> inputmode="tel" minlength="7" pattern="<%= phonePatternHtml %>" title="Enter 7 to 15 digits using numbers, spaces, parentheses, hyphens, or leading + (no letters or emojis)."<% } %>>
           <% } %>
         </label>
       <% } %>

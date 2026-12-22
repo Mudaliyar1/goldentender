@@ -17,8 +17,19 @@ const accountFields = {
   code: { name: 'code', label: 'Authenticator code', inputmode: 'numeric', autocomplete: 'one-time-code', max: 6 },
   emailCode: { name: 'code', label: 'Email verification code', inputmode: 'numeric', autocomplete: 'one-time-code', min: 6, max: 6 },
 };
+export const hasEmojiOrControl = (value) => /[\p{Cc}\p{Cs}\p{Extended_Pictographic}]/u.test(value);
 export const emailField = z.string().trim().toLowerCase().max(254).pipe(z.email());
-export const nameField = z.string().trim().min(1).max(100);
+export const nameField = z.string().trim().min(1).max(100)
+  .refine((value) => !hasEmojiOrControl(value) && /[\p{L}\p{N}]/u.test(value), 'Enter valid text without emojis.');
+export const locationField = z.string().trim().min(1).max(100)
+  .refine((value) => !hasEmojiOrControl(value) && /[\p{L}]/u.test(value), 'Enter a valid state or city name without emojis or only numbers.');
+export const phonePatternHtml = '\\+?[0-9][0-9 ()-]{5,22}[0-9]';
+export const phoneField = z.string().trim()
+  .regex(/^\+?[0-9][0-9 ()-]{5,22}[0-9]$/, 'Enter a valid phone number using digits, spaces, parentheses, hyphens, or a leading + (no letters or emojis).')
+  .refine((value) => {
+    const digits = value.replace(/\D/g, '').length;
+    return digits >= 7 && digits <= 15;
+  }, 'Phone number must contain 7 to 15 digits.');
 export const passwordField = z.string().min(12).max(128);
 const tokenFormat = /^[A-Za-z0-9_-]{43}$/;
 const signedInHome = (user) => staffProfile(user)?.home || '/account';

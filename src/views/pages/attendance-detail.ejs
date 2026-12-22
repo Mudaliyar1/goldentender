@@ -92,7 +92,7 @@
     </table></div></div>
     <p class="attendance-note muted">Regular work is recorded within scheduled work hours. Work outside assigned shifts and on scheduled days off counts as overtime. Scheduled lunch is counted as lunch even when the employee is away. Work and inactive totals exclude lunch. Overnight shifts follow the schedule on the day the shift starts.</p>
   </section>
-  <section class="workspace-panel attendance-session-panel" data-attendance-live="sessions">
+  <section class="workspace-panel attendance-session-panel" id="session-history" data-attendance-live="sessions">
     <div class="panel-header"><h2>Session history</h2></div>
     <% if (!sessions.length) { %><p class="empty">No attendance sessions were recorded for this month.</p><% } else { %>
       <div class="table-card"><div class="table-wrap" role="region" aria-label="Sign-in and sign-out history" tabindex="0"><table class="attendance-table">
@@ -103,6 +103,13 @@
           <td data-label="Recorded website time" class="tabular"><%= workDuration(session.trackedMs) %></td>
         </tr><% } %></tbody>
       </table></div></div>
+      <% if (typeof sessionPagination !== 'undefined' && sessionPagination.pages > 1) { %>
+        <nav class="pagination" aria-label="Session history pages">
+          <% if (sessionPagination.previous) { %><a class="button secondary button-sm" href="<%= sessionPagination.previous %>">Previous</a><% } %>
+          <span class="muted">Page <%= sessionPagination.page %> of <%= sessionPagination.pages %> · <%= sessionPagination.total %> sessions</span>
+          <% if (sessionPagination.next) { %><a class="button secondary button-sm" href="<%= sessionPagination.next %>">Next</a><% } %>
+        </nav>
+      <% } %>
     <% } %>
     <p class="attendance-note muted">Session history shows raw website time. Daily and monthly work summaries combine overlapping sessions and account for scheduled shifts and lunch breaks.</p>
   </section>

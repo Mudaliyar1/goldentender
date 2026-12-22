@@ -69,7 +69,7 @@
 
   <section class="admin-content-section" aria-labelledby="custom-pages-heading">
     <div class="admin-content-section-head">
-      <h2 id="custom-pages-heading">Custom pages (<%= customPages.length %>)</h2>
+      <h2 id="custom-pages-heading">Custom pages (<%= typeof totalCustomPages === 'number' ? totalCustomPages : customPages.length %>)</h2>
       <p class="muted">Published custom pages with footer visibility enabled appear directly in the public footer and XML sitemap.</p>
     </div>
     <% if (!customPages.length) { %><p class="empty">No custom pages match these filters yet. Use "Create new public page" above to add one.</p><% } else { %>
@@ -153,6 +153,7 @@
           </details>
         <% } %>
       </div>
+      <%- include('../partials/workspace-pagination') %>
     <% } %>
   </section>
 
@@ -232,6 +233,7 @@
           </details>
         <% } %>
       </div>
+      <%- include('../partials/workspace-pagination') %>
     <% } %>
   </section>
 </div>

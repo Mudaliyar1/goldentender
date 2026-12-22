@@ -8,6 +8,22 @@
   <% } else { %><%- include('partials/header') %><% } %>
   <main id="main" tabindex="-1"><%- include('pages/' + view) %></main>
   <footer class="site-footer">
+    <% const subscribeCsrf = view !== 'maintenance' && statusCode < 500 ? formToken() : ''; if (subscribeCsrf) { %>
+      <div class="shell footer-subscribe" aria-labelledby="footer-subscribe-heading">
+        <div class="footer-subscribe-copy">
+          <h2 id="footer-subscribe-heading">Get tender updates by email</h2>
+          <p>Receive newly published tenders and closing-soon digests. <a href="/dpdp-policy">DPDP Act policy</a> · Unsubscribe anytime.</p>
+        </div>
+        <form class="footer-subscribe-form" action="/subscribe" method="post" aria-label="Subscribe for tender updates">
+          <input type="hidden" name="_csrf" value="<%= subscribeCsrf %>">
+          <input type="hidden" name="source" value="footer">
+          <input type="hidden" name="returnTo" value="<%= path || '/' %>">
+          <label class="sr-only" for="footer-subscribe-email">Email address</label>
+          <input id="footer-subscribe-email" name="email" type="email" autocomplete="email" maxlength="254" required placeholder="Enter your email address">
+          <button type="submit" class="button">Subscribe</button>
+        </form>
+      </div>
+    <% } %>
     <div class="shell footer-grid">
       <div class="footer-brand">
         <a class="wordmark" href="/" aria-label="<%= site.siteName %> home"><%- include('partials/site-name') %></a>

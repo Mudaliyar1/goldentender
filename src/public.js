@@ -1,12 +1,13 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { Attachment, Content, Directory, Enquiry, Tender } from './db.js';
+import { Attachment, Content, Directory, Enquiry, Subscriber, Tender } from './db.js';
+import { queueSubscriberWelcome } from './mail.js';
 import { contentTitles, parseTestimonials, reservedContentSlugs } from './admin.js';
 import { readServices } from './services.js';
 import { readPricing } from './pricing.js';
 import { readExploreConfig, resolveExploreCards } from './explore.js';
 import { readFaq } from './faq.js';
-import { emailField, nameField } from './auth.js';
+import { emailField, locationField, nameField, phoneField, phonePatternHtml } from './auth.js';
 import { can, objectId } from './security.js';
 import { guard } from './traffic.js';
 import { activeWindow, closingSoonScope, clean, directoryKinds, escapePattern, findTenders, listFields, publicFields, publicNotice, publicScope, publicTender, readFilters, redactReference, searchUrl, slugify, statuses, tenderQuery, textFilters, sortOptions } from './tenders.js';
@@ -409,23 +410,90 @@ export function publicRouter(config) {
     const form = (res) => ({ title: callback ? 'Request a callback' : 'Contact us',
       canonical: `/${kind}`, description: callback ? `Request a callback from ${res.locals.site.siteName} about finding and managing tenders.` : `Contact ${res.locals.site.siteName} about tender listings, accounts or support.`,
       section: 'contact', contactKind: kind, action: `/${kind}`, submit: callback ? 'Request callback' : 'Send message', fields: [
-      { name: 'name', label: 'Name', max: 100, autocomplete: 'name' },
-      { name: 'email', label: 'Email address', type: 'email', max: 254, autocomplete: 'email' },
-      ...(callback ? [{ name: 'phone', label: 'Phone number', type: 'tel', max: 25, autocomplete: 'tel' }] : []),
+      { name: 'name', label: 'Name', max: 100, autocomplete: 'name', placeholder: 'Your full name' },
+      { name: 'email', label: 'Email address', type: 'email', max: 254, autocomplete: 'email', placeholder: 'you@example.com' },
+      { name: 'phone', label: 'Phone number', type: 'tel', max: 24, autocomplete: 'tel', pattern: phonePatternHtml, placeholder: '+91 98XXXXXXXX' },
+      { name: 'state', label: 'State', max: 100, autocomplete: 'address-level1', placeholder: 'e.g. Gujarat' },
+      { name: 'city', label: 'City', max: 100, autocomplete: 'address-level2', placeholder: 'e.g. Ahmedabad' },
       { name: 'message', label: callback ? 'What would you like to discuss?' : 'Message', type: 'textarea', max: 2000 },
     ] });
     router.get(`/${kind}`, (_req, res) => res.page('contact', form(res)));
     router.post(`/${kind}`, guard('CONTACT'), async (req, res) => {
-      const result = z.object({ name: nameField, email: emailField,
-        message: z.string().trim().min(5).max(2000),
-        ...(callback ? { phone: z.string().trim().regex(/^\+?[\d ()-]{7,24}$/).refine((value) => value.replace(/\D/g, '').length >= 7) } : {}),
+      const result = z.object({
+        name: nameField,
+        email: emailField,
+        phone: phoneField,
+        state: locationField,
+        city: locationField,
+        message: z.string().trim().min(5).max(2000).refine((v) => !/[\p{Cc}\p{Cs}]/u.test(v), 'Remove invalid control characters.'),
       }).safeParse(req.body);
-      if (!result.success) return res.status(422).page('contact', { ...form(res), error: 'Check your contact details and enter a message of 5 to 2,000 characters.', values: req.body });
+      if (!result.success) {
+        return res.status(422).page('contact', {
+          ...form(res),
+          error: 'Enter valid details: name, email, 7–15 digit phone number (no letters or emojis), valid state and city, and a message of 5 to 2,000 characters.',
+          values: req.body,
+        });
+      }
       await Enquiry.create({ ...result.data, kind });
       res.redirect(303, '/contact/received');
     });
   }
   router.get('/contact/received', (_req, res) => res.page('contact-received', { title: 'Request received', message: `Your request has been received by ${res.locals.site.siteName}.` }));
+
+  const safeReturnPath = (value) => typeof value === 'string' && /^\/(?!\/)[^\r\n]{0,200}$/.test(value) ? value : '/';
+  const subscribeForm = (res, extra = {}) => ({
+    title: 'Subscribe for tender updates',
+    canonical: '/subscribe',
+    index: false,
+    description: `Subscribe to receive new and closing-soon Indian tender digests from ${res.locals.site.siteName}.`,
+    returnTo: safeReturnPath(extra.returnTo),
+    subscribed: Boolean(extra.subscribed),
+    error: extra.error || '',
+    values: extra.values || {},
+  });
+  router.get('/subscribe', (req, res) => {
+    const subscribed = req.query.status === 'subscribed';
+    res.page('subscribe', subscribeForm(res, {
+      subscribed,
+      returnTo: clean(req.query.from, 200),
+    }));
+  });
+  router.post('/subscribe', guard('SUBSCRIBE'), async (req, res) => {
+    const returnTo = safeReturnPath(req.body.returnTo);
+    const parsed = z.object({ email: emailField }).safeParse({ email: req.body.email });
+    if (!parsed.success) {
+      return res.status(422).page('subscribe', subscribeForm(res, {
+        error: 'Enter a valid email address.',
+        values: { email: clean(req.body.email, 254) },
+        returnTo,
+      }));
+    }
+    const now = new Date();
+    const email = parsed.data.email;
+    const source = clean(req.body.source, 32) || 'footer';
+    const existing = await Subscriber.findOne({ email }, '_id status consentAt').lean();
+    let record = existing;
+    let shouldSendWelcome = false;
+    if (!existing) {
+      try {
+        record = await Subscriber.create({ email, status: 'active', source, consentAt: now, unsubscribedAt: null });
+        shouldSendWelcome = true;
+      } catch (error) {
+        if (error.code !== 11000) throw error;
+        record = await Subscriber.findOne({ email }).lean();
+      }
+    } else if (existing.status !== 'active') {
+      record = await Subscriber.findOneAndUpdate(
+        { _id: existing._id },
+        { $set: { status: 'active', source, consentAt: now, unsubscribedAt: null } },
+        { returnDocument: 'after' },
+      ).lean();
+      shouldSendWelcome = true;
+    }
+    if (shouldSendWelcome && record?._id) await queueSubscriberWelcome(record, config, now);
+    const params = new URLSearchParams({ status: 'subscribed', ...(returnTo !== '/' ? { from: returnTo } : {}) });
+    return res.redirect(303, `/subscribe?${params}`);
+  });
 
   router.use(seo.router);
 

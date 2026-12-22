@@ -176,13 +176,19 @@ export function attendanceShiftRouter() {
       filter.$or = [{ name: pattern }, { email: pattern }, { employeeId: pattern }];
     }
     const [shifts, count] = await Promise.all([AttendanceShift.find().sort({ archivedAt: 1, name: 1 }).lean(), User.countDocuments(filter)]);
+    const shiftPageSize = 12;
+    const shiftPages = Math.max(1, Math.ceil(shifts.length / shiftPageSize));
+    const shiftPage = Math.max(1, Math.min(shiftPages, Number.parseInt(req.query.shiftPage, 10) || 1));
+    const visibleShifts = shifts.slice((shiftPage - 1) * shiftPageSize, shiftPage * shiftPageSize);
+    const shiftLink = number => `${path}?${new URLSearchParams({ q, ...(req.query.page ? { page: String(req.query.page) } : {}), shiftPage: String(number) })}`;
     const pages = Math.max(1, Math.ceil(count / 25));
     const page = Math.max(1, Math.min(pages, Number.parseInt(req.query.page, 10) || 1));
     const employees = await User.find(filter, employeeFields).sort({ name: 1, _id: 1 }).skip((page - 1) * 25).limit(25).lean();
     const context = await loadShiftContext(employees.map(employee => employee._id), today);
-    const pageLink = number => `${path}?${new URLSearchParams({ q, page: String(number) })}`;
+    const pageLink = number => `${path}?${new URLSearchParams({ q, page: String(number), ...(shiftPage > 1 ? { shiftPage: String(shiftPage) } : {}) })}`;
     res.page('attendance-shifts', { title: 'Shifts and lunch breaks', today, q, count,
-      shifts: shifts.map(shift => ({ ...shift, current: shiftAt(shift, today), upcoming: ordered(shift.versions).find(version => version.effectiveFrom > today) })),
+      shifts: visibleShifts.map(shift => ({ ...shift, current: shiftAt(shift, today), upcoming: ordered(shift.versions).find(version => version.effectiveFrom > today) })),
+      shiftPagination: { page: shiftPage, pages: shiftPages, total: shifts.length, previous: shiftPage > 1 ? shiftLink(shiftPage - 1) : '', next: shiftPage < shiftPages ? shiftLink(shiftPage + 1) : '' },
       companyShift: context.shiftFor('company', today), employees: employees.map(employee => ({ ...employee, shift: context.shiftFor(employee._id, today) })),
       pagination: { page, pages, previous: page > 1 ? pageLink(page - 1) : '', next: page < pages ? pageLink(page + 1) : '' }, saved: req.query.saved === '1', ...viewFields });
   });

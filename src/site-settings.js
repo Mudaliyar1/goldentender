@@ -5,6 +5,7 @@ import multer from 'multer';
 import sharp from 'sharp';
 import { z } from 'zod';
 import { AccessLock, BrandingVersion, SiteSettings, ThemeVersion } from './db.js';
+import { hasEmojiOrControl } from './auth.js';
 import { csrf, permit } from './security.js';
 import { guard } from './traffic.js';
 import { urlSafe } from './tenders.js';
@@ -26,7 +27,7 @@ function validLogoHeader(file) {
 export const siteDefaults = Object.freeze({
   siteName: 'Golden Tender', legalName: '', tagline: 'Tender discovery for India.',
   seoDescription: 'Search and research tender notices in India.',
-  contactEmail: '', phone: '', whatsapp: '', address: '', gstin: '', supportHours: '', mapUrl: '',
+  contactEmail: '', phone: '', whatsapp: '', whatsappMessage: 'Hello, I would like to know more about tender plans and bidding support.', address: '', gstin: '', supportHours: '', mapUrl: '',
   instagram: '', facebook: '', twitter: '', linkedin: '', youtube: '',
   maintenance: false, maintenanceMessage: 'We’re carrying out scheduled maintenance. Please check back shortly.',
   attachmentLimit: 10, attachmentMaxMb: 2, attachmentSizeUnit: 'MB',
@@ -141,7 +142,9 @@ export const siteSections = [
   ] },
   { key: 'contact', title: 'Company and contact details', fields: [
     ['contactEmail', 'Contact email', 254, 'email'], ['phone', 'Contact number', 30, 'tel'],
-    ['whatsapp', 'WhatsApp number with country code', 30, 'tel'], ['address', 'Office address', 520, 'textarea'],
+    ['whatsapp', 'WhatsApp number with country code', 30, 'tel'],
+    ['whatsappMessage', 'WhatsApp pre-filled chat message', 300, 'textarea'],
+    ['address', 'Office address', 520, 'textarea'],
     ['gstin', 'GSTIN', 15], ['supportHours', 'Support hours', 100], ['mapUrl', 'Directions URL', 1000, 'url'],
   ] },
   { key: 'social', title: 'Social profiles', fields: [
@@ -201,7 +204,9 @@ export function validateSiteSettings(body) {
   for (const field of ['phone', 'whatsapp']) {
     const input = values[field];
     const count = input.replace(/\D/g, '').length;
-    if (input && (!/^\+?[\d() .-]+$/.test(input) || count < 7 || count > 15)) errors[field] = 'Enter a contact number with 7 to 15 digits.';
+    if (input && (hasEmojiOrControl(input) || !/^\+?[0-9][0-9() -]{5,22}[0-9]$/.test(input) || count < 7 || count > 15)) {
+      errors[field] = 'Enter a valid 7 to 15 digit contact number without letters or emojis.';
+    }
   }
   if (values.whatsapp && !values.whatsapp.startsWith('+')) errors.whatsapp = 'Include the international country code, starting with +.';
   values.gstin = values.gstin.toUpperCase();
@@ -245,8 +250,13 @@ export async function readSite() {
     logoUrl: settings.logoVersion ? `/assets/site-logo/${settings.logoVersion}.webp` : '',
     wordmarkUrl: settings.wordmarkVersion ? `/assets/site-wordmark/${settings.wordmarkVersion}.webp` : '',
     phoneUrl: settings.phone ? 'tel:' + phoneLink(settings.phone) : '',
-    whatsappUrl: settings.whatsapp ? 'https://wa.me/' + settings.whatsapp.replace(/\D/g, '') : '',
-    profiles: Object.entries(socialSites).filter(([key]) => settings[key]).map(([key, [label]]) => ({ label, url: settings[key] })),
+    whatsappUrl: (() => {
+      const digits = settings.whatsapp ? settings.whatsapp.replace(/\D/g, '') : '';
+      if (!digits) return '';
+      const msg = (settings.whatsappMessage || '').trim();
+      return msg ? `https://wa.me/${digits}?text=${encodeURIComponent(msg)}` : `https://wa.me/${digits}`;
+    })(),
+    profiles: Object.entries(socialSites).filter(([key]) => settings[key]).map(([key, [label]]) => ({ key, label, url: settings[key] })),
   };
 }
 

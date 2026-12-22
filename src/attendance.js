@@ -344,15 +344,25 @@ export function attendanceRouter() {
       prevDate: dateKey(new Date(selectedDay.start.getTime() - dayMs)),
       nextDate: dateKey(new Date(selectedDay.start.getTime() + dayMs)),
     } : null;
-    const sessionRows = sessions.map(session => ({ ...session,
+    const allSessionRows = sessions.map(session => ({ ...session,
       trackedMs: trackedMilliseconds(intervalsOnDay([session], range)),
       online: !employee.suspendedAt && session.version === employee.sessionVersion && !session.signedOutAt
         && !onLunch && session.lastSeenAt.getTime() >= cutoffs.get(String(employee._id)),
       onLunch: onLunch && session.version === employee.sessionVersion && !session.signedOutAt,
     }));
+    const sessionPageSize = 15;
+    const sessionPages = Math.max(1, Math.ceil(allSessionRows.length / sessionPageSize));
+    const sessionPage = Math.max(1, Math.min(sessionPages, Number.parseInt(req.query.sessionPage, 10) || 1));
+    const sessionRows = allSessionRows.slice((sessionPage - 1) * sessionPageSize, sessionPage * sessionPageSize);
+    const sessionLink = (p) => `${listPath}?${new URLSearchParams({ month: range.month, ...(activeDate ? { date: activeDate } : {}), sessionPage: String(p) })}#session-history`;
+    const sessionPagination = {
+      page: sessionPage, pages: sessionPages, total: allSessionRows.length,
+      previous: sessionPage > 1 ? sessionLink(sessionPage - 1) : '',
+      next: sessionPage < sessionPages ? sessionLink(sessionPage + 1) : '',
+    };
     res.page('attendance-detail', { title: personal ? 'My attendance' : 'Attendance details', employee, personal, range, company, record,
       selectedDate: activeDate, dayActivity,
-      online: online.has(String(employee._id)), onLunch, sessions: sessionRows, listPath, ...renderFields });
+      online: online.has(String(employee._id)), onLunch, sessions: sessionRows, sessionPagination, listPath, ...renderFields });
   }
   router.get(ownPath, ...staffOnly, async (req, res) => detail(req, res, await User.findById(req.user._id, staffFields).lean(), true));
   router.get(companyPath + '/:id', ...managers, async (req, res) => {

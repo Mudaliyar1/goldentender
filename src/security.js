@@ -21,6 +21,7 @@ export const permissionGroups = [
   ] },
   { title: 'Customer and sales operations', features: [
     feature('enquiries', 'Enquiries', 'View, assign, update and manage contact and callback requests.', '/admin/enquiries', { defaultRoles: operations, section: 'Sales & Clients' }),
+    feature('subscribers', 'Subscribers', 'View, filter, export, and email website tender update subscribers.', '/admin/subscribers', { defaultRoles: administrators, section: 'Sales & Clients' }),
     feature('client-submit', 'Manage clients', 'Submit and manage their own client onboarding requests.', '/staff/clients', { defaultRoles: [...operations, 'salesman'], section: 'Sales & Clients' }),
     feature('client-review', 'Client requests', 'Review and approve or reject client onboarding requests.', '/admin/client-requests', { defaultRoles: administrators, section: 'Sales & Clients' }),
     feature('salesmen', 'Salesmen', 'Create salesmen and view their activity.', '/admin/salesmen', { defaultRoles: administrators, section: 'Sales & Clients' }),

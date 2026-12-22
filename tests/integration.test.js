@@ -11,7 +11,7 @@ import { MemoryStore } from 'express-session';
 import { Secret, TOTP } from 'otpauth';
 import { createApp } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
-import { Attachment, AttendanceHoliday, AttendancePolicy, AttendanceSession, AttendanceShift, AttendanceShiftAssignment, Audit, BrandingVersion, ClientRequest, Content, Directory, Enquiry, ImportRun, Job, MediaAsset, migrateAccountRoles, migrateMfaPreferences, SavedSearch, SavedTender, SiteSettings, Tender, ThemeVersion, TrafficCounter, User } from '../src/db.js';
+import { Attachment, AttendanceHoliday, AttendancePolicy, AttendanceSession, AttendanceShift, AttendanceShiftAssignment, Audit, BrandingVersion, ClientRequest, Content, Directory, Enquiry, ImportRun, Job, MediaAsset, migrateAccountRoles, migrateMfaPreferences, SavedSearch, SavedTender, SiteSettings, Subscriber, Tender, ThemeVersion, TrafficCounter, User } from '../src/db.js';
 import { observeAttendance } from '../src/attendance-records.js';
 import { findAlertMatches, processMail, queueVerificationCode } from '../src/mail.js';
 import { readImport } from '../src/imports.js';
@@ -1158,7 +1158,9 @@ test('website settings update shared contact and branding, protect maintenance c
   await manager.get(path).expect(200).expect(/Website settings/);
   const fields = {
     siteName: 'Meridian Tenders', legalName: 'Meridian Procurement Private Limited', address: '45 Example Road\nPune, India',
-    contactEmail: 'help@example.org', phone: '+91 90000 00000', gstin: '29ABCDE1234F1Z5', tagline: 'Research procurement notices',
+    contactEmail: 'help@example.org', phone: '+91 90000 00000',
+    whatsapp: '+91 98250 12345', whatsappMessage: 'Hi Golden Tender, share bid support details',
+    gstin: '29ABCDE1234F1Z5', tagline: 'Research procurement notices',
     instagram: '@meridiantenders', facebook: 'https://www.facebook.com/meridiantenders',
     twitter: '@meridiantenders', linkedin: 'https://www.linkedin.com/company/meridian', mapUrl: 'https://maps.example.org/office',
     maintenanceMessage: 'Back after the maintenance window.'
@@ -1172,6 +1174,8 @@ test('website settings update shared contact and branding, protect maintenance c
     assert.match(result.text, /Meridian Tenders/);
     assert.match(result.text, /45 Example Road/);
     assert.match(result.text, /tel:\+919000000000/);
+    assert.match(result.text, /https:\/\/wa\.me\/919825012345\?text=Hi%20Golden%20Tender%2C%20share%20bid%20support%20details/);
+    assert.match(result.text, /social-icon-link/);
     assert.match(result.text, /29ABCDE1234F1Z5/);
     assert.match(result.text, /https:\/\/www\.instagram\.com\/meridiantenders/);
   }
@@ -1845,21 +1849,78 @@ test('super administrators manage service cards with separate draft and publishe
 
 test('contact and callback forms retain validation and save the correct enquiry type', async (t) => {
   const email = 'contact-ui-test@example.org';
-  t.after(() => Enquiry.deleteMany({ email }));
-  const app = createApp(runtime.config, { store: new MemoryStore() });
+  const adminUser = await testUser('enq-admin@example.org', 'admin');
+  const app = createApp({
+    ...runtime.config,
+    traffic: { ...runtime.config.traffic, CONTACT: { limit: 30, windowMs: 60_000 } },
+  }, { store: new MemoryStore() });
   const visitor = request.agent(app);
-  const contact = { name: 'Test Visitor', email, message: 'Please share more information about tender discovery.' };
-  await visitor.get('/contact').expect(200).expect(/Send us a message/).expect(/Request a callback/);
-  await visitor.get('/callback').expect(200).expect(/Your callback details/).expect(/name="phone"/);
+  const rootAgent = request.agent(app);
+  assert.equal((await login(rootAgent, adminUser.email)).status, 303);
+  t.after(async () => {
+    await Enquiry.deleteMany({ email: { $in: [email, 'contact-enq2@example.org'] } });
+    await TrafficCounter.deleteMany({ policy: 'CONTACT' });
+  });
+
+  const contact = { name: 'Test Visitor', email, phone: '+91 98250 12345', state: 'Gujarat', city: 'Vadodara', message: 'Please share more information about tender discovery.' };
+  await visitor.get('/contact').expect(200).expect(/Send us a message/).expect(/Request a callback/).expect(/name="state"/).expect(/name="city"/).expect(/name="phone"/);
+  await visitor.get('/callback').expect(200).expect(/Your callback details/).expect(/name="phone"/).expect(/name="state"/).expect(/name="city"/);
+
+  // Strict validation rejects short phones, letters, emojis in phone, emojis in name/state/city, and missing state/city.
   await post(visitor, '/callback', '/callback', { ...contact, phone: '123' }, 422);
+  await post(visitor, '/contact', '/contact', { ...contact, phone: '98250abc45' }, 422);
+  await post(visitor, '/contact', '/contact', { ...contact, phone: '+91 9825012345😀' }, 422);
+  await post(visitor, '/contact', '/contact', { ...contact, phone: '1234567890123456' }, 422);
+  await post(visitor, '/contact', '/contact', { ...contact, name: 'Bad 🔥 Name' }, 422);
+  await post(visitor, '/contact', '/contact', { ...contact, state: 'Gujarat😀' }, 422);
+  await post(visitor, '/contact', '/contact', { ...contact, city: '12345' }, 422);
+  await post(visitor, '/contact', '/contact', { name: 'Only Name', email, message: 'Missing location and phone.' }, 422);
   assert.equal(await Enquiry.countDocuments({ email }), 0);
+
+  // Staff/Admin forms and Site settings also enforce strict phone & emoji validation.
+  await post(rootAgent, '/staff/clients/new', '/staff/clients/new', {
+    firstName: 'Bad', lastName: 'User', businessName: 'Test Biz', email: 'bad-tel@example.org',
+    phone: '98abc76543', state: 'Gujarat', city: 'Surat',
+  }, 422);
+  await post(rootAgent, '/admin/settings?tab=contact', '/admin/settings', {
+    tab: 'contact', revision: '0', phone: '+91abc000000',
+  }, 422);
+
   await post(visitor, '/contact', '/contact', contact).then(response => assert.equal(response.headers.location, '/contact/received'));
-  await post(visitor, '/callback', '/callback', { ...contact, phone: '+91 90000 00000' });
+  await post(visitor, '/callback', '/callback', { ...contact, state: 'Maharashtra', city: 'Nagpur', phone: '+91 90000 00000' });
+  await post(visitor, '/contact', '/contact', { ...contact, email: 'contact-enq2@example.org', state: 'Rajasthan', city: 'Udaipur' });
+
   const records = await Enquiry.find({ email }).lean();
   assert.equal(records.length, 2);
   assert.equal(records.find(record => record.kind === 'callback').phone, '+91 90000 00000');
-  assert.ok(records.some(record => record.kind === 'contact'));
+  assert.equal(records.find(record => record.kind === 'contact').state, 'Gujarat');
+  assert.equal(records.find(record => record.kind === 'contact').city, 'Vadodara');
   await visitor.get('/contact/received').expect(200).expect(/Request received/).expect(/Your request has been received/);
+
+  // Admin Enquiries page displays state/city dynamic dropdowns, location details, and supports bulk delete.
+  const enqList = await rootAgent.get('/admin/enquiries').expect(200);
+  assert.match(enqList.text, /<select name="state"[^>]*>[\s\S]*?<option value="Gujarat"/);
+  assert.match(enqList.text, /<select name="city"[^>]*>[\s\S]*?<option value="Vadodara"/);
+  assert.match(enqList.text, /Vadodara, Gujarat/);
+
+  const filteredEnq = await rootAgent.get('/admin/enquiries').query({ state: 'Rajasthan', city: 'Udaipur' }).expect(200);
+  assert.match(filteredEnq.text, /Udaipur, Rajasthan/);
+  assert.doesNotMatch(filteredEnq.text, /Vadodara, Gujarat/);
+
+  const contactRec = records.find(record => record.kind === 'contact');
+  await rootAgent.get(`/admin/enquiries/${contactRec._id}`).expect(200).expect(/Vadodara/).expect(/Gujarat/);
+
+  const extraEnq = await Enquiry.findOne({ email: 'contact-enq2@example.org' }).lean();
+  await post(rootAgent, '/admin/enquiries', '/admin/enquiries/bulk-delete', {
+    ids: [String(contactRec._id), String(extraEnq._id)],
+  });
+  assert.equal(await Enquiry.exists({ _id: contactRec._id }), null);
+  assert.equal(await Enquiry.exists({ _id: extraEnq._id }), null);
+  assert.ok(await Audit.exists({ action: 'enquiry.bulk.deleted' }));
+
+  const afterEnqDelete = await rootAgent.get('/admin/enquiries').expect(200);
+  assert.doesNotMatch(afterEnqDelete.text, /<option value="Vadodara"/);
+  assert.doesNotMatch(afterEnqDelete.text, /<option value="Udaipur"/);
 });
 
 test('super administrators configure individual staff and administrator feature access', async (t) => {
@@ -3122,4 +3183,253 @@ test('home and services section order editing and website theme, fonts, versions
   // Delete saved theme version.
   await post(root, '/admin/settings?tab=theme', `/admin/settings/theme/versions/${savedTheme._id}/delete`, { confirm: 'yes' });
   assert.equal(await ThemeVersion.exists({ _id: savedTheme._id }), null);
+});
+
+test('manage clients revoke pending, delete only approved/rejected, bulk delete, detailed filters and submitter identity', async (t) => {
+  const { app } = runtime;
+  const adminUser = await testUser('cr-admin@example.org', 'admin');
+  const salesOne = await testUser('cr-sales1@example.org', 'salesman');
+  const salesTwo = await testUser('cr-sales2@example.org', 'salesman');
+  const admin = request.agent(app);
+  const s1 = request.agent(app);
+  const s2 = request.agent(app);
+  for (const [agent, user] of [[admin, adminUser], [s1, salesOne], [s2, salesTwo]]) {
+    assert.equal((await login(agent, user.email)).status, 303);
+  }
+
+  t.after(async () => {
+    const reqs = await ClientRequest.find({ email: { $regex: /^crlife-/ } }).lean();
+    for (const row of reqs) if (row.client) await User.deleteOne({ _id: row.client });
+    await ClientRequest.deleteMany({ _id: { $in: reqs.map((r) => r._id) } });
+    await Job.deleteMany({ user: { $in: reqs.map((r) => r.client).filter(Boolean) } });
+  });
+
+  // Salesman 1 submits pending request -> can revoke while pending, cannot delete while pending.
+  const baseClient = { firstName: 'Rohan', lastName: 'Kulkarni', businessName: 'Kulkarni Works', phone: '+91 9825011122', state: 'Gujarat', city: 'Surat' };
+  await post(s1, '/staff/clients/new', '/staff/clients/new', { ...baseClient, email: 'crlife-revoke@example.org' });
+  const toRevoke = await ClientRequest.findOne({ email: 'crlife-revoke@example.org' }).lean();
+  assert.ok(toRevoke);
+
+  await s1.get('/staff/clients').expect(200).expect(/action="\/staff\/clients\/[^"]+\/revoke"/);
+  // Deleting a pending request must fail with 409 on both /staff/clients and /admin/client-requests.
+  await post(s1, '/staff/clients', `/staff/clients/${toRevoke._id}/delete`, {}, 409);
+  await post(admin, '/admin/client-requests', `/admin/client-requests/${toRevoke._id}/delete`, {}, 409);
+  await post(s1, '/staff/clients', '/staff/clients/bulk-delete', { ids: [String(toRevoke._id)] }, 409);
+  await post(admin, '/admin/client-requests', '/admin/client-requests/bulk-delete', { ids: [String(toRevoke._id)] }, 409);
+
+  // Another salesman cannot revoke s1's request.
+  await post(s2, '/staff/clients', `/staff/clients/${toRevoke._id}/revoke`, {}, 404);
+  // s1 revokes pending request -> removed permanently so email is freed.
+  await post(s1, '/staff/clients', `/staff/clients/${toRevoke._id}/revoke`, { returnTo: 'salesman' });
+  assert.equal(await ClientRequest.exists({ _id: toRevoke._id }), null);
+
+  // Submit 3 more requests across two salesmen for filter, submitter identity, single delete, and bulk delete testing.
+  await post(s1, '/staff/clients/new', '/staff/clients/new', { ...baseClient, firstName: 'Asha', businessName: 'Asha Infra', email: 'crlife-app1@example.org' });
+  await post(s1, '/staff/clients/new', '/staff/clients/new', { ...baseClient, firstName: 'Dev', businessName: 'Dev Trading', state: 'Rajasthan', city: 'Jaipur', email: 'crlife-rej1@example.org' });
+  await post(s2, '/staff/clients/new', '/staff/clients/new', { ...baseClient, firstName: 'Kabir', businessName: 'Kabir Solar', email: 'crlife-app2@example.org' });
+
+  const rApp1 = await ClientRequest.findOne({ email: 'crlife-app1@example.org' }).lean();
+  const rRej1 = await ClientRequest.findOne({ email: 'crlife-rej1@example.org' }).lean();
+  const rApp2 = await ClientRequest.findOne({ email: 'crlife-app2@example.org' }).lean();
+
+  // Approve rApp1 & rApp2, reject rRej1.
+  await post(admin, `/admin/client-requests/${rApp1._id}`, `/admin/client-requests/${rApp1._id}`, { action: 'approve', password: 'ClientPass123' });
+  await post(admin, `/admin/client-requests/${rApp2._id}`, `/admin/client-requests/${rApp2._id}`, { action: 'approve', password: 'ClientPass123' });
+  await post(admin, `/admin/client-requests/${rRej1._id}`, `/admin/client-requests/${rRej1._id}`, { action: 'reject', reason: 'Incomplete' });
+
+  // Approved/rejected cannot be revoked.
+  await post(s1, '/staff/clients', `/staff/clients/${rApp1._id}/revoke`, {}, 409);
+
+  // Admin Client requests page shows submitter name + email, dynamic state/city/staff dropdowns, and pagination.
+  const allAdmin = await admin.get('/admin/client-requests').expect(200);
+  assert.match(allAdmin.text, /cr-sales1@example\.org/);
+  assert.match(allAdmin.text, /cr-sales2@example\.org/);
+  assert.match(allAdmin.text, /IST<\/td>/);
+  assert.match(allAdmin.text, /<select name="state"[^>]*>[\s\S]*?<option value="Rajasthan"/);
+  assert.match(allAdmin.text, /<select name="city"[^>]*>[\s\S]*?<option value="Jaipur"/);
+  const detailView = await admin.get(`/admin/client-requests/${rApp1._id}`).expect(200);
+  assert.match(detailView.text, /Submitter email/);
+  assert.match(detailView.text, /Submitted at<\/dt><dd>[^<]+IST/);
+  assert.match(detailView.text, /cr-sales1@example\.org/);
+
+  const filteredBySubmitter = await admin.get('/admin/client-requests').query({ submittedBy: String(salesTwo._id) }).expect(200);
+  assert.match(filteredBySubmitter.text, /Kabir Solar/);
+  assert.doesNotMatch(filteredBySubmitter.text, /Asha Infra/);
+
+  const filteredByState = await admin.get('/admin/client-requests').query({ state: 'Rajasthan', city: 'Jaipur', status: 'rejected' }).expect(200);
+  assert.match(filteredByState.text, /Dev Trading/);
+  assert.doesNotMatch(filteredByState.text, /Asha Infra/);
+
+  const staffFiltered = await s1.get('/staff/clients').query({ q: 'Dev Trading' }).expect(200);
+  assert.match(staffFiltered.text, /Dev Trading/);
+  assert.doesNotMatch(staffFiltered.text, /Asha Infra/);
+
+  // Salesman single deletes rApp1; Admin bulk deletes rRej1 & rApp2 -> deleted state/city disappear from filter dropdowns.
+  await post(s1, '/staff/clients', `/staff/clients/${rApp1._id}/delete`, {});
+  assert.equal(await ClientRequest.exists({ _id: rApp1._id }), null);
+
+  await post(admin, '/admin/client-requests', '/admin/client-requests/bulk-delete', { ids: [String(rRej1._id), String(rApp2._id)] });
+  assert.equal(await ClientRequest.exists({ _id: rRej1._id }), null);
+  assert.equal(await ClientRequest.exists({ _id: rApp2._id }), null);
+
+  const afterDeletes = await admin.get('/admin/client-requests').expect(200);
+  assert.doesNotMatch(afterDeletes.text, /<option value="Rajasthan"/);
+  assert.doesNotMatch(afterDeletes.text, /<option value="Jaipur"/);
+
+  // Verify pagination on /admin/client-requests (20/page) and /admin/content (15/page).
+  await ClientRequest.insertMany(Array.from({ length: 22 }, (_, i) => ({
+    ...baseClient,
+    firstName: `Paged${i + 1}`,
+    businessName: `Paged Biz ${i + 1}`,
+    email: `crlife-paged-${i + 1}@example.org`,
+    submittedBy: salesOne._id,
+    status: 'approved',
+  })));
+  const paged1 = await admin.get('/admin/client-requests').expect(200);
+  assert.match(paged1.text, /Page 1 of/);
+  assert.match(paged1.text, /page=2/);
+  await admin.get('/admin/client-requests').query({ page: 2 }).expect(200).expect(/Page 2 of/);
+
+  await Content.insertMany(Array.from({ length: 17 }, (_, i) => ({
+    slug: `paged-custom-page-${i + 1}`,
+    isCustom: true,
+    draftTitle: `Paged Custom ${i + 1}`,
+    draftBody: 'Custom content.',
+  })));
+  t.after(() => Content.deleteMany({ slug: { $regex: /^paged-custom-page-/ } }));
+  const contentPaged1 = await admin.get('/admin/content').expect(200);
+  assert.match(contentPaged1.text, /Custom pages \(17\)/);
+  assert.match(contentPaged1.text, /Page 1 of 2/);
+  await admin.get('/admin/content').query({ page: 2 }).expect(200).expect(/Page 2 of 2/);
+});
+
+test('website footer subscribe input, welcome/digest/broadcast emails, one-click unsubscribe and admin management', async (t) => {
+  const app = createApp(runtime.config, { store: new MemoryStore() });
+  const adminUser = await testUser('sub-admin@example.org', 'admin');
+  const staffUser = await testUser('sub-staff@example.org', 'staff', 'tenders');
+  const emailOne = 'sub-one@example.org';
+  const emailTwo = 'sub-two@example.org';
+  const now = new Date();
+  const tender = await Tender.create({
+    title: 'Solar Street Lighting Tender',
+    slug: 'solar-street-lighting-subscribe-test',
+    reference: 'SUB/2026/001',
+    publicReference: '12-GT-990001',
+    authority: 'Ahmedabad Municipal Corporation',
+    department: 'GeM',
+    category: 'Electrical Works',
+    state: 'Gujarat',
+    city: 'Ahmedabad',
+    summary: 'Supply and installation of solar LED street lights.',
+    publication: 'published',
+    visibility: 'public',
+    status: 'open',
+    demo: false,
+    closingDate: new Date(now.getTime() + 72 * 3_600_000),
+    closingAt: new Date(now.getTime() + 72 * 3_600_000),
+    publishedAt: now,
+  });
+  t.after(async () => {
+    const ids = (await Subscriber.find({ email: { $in: [emailOne, emailTwo] } }, '_id').lean()).map((d) => d._id);
+    await Job.deleteMany({ subscriber: { $in: ids } });
+    await Subscriber.deleteMany({ _id: { $in: ids } });
+    await Tender.deleteOne({ _id: tender._id });
+  });
+
+  // Footer subscribe box appears on public pages & standalone /subscribe page.
+  const visitor = request.agent(app);
+  const home = await visitor.get('/').expect(200);
+  assert.match(home.text, /<footer[\s\S]*action="\/subscribe"[\s\S]*name="email"/);
+  await visitor.get('/subscribe').expect(200).expect(/Email tender updates/);
+
+  // Validation rejects invalid email and emojis without storing.
+  const homeCsrf = csrfToken(home.text);
+  const invalidSub = await visitor.post('/subscribe').type('form').send({ _csrf: homeCsrf, source: 'footer', returnTo: '/', email: 'bad😀email' }).expect(422);
+  assert.match(invalidSub.text, /Enter a valid email address/);
+  assert.equal(await Subscriber.countDocuments({ email: /bad/ }), 0);
+
+  // Valid subscription creates Subscriber, redirects cleanly, and queues welcome mail with unsubscribe link.
+  const subResp = await visitor.post('/subscribe').type('form').send({ _csrf: homeCsrf, source: 'footer', returnTo: '/tenders', email: ` ${emailOne.toUpperCase()} ` }).expect(303);
+  assert.match(subResp.headers.location, /^\/subscribe\?status=subscribed/);
+  const confirm = await visitor.get(subResp.headers.location).expect(200);
+  assert.match(confirm.text, /Subscription confirmed/);
+
+  const subOne = await Subscriber.findOne({ email: emailOne }).lean();
+  assert.ok(subOne);
+  assert.equal(subOne.status, 'active');
+  assert.equal(subOne.source, 'footer');
+  assert.ok(subOne.consentAt);
+
+  // Duplicate active submission stays idempotent.
+  await visitor.post('/subscribe').type('form').send({ _csrf: csrfToken(confirm.text), source: 'page', returnTo: '/', email: emailOne }).expect(303);
+  assert.equal(await Subscriber.countDocuments({ email: emailOne }), 1);
+
+  // Second subscriber via /subscribe page.
+  await visitor.post('/subscribe').type('form').send({ _csrf: csrfToken(confirm.text), source: 'page', returnTo: '/', email: emailTwo }).expect(303);
+
+  const sent = [];
+  const captureTransport = async (msg) => { sent.push(msg); return `msg-${sent.length}`; };
+  while (await processMail(runtime.config, captureTransport)) { /* drain queue */ }
+  const welcomeSent = sent.filter((m) => [emailOne, emailTwo].includes(m.to));
+  assert.equal(welcomeSent.length, 2);
+  assert.match(welcomeSent[0].subject, /Subscribed to/);
+  assert.match(welcomeSent[0].text, /\/unsubscribe\/subscriber\//);
+  assert.ok(welcomeSent[0].headers['List-Unsubscribe']);
+
+  // Permissions check: tenders staff cannot access /admin/subscribers, admin can.
+  const staff = request.agent(app);
+  const admin = request.agent(app);
+  assert.equal((await login(staff, staffUser.email)).status, 303);
+  assert.equal((await login(admin, adminUser.email)).status, 303);
+  await staff.get('/admin/subscribers').expect(403);
+
+  const adminPage = await admin.get('/admin/subscribers').expect(200);
+  assert.match(adminPage.text, /sub-one@example\.org/);
+  assert.match(adminPage.text, /sub-two@example\.org/);
+
+  // Filter by source & search by email.
+  const filtered = await admin.get('/admin/subscribers').query({ source: 'footer', q: 'sub-one' }).expect(200);
+  assert.match(filtered.text, /sub-one@example\.org/);
+  assert.doesNotMatch(filtered.text, /sub-two@example\.org/);
+
+  // CSV export returns valid rows.
+  const csv = await admin.get('/admin/subscribers/export.csv').query({ source: 'footer' }).expect(200);
+  assert.match(csv.headers['content-type'], /text\/csv/);
+  assert.match(csv.text, /Email,Status,Source,Subscribed \(IST\)/);
+  assert.match(csv.text, /sub-one@example\.org,active,footer/);
+
+  // Admin queues latest tender digest -> delivers tender details cleanly.
+  await post(admin, '/admin/subscribers', '/admin/subscribers/send-digest', {});
+  sent.length = 0;
+  while (await processMail(runtime.config, captureTransport)) { /* drain queue */ }
+  const digestSent = sent.filter((m) => [emailOne, emailTwo].includes(m.to));
+  assert.equal(digestSent.length, 2);
+  assert.match(digestSent[0].subject, /tender digest/i);
+  assert.match(digestSent[0].text, /Solar Street Lighting Tender/);
+  assert.match(digestSent[0].text, /solar-street-lighting-subscribe-test/);
+
+  // Unsubscribe link disables subscriber One cleanly.
+  const match = digestSent.find((m) => m.to === emailOne)?.text.match(/(\/unsubscribe\/subscriber\/[^\s]+)/);
+  assert.ok(match);
+  await visitor.get(match[1]).expect(200).expect(/Unsubscribe from website tender updates/);
+  await visitor.post(match[1]).expect(200).expect(/Unsubscribed from website updates/);
+  assert.equal((await Subscriber.findOne({ email: emailOne }).lean()).status, 'unsubscribed');
+
+  // Admin sends announcement broadcast -> only active subscriber (emailTwo) receives it!
+  await post(admin, '/admin/subscribers', '/admin/subscribers/broadcast', {
+    subject: 'New Civil Works Opportunities',
+    body: 'Check the latest municipal tenders closing this Friday across Gujarat.',
+  });
+  sent.length = 0;
+  while (await processMail(runtime.config, captureTransport)) { /* drain queue */ }
+  const broadcastSent = sent.filter((m) => [emailOne, emailTwo].includes(m.to));
+  assert.equal(broadcastSent.length, 1);
+  assert.equal(broadcastSent[0].to, emailTwo);
+  assert.equal(broadcastSent[0].subject, 'New Civil Works Opportunities');
+
+  // Admin bulk-deletes both subscribers -> removes records & related mail jobs.
+  const subTwo = await Subscriber.findOne({ email: emailTwo }).lean();
+  await post(admin, '/admin/subscribers', '/admin/subscribers/bulk-delete', { ids: [String(subOne._id), String(subTwo._id)] });
+  assert.equal(await Subscriber.countDocuments({ email: { $in: [emailOne, emailTwo] } }), 0);
+  assert.equal(await Job.countDocuments({ subscriber: { $in: [subOne._id, subTwo._id] } }), 0);
 });
