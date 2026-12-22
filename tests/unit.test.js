@@ -5,6 +5,7 @@ import { loadConfig } from '../src/config.js';
 import { readImport } from '../src/imports.js';
 import { buildCsv, buildXlsx } from '../src/workbook.js';
 import { geoMeta, safeJsonLd } from '../src/seo.js';
+import { markdownToPlainText, renderMarkdown } from '../src/markdown.js';
 import { equalText, hashPassword, seal, unseal, verifyPassword } from '../src/security.js';
 import { clean, formatDate, formatDateTimeInput, monthCutoff, parseTender, readFilters, searchUrl, tenderQuery } from '../src/tenders.js';
 
@@ -124,4 +125,28 @@ test('resolves Indian ISO 3166-2 geo metadata and escapes JSON-LD safely', () =>
   const serialized = safeJsonLd({ title: '</script><script>alert(1)</script>' });
   assert.doesNotMatch(serialized, /<\/script>/);
   assert.match(serialized, /\\u003c\/script>/);
+});
+
+test('renders safe Markdown HTML without XSS and extracts plain text', () => {
+  const md = [
+    '# Guide Heading',
+    '',
+    'Welcome **MSMEs** with <script>alert(1)</script> and [Search](/tenders).',
+    '',
+    '- Check **EMD**',
+    '- Verify [Portal](javascript:alert(2))',
+    '',
+    '![Diagram](/page-media/msme-guide/123456789012345678901234)',
+  ].join('\n');
+  const html = renderMarkdown(md);
+  assert.match(html, /<h2>Guide Heading<\/h2>/);
+  assert.match(html, /<strong>MSMEs<\/strong>/);
+  assert.match(html, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
+  assert.doesNotMatch(html, /<script>/);
+  assert.doesNotMatch(html, /javascript:/);
+  assert.match(html, /<a href="\/tenders">Search<\/a>/);
+  assert.match(html, /<img src="\/page-media\/msme-guide\/123456789012345678901234" alt="Diagram"/);
+  const plain = markdownToPlainText(md);
+  assert.match(plain, /Guide Heading/);
+  assert.doesNotMatch(plain, /\*\*|##/);
 });

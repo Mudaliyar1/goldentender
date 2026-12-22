@@ -21,6 +21,29 @@
     </section>
   <% } else if (tab === 'uploads') { %>
     <%- include('attachment-settings') %>
+  <% } else if (tab === 'closing') { %>
+    <section class="workspace-panel reading" aria-labelledby="closing-soon-settings-title">
+      <h2 id="closing-soon-settings-title">Closing soon window</h2>
+      <p class="muted">Choose how far ahead of closing time tenders appear under <strong>Closing soon tenders</strong> on the homepage and in the <strong>Closing soon</strong> filter. Currently set to <strong><%= site.closingSoonLabel %></strong>.</p>
+      <form method="post" action="/admin/settings/closing-soon" class="stack-form">
+        <%- include('../partials/csrf') %>
+        <div class="settings-size-fields">
+          <label><span id="closing-soon-value-label">Time limit</span>
+            <input type="number" name="closingSoonValue" min="1" max="525600" step="1" required value="<%= values.closingSoonValue %>" aria-labelledby="closing-soon-value-label">
+          </label>
+          <label><span id="closing-soon-unit-label">Unit</span>
+            <select name="closingSoonUnit" aria-labelledby="closing-soon-unit-label">
+              <option value="minutes" <%= values.closingSoonUnit === 'minutes' ? 'selected' : '' %>>Minutes</option>
+              <option value="hours" <%= values.closingSoonUnit === 'hours' ? 'selected' : '' %>>Hours</option>
+              <option value="days" <%= values.closingSoonUnit === 'days' ? 'selected' : '' %>>Days</option>
+            </select>
+          </label>
+        </div>
+        <% if (errors.closingSoonValue) { %><p class="field-error"><%= errors.closingSoonValue %></p><% } %>
+        <p class="muted">For example: <strong>48 hours</strong>, <strong>30 minutes</strong>, or <strong>3 days</strong>. Tenders closing within this window show a live countdown timer and sort earliest closing first.</p>
+        <div><button class="button" type="submit">Save closing window</button></div>
+      </form>
+    </section>
   <% } else if (tab === 'logo') { %>
   <section class="workspace-panel settings-block" aria-labelledby="logo-title">
     <div class="branding-section-heading"><h2 id="logo-title">Website logo</h2><a class="button secondary button-sm" href="#branding-versions">Saved versions</a></div>

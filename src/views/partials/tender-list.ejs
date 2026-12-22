@@ -1,11 +1,18 @@
 <% if (items.length) { %>
   <div class="tender-list">
-    <% for (const item of items) { const href = `/tenders/${item.slug}`; const location = [item.city, item.state].filter(Boolean).join(', '); %>
-      <article class="tender-card">
+    <% for (const item of items) {
+      const href = `/tenders/${item.slug}`;
+      const location = [item.city, item.state].filter(Boolean).join(', ');
+      const closingAtDate = item.closingAt ? new Date(item.closingAt) : null;
+      const remainingMs = closingAtDate ? closingAtDate.getTime() - Date.now() : -1;
+      const isClosingSoon = remainingMs > 0 && remainingMs <= (site?.closingSoonMs || 48 * 3_600_000) && !['closed', 'cancelled', 'awarded'].includes(item.status); %>
+      <article class="tender-card<%= isClosingSoon ? ' is-closing-soon' : '' %>">
         <div class="tender-card-content">
           <div class="tender-card-topline">
             <div class="tender-reference"><% if (item.publicReference) { %><span class="tender-ref-label">Ref. <%= item.publicReference %></span><% } %><% if (item.demo) { %><span class="demo-label">Fictional demo</span><% } %></div>
-            <span class="tender-status status-<%= item.status %>"><%= item.status === 'unknown' ? 'Unknown' : item.status.charAt(0).toUpperCase() + item.status.slice(1) %></span>
+            <div class="tender-topline-badges">
+              <span class="tender-status status-<%= item.status %>"><%= item.status === 'unknown' ? 'Unknown' : item.status.charAt(0).toUpperCase() + item.status.slice(1) %></span>
+            </div>
           </div>
           <h3><a href="<%= href %>"><%= item.title %></a></h3>
           <p class="tender-authority"><%= item.authority || 'Issuing authority not specified' %><% if (item.department) { %><span class="tender-dept"><%= item.department %></span><% } %></p>
@@ -14,7 +21,7 @@
         <dl class="tender-card-data">
             <div class="tender-fact"><dt>Location</dt><dd><%= location || 'Not specified' %></dd></div>
             <div class="tender-fact tender-value"><dt>Tender value</dt><dd><%= item.value != null ? formatMoney(item.value) : 'Not specified' %></dd></div>
-            <div class="tender-fact tender-deadline"><dt>Closing date</dt><dd><% if (item.closingDate) { %><time datetime="<%= item.closingDate %>"><%= formatDate(item.closingDate) %></time><% } else { %>Not specified<% } %></dd></div>
+            <div class="tender-fact tender-deadline"><% if (isClosingSoon) { %><dt>Closes in</dt><dd><time class="sr-only" datetime="<%= item.closingDate %>"><%= formatDate(item.closingDate) %></time><span class="tender-countdown" data-countdown-at="<%= closingAtDate.toISOString() %>"><span class="tender-countdown-dot" aria-hidden="true"></span><span data-countdown-text><%= formatCountdown(closingAtDate) %></span></span></dd><% } else { %><dt>Closing date</dt><dd><% if (item.closingDate) { %><time datetime="<%= item.closingDate %>"><%= formatDate(item.closingDate) %></time><% } else { %>Not specified<% } %></dd><% } %></div>
           <div class="tender-action"><dt class="sr-only">Actions</dt><dd><a class="button tender-details" href="<%= href %>" aria-label="View details for <%= item.title %>">View details <span aria-hidden="true">→</span></a></dd></div>
         </dl>
       </article>

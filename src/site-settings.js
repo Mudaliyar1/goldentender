@@ -30,6 +30,7 @@ export const siteDefaults = Object.freeze({
   instagram: '', facebook: '', twitter: '', linkedin: '', youtube: '',
   maintenance: false, maintenanceMessage: 'We’re carrying out scheduled maintenance. Please check back shortly.',
   attachmentLimit: 10, attachmentMaxMb: 2, attachmentSizeUnit: 'MB',
+  closingSoonValue: 48, closingSoonUnit: 'hours', closingSoonMs: 48 * 3_600_000, closingSoonLabel: '48 hours',
   mfaRequired: false,
   logoVersion: '', wordmarkVersion: '', wordmarkMode: 'text', revision: 0,
   wordmarkWidth: 160, wordmarkHeight: 38, wordmarkMobileWidth: 112, wordmarkMobileHeight: 30,
@@ -73,8 +74,23 @@ export const siteSections = [
 const editable = [...siteSections.flatMap((group) => group.fields), ['maintenanceMessage', 'Maintenance message', 600]];
 const settingTabs = [
   ['brand', 'Brand and search'], ['logo', 'Website logo'], ['contact', 'Company and contact'],
-  ['social', 'Social profiles'], ['maintenance', 'Maintenance'], ['security', 'Security'], ['uploads', 'Tender uploads'],
+  ['social', 'Social profiles'], ['maintenance', 'Maintenance'], ['closing', 'Closing soon'], ['security', 'Security'], ['uploads', 'Tender uploads'],
 ];
+const closingSoonMultipliers = { minutes: 60_000, hours: 3_600_000, days: 86_400_000 };
+export function resolveClosingSoon(settings) {
+  const unit = Object.hasOwn(closingSoonMultipliers, settings?.closingSoonUnit) ? settings.closingSoonUnit : siteDefaults.closingSoonUnit;
+  const raw = Number(settings?.closingSoonValue);
+  const value = Number.isInteger(raw) && raw >= 1 && raw * closingSoonMultipliers[unit] <= 365 * 86_400_000 ? raw : siteDefaults.closingSoonValue;
+  const resolvedUnit = Number.isInteger(raw) && raw >= 1 && raw * closingSoonMultipliers[unit] <= 365 * 86_400_000 ? unit : siteDefaults.closingSoonUnit;
+  const ms = value * closingSoonMultipliers[resolvedUnit];
+  const singular = resolvedUnit.slice(0, -1);
+  return {
+    closingSoonValue: value,
+    closingSoonUnit: resolvedUnit,
+    closingSoonMs: ms,
+    closingSoonLabel: `${value} ${value === 1 ? singular : resolvedUnit}`,
+  };
+}
 export const attachmentBytes = (settings) => Math.round((settings?.attachmentMaxMb ?? siteDefaults.attachmentMaxMb) * 1024 * 1024);
 function uploadDisplay(settings) {
   const unit = settings.attachmentSizeUnit === 'GB' ? 'GB' : 'MB';
@@ -137,6 +153,7 @@ export async function readSite() {
   return {
     ...settings,
     ...uploadDisplay(settings),
+    ...resolveClosingSoon(settings),
     hasContact: Boolean(settings.legalName || settings.address || settings.phone || settings.contactEmail || settings.gstin
       || settings.supportHours || settings.mapUrl || settings.whatsapp || Object.keys(socialSites).some((key) => settings[key])),
     logoUrl: settings.logoVersion ? `/assets/site-logo/${settings.logoVersion}.webp` : '',
@@ -241,7 +258,7 @@ async function brandImageSnapshot(record) {
 export function registerSiteSettings(router) {
   const access = permit('settings');
   const render = async (res, values = res.locals.site, errors = {}, status = 200, saved = '', tab = 'brand') => {
-    const tabs = settingTabs.filter(([key]) => res.locals.user.role === 'superadmin' || !['security', 'uploads'].includes(key));
+    const tabs = settingTabs.filter(([key]) => res.locals.user.role === 'superadmin' || !['closing', 'security', 'uploads'].includes(key));
     if (!tabs.some(([key]) => key === tab)) return res.status(403).page('message', { title: 'Access denied', message: 'This setting is restricted.' });
     const brandVersions = tab === 'logo' ? await BrandingVersion.find({}, 'number name createdAt settings.siteName settings.wordmarkMode settings.showSiteName logoVersion wordmarkVersion').sort({ number: -1 }).lean() : [];
     return res.status(status).page('site-settings', { title: 'Website settings', values, errors, groups: siteSections, saved, tabs, tab, brandDimensions, brandPositions, brandVersions });
@@ -283,10 +300,27 @@ export function registerSiteSettings(router) {
     });
     res.redirect(303, route + '?tab=uploads&saved=attachments');
   });
+  router.post('/settings/closing-soon', access, superAdmin, guard('STAFF_WRITE'), async (req, res) => {
+    const unit = typeof req.body.closingSoonUnit === 'string' ? req.body.closingSoonUnit : '';
+    const rawValue = typeof req.body.closingSoonValue === 'string' && /^\d{1,6}$/.test(req.body.closingSoonValue.trim())
+      ? Number(req.body.closingSoonValue.trim()) : NaN;
+    const valid = Object.hasOwn(closingSoonMultipliers, unit) && Number.isInteger(rawValue) && rawValue >= 1
+      && rawValue * closingSoonMultipliers[unit] <= 365 * 86_400_000;
+    if (!valid) {
+      return render(res, { ...res.locals.site, closingSoonValue: req.body.closingSoonValue, closingSoonUnit: unit },
+        { closingSoonValue: 'Enter a whole number of minutes, hours, or days (up to 365 days).' }, 422, '', 'closing');
+    }
+    await auditable(req, 'site.closing-soon.updated', async (session) => {
+      await SiteSettings.updateOne({ _id: id }, { $set: { closingSoonValue: rawValue, closingSoonUnit: unit }, $inc: { revision: 1 } }, { upsert: true, session });
+      return id;
+    });
+    res.redirect(303, route + '?tab=closing&saved=closing');
+  });
   router.get('/settings', access, (req, res) => render(res, res.locals.site, {}, 200,
     req.query.saved === 'brand-version' ? 'Branding version saved. Restore it to apply its settings.'
       : req.query.saved === 'brand-restored' ? 'Branding version restored.' : req.query.saved === 'brand-deleted' ? 'Branding version deleted.'
       : req.query.saved === 'logo' ? 'Logo settings saved.' : req.query.saved === 'details' ? 'Website settings saved.'
+      : req.query.saved === 'closing' ? 'Closing soon window saved.'
       : req.query.saved === 'two-factor' ? 'Two-factor authentication settings saved.' : req.query.saved === 'attachments' ? 'Tender upload limits saved.' : '',
     req.query.tab || 'brand'));
   router.post('/settings', access, guard('STAFF_WRITE'), async (req, res) => {

@@ -2,29 +2,234 @@
   <header class="workspace-header">
     <div>
       <h1><%= title %></h1>
-      <p class="muted">Save draft text for review and publish approved copy when it is ready.</p>
+      <p class="muted">Create new public pages or update built-in pages using Markdown, SEO metadata, images and downloadable documents. Published custom pages automatically appear in the footer and sitemap.</p>
     </div>
     <% if (can('services')) { %><a class="button secondary" href="/admin/services">Edit services page</a><% } %>
   </header>
+
+  <% if (saved) { %>
+    <p class="notice-banner" role="status">
+      <%= saved === 'publish' ? 'Page saved and published live.'
+        : saved === 'save' ? 'Draft saved for review.'
+        : saved === 'unpublish' ? 'Page unpublished from public views and footer.'
+        : saved === 'deleted' ? 'Custom page and its attached files were permanently deleted.'
+        : saved === 'media' ? 'File uploaded. Copy its Markdown snippet to embed it inside the page.'
+        : saved === 'media-deleted' ? 'Attached file removed from this page.'
+        : 'Content updated.' %>
+    </p>
+  <% } %>
+
+  <section class="panel admin-content-create">
+    <details class="management-detail" <%= saved === 'created' ? 'open' : '' %>>
+      <summary>Create new public page</summary>
+      <div class="detail-body">
+        <form method="post" action="/admin/content/create" enctype="multipart/form-data" class="stack-form reading">
+          <%- include('../partials/csrf') %>
+          <div class="content-meta-fields">
+            <label><span>Page title</span><input required name="title" maxlength="120" placeholder="e.g. Tender Bidding Guide for MSMEs"></label>
+            <label><span>URL slug (optional)</span><input name="slug" maxlength="80" pattern="[a-z0-9-]+" placeholder="e.g. msme-bidding-guide (auto-generated if blank)"></label>
+          </div>
+          <div class="content-meta-fields">
+            <label><span>Footer section</span>
+              <select name="footerGroup">
+                <option value="support">Company &amp; support</option>
+                <option value="policies">Policies</option>
+              </select>
+            </label>
+            <label class="checkbox content-footer-toggle">
+              <input type="checkbox" name="showInFooter" value="on" checked>
+              <span>Show link in website footer when published</span>
+            </label>
+          </div>
+          <div class="content-meta-fields">
+            <label><span>SEO title (optional)</span><input name="seoTitle" maxlength="120" placeholder="Search engine title tag (defaults to page title)"></label>
+            <label><span>SEO meta description (optional)</span><input name="seoDescription" maxlength="160" placeholder="140–160 character summary for search results"></label>
+          </div>
+          <label>
+            <span>Markdown content</span>
+            <textarea required name="body" rows="10" maxlength="50000" placeholder="## Section heading&#10;&#10;Write clear information for bidders using **bold**, bullet points, tables, or links like [Search tenders](/tenders)."></textarea>
+          </label>
+          <div class="content-meta-fields">
+            <label><span>Attachment label / alt text (optional)</span><input name="mediaTitle" maxlength="120" placeholder="e.g. Tender checklist PDF"></label>
+            <label><span>Attach PDFs, Word docs or images (optional, up to <%= attachmentSizeLabel %> each)</span><input type="file" name="files" multiple accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,.webp"></label>
+          </div>
+          <p class="admin-markdown-hint">Supports Markdown: <code># Heading</code>, <code>**bold**</code>, <code>*italic*</code>, <code>- list</code>, <code>1. numbered</code>, <code>&gt; quote</code>, tables (<code>| Col | Col |</code>), <code>[link](/tenders)</code>. Attached PDFs and images appear automatically on the page, or copy their snippet after saving to embed them inline.</p>
+          <div class="publication-actions">
+            <button class="button secondary" name="action" value="save">Save draft</button>
+            <button class="button" name="action" value="publish">Create and publish</button>
+          </div>
+        </form>
+      </div>
+    </details>
+  </section>
+
   <%- include('../partials/workspace-filters') %>
-  <% if (!Object.keys(pages).length) { %><p class="empty">No content pages match these filters.</p><% } %>
-  <div class="accordion-stack">
-    <% for (const [slug, label] of Object.entries(pages)) { const record = records.find((page) => page.slug === slug); %>
-      <details class="management-detail">
-        <summary><%= label %> · <%= record?.publishedAt ? 'Published' : record ? 'Draft' : 'Awaiting copy' %></summary>
-        <div class="detail-body">
-          <form method="post" action="/admin/content/<%= slug %>" class="stack-form reading">
-            <%- include('../partials/csrf') %>
-            <label><span>Title</span><input required name="title" maxlength="120" value="<%= record?.draftTitle || label %>"></label>
-            <% if (slug === 'homepage-testimonials') { %><p class="muted">Use only genuine customer quotes with permission to publish. Enter Name | Company on the first line, followed by the exact quote. Separate testimonials with a blank line. The homepage section is visible after publication.</p><% } %><label><span><%= slug === 'homepage-testimonials' ? 'Approved customer testimonials' : 'Plain text' %></span><textarea required name="body" rows="8" maxlength="25000"><%= record?.draftBody || '' %></textarea></label>
-            <div class="publication-actions">
-              <button class="button secondary" name="action" value="save">Save draft</button>
-              <button class="button" name="action" value="publish">Publish</button>
-              <% if (record?.publishedAt) { %><button class="button secondary" name="action" value="unpublish">Unpublish</button><% } %>
+
+  <section class="admin-content-section" aria-labelledby="custom-pages-heading">
+    <div class="admin-content-section-head">
+      <h2 id="custom-pages-heading">Custom pages (<%= customPages.length %>)</h2>
+      <p class="muted">Published custom pages with footer visibility enabled appear directly in the public footer and XML sitemap.</p>
+    </div>
+    <% if (!customPages.length) { %><p class="empty">No custom pages match these filters yet. Use "Create new public page" above to add one.</p><% } else { %>
+      <div class="accordion-stack">
+        <% for (const record of customPages) { const slug = record.slug; const media = record.media || []; %>
+          <details id="page-<%= slug %>" class="management-detail" <%= openSlug === slug ? 'open' : '' %>>
+            <summary>
+              <span><%= record.draftTitle || record.title || slug %></span>
+              <span class="muted">/<%= slug %> · <%= record.publishedAt ? 'Published' : 'Draft' %><%= record.showInFooter ? ' · Footer' : '' %></span>
+            </summary>
+            <div class="detail-body">
+              <form method="post" action="/admin/content/<%= slug %>" class="stack-form reading">
+                <%- include('../partials/csrf') %>
+                <div class="content-meta-fields">
+                  <label><span>Page title</span><input required name="title" maxlength="120" value="<%= record.draftTitle || record.title || '' %>"></label>
+                  <label><span>Footer section</span>
+                    <select name="footerGroup">
+                      <option value="support" <%= record.footerGroup !== 'policies' ? 'selected' : '' %>>Company &amp; support</option>
+                      <option value="policies" <%= record.footerGroup === 'policies' ? 'selected' : '' %>>Policies</option>
+                    </select>
+                  </label>
+                </div>
+                <label class="checkbox">
+                  <input type="checkbox" name="showInFooter" value="on" <%= record.showInFooter !== false ? 'checked' : '' %>>
+                  <span>Show link in website footer when published</span>
+                </label>
+                <div class="content-meta-fields">
+                  <label><span>SEO title (optional)</span><input name="seoTitle" maxlength="120" value="<%= record.draftSeoTitle ?? record.seoTitle ?? '' %>"></label>
+                  <label><span>SEO meta description (optional)</span><input name="seoDescription" maxlength="160" value="<%= record.draftSeoDescription ?? record.seoDescription ?? '' %>"></label>
+                </div>
+                <label><span>Markdown content</span><textarea required name="body" rows="10" maxlength="50000"><%= record.draftBody ?? record.body ?? '' %></textarea></label>
+                <p class="admin-markdown-hint">Public URL: <% if (record.publishedAt) { %><a href="/<%= slug %>" target="_blank" rel="noopener">/<%= slug %></a><% } else { %><code>/<%= slug %></code> (publish to make public)<% } %>. Use Markdown links or upload files below to embed them.</p>
+                <div class="publication-actions">
+                  <button class="button secondary" name="action" value="save">Save draft</button>
+                  <button class="button" name="action" value="publish">Publish</button>
+                  <% if (record.publishedAt) { %><button class="button secondary" name="action" value="unpublish">Unpublish</button><% } %>
+                </div>
+              </form>
+
+              <div class="admin-content-media">
+                <h3>Images &amp; documents (<%= media.length %>/20)</h3>
+                <form method="post" action="/admin/content/<%= slug %>/media" enctype="multipart/form-data" class="stack-form admin-media-upload-form">
+                  <%- include('../partials/csrf') %>
+                  <div class="content-meta-fields">
+                    <label><span>File label / alt text (optional)</span><input name="title" maxlength="120" placeholder="e.g. Tender checklist PDF"></label>
+                    <label><span>Upload PDF, DOC, DOCX or image (up to <%= attachmentSizeLabel %> each)</span><input required type="file" name="files" multiple accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,.webp"></label>
+                  </div>
+                  <button class="button secondary" type="submit">Upload files</button>
+                </form>
+                <% if (media.length) { %>
+                  <ul class="admin-content-media-list">
+                    <% for (const item of media) {
+                      const fileUrl = `/page-media/${slug}/${item._id}`;
+                      const snippet = item.kind === 'image' ? `![${item.title}](${fileUrl})` : `[${item.title}](${fileUrl})`;
+                    %>
+                      <li class="admin-content-media-row">
+                        <div class="admin-content-media-meta">
+                          <strong><%= item.title %></strong>
+                          <span class="muted"><%= item.filename %> · <%= item.kind === 'image' ? 'Image' : 'Document' %> · <%= formatAttachmentSize(item.size) %></span>
+                          <div class="admin-content-snippet"><span>Markdown snippet:</span> <code><%= snippet %></code></div>
+                        </div>
+                        <div class="admin-content-media-actions">
+                          <a class="button secondary" href="<%= fileUrl %>" target="_blank" rel="noopener">Open</a>
+                          <form method="post" action="/admin/content/<%= slug %>/media/<%= item._id %>/delete">
+                            <%- include('../partials/csrf') %>
+                            <button class="button secondary" type="submit">Remove</button>
+                          </form>
+                        </div>
+                      </li>
+                    <% } %>
+                  </ul>
+                <% } %>
+              </div>
+
+              <form method="post" action="/admin/content/<%= slug %>/delete" class="admin-danger-zone">
+                <%- include('../partials/csrf') %>
+                <label class="checkbox"><input required type="checkbox" name="confirm" value="yes"><span>Confirm permanent deletion of /<%= slug %> and its attached files (removes from footer and search engines immediately)</span></label>
+                <button class="button secondary" type="submit">Delete page permanently</button>
+              </form>
             </div>
-          </form>
-        </div>
-      </details>
+          </details>
+        <% } %>
+      </div>
     <% } %>
-  </div>
+  </section>
+
+  <section class="admin-content-section" aria-labelledby="builtin-pages-heading">
+    <div class="admin-content-section-head">
+      <h2 id="builtin-pages-heading">Built-in website pages</h2>
+      <p class="muted">Edit copy in Markdown (or customer testimonials on Home) and attach reference documents or images.</p>
+    </div>
+    <% if (!Object.keys(pages).length) { %><p class="empty">No built-in content pages match these filters.</p><% } else { %>
+      <div class="accordion-stack">
+        <% for (const [slug, label] of Object.entries(pages)) {
+          const record = records.find((page) => page.slug === slug);
+          const media = record?.media || [];
+          const testimonials = slug === 'homepage-testimonials';
+        %>
+          <details id="page-<%= slug %>" class="management-detail" <%= openSlug === slug ? 'open' : '' %>>
+            <summary><%= label %> · <%= record?.publishedAt ? 'Published' : record ? 'Draft' : 'Awaiting copy' %></summary>
+            <div class="detail-body">
+              <form method="post" action="/admin/content/<%= slug %>" class="stack-form reading">
+                <%- include('../partials/csrf') %>
+                <label><span>Title</span><input required name="title" maxlength="120" value="<%= record?.draftTitle || label %>"></label>
+                <% if (!testimonials) { %>
+                  <div class="content-meta-fields">
+                    <label><span>SEO title (optional)</span><input name="seoTitle" maxlength="120" value="<%= record?.draftSeoTitle ?? record?.seoTitle ?? '' %>"></label>
+                    <label><span>SEO meta description (optional)</span><input name="seoDescription" maxlength="160" value="<%= record?.draftSeoDescription ?? record?.seoDescription ?? '' %>"></label>
+                  </div>
+                <% } %>
+                <% if (testimonials) { %><p class="muted">Use only genuine customer quotes with permission to publish. Enter Name | Company on the first line, followed by the exact quote. Separate testimonials with a blank line. The homepage section is visible after publication.</p><% } %>
+                <label>
+                  <span><%= testimonials ? 'Approved customer testimonials' : 'Markdown content' %></span>
+                  <textarea required name="body" rows="8" maxlength="50000"><%= record?.draftBody || '' %></textarea>
+                </label>
+                <div class="publication-actions">
+                  <button class="button secondary" name="action" value="save">Save draft</button>
+                  <button class="button" name="action" value="publish">Publish</button>
+                  <% if (record?.publishedAt) { %><button class="button secondary" name="action" value="unpublish">Unpublish</button><% } %>
+                </div>
+              </form>
+
+              <% if (!testimonials) { %>
+                <div class="admin-content-media">
+                  <h3>Images &amp; documents (<%= media.length %>/20)</h3>
+                  <form method="post" action="/admin/content/<%= slug %>/media" enctype="multipart/form-data" class="stack-form admin-media-upload-form">
+                    <%- include('../partials/csrf') %>
+                    <div class="content-meta-fields">
+                      <label><span>File label / alt text (optional)</span><input name="title" maxlength="120" placeholder="e.g. Verification checklist PDF"></label>
+                      <label><span>Upload PDF, DOC, DOCX or image (up to <%= attachmentSizeLabel %> each)</span><input required type="file" name="files" multiple accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,.webp"></label>
+                    </div>
+                    <button class="button secondary" type="submit">Upload files</button>
+                  </form>
+                  <% if (media.length) { %>
+                    <ul class="admin-content-media-list">
+                      <% for (const item of media) {
+                        const fileUrl = `/page-media/${slug}/${item._id}`;
+                        const snippet = item.kind === 'image' ? `![${item.title}](${fileUrl})` : `[${item.title}](${fileUrl})`;
+                      %>
+                        <li class="admin-content-media-row">
+                          <div class="admin-content-media-meta">
+                            <strong><%= item.title %></strong>
+                            <span class="muted"><%= item.filename %> · <%= item.kind === 'image' ? 'Image' : 'Document' %> · <%= formatAttachmentSize(item.size) %></span>
+                            <div class="admin-content-snippet"><span>Markdown snippet:</span> <code><%= snippet %></code></div>
+                          </div>
+                          <div class="admin-content-media-actions">
+                            <a class="button secondary" href="<%= fileUrl %>" target="_blank" rel="noopener">Open</a>
+                            <form method="post" action="/admin/content/<%= slug %>/media/<%= item._id %>/delete">
+                              <%- include('../partials/csrf') %>
+                              <button class="button secondary" type="submit">Remove</button>
+                            </form>
+                          </div>
+                        </li>
+                      <% } %>
+                    </ul>
+                  <% } %>
+                </div>
+              <% } %>
+            </div>
+          </details>
+        <% } %>
+      </div>
+    <% } %>
+  </section>
 </div>

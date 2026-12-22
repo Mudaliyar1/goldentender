@@ -20,6 +20,9 @@
               </label><% } %>
             </fieldset>
           <% } %>
+            <fieldset class="tender-filter-group"><legend>Urgency</legend>
+              <label class="checkbox"><input type="checkbox" name="closingSoon" value="1" <%= results.filters.closingSoon === '1' ? 'checked' : '' %>><span>Closing soon (<%= site.closingSoonLabel %>)</span></label>
+            </fieldset>
           <details class="advanced" <%= Object.keys(rangeFilters).some((key) => results.filters[key]) ? 'open' : '' %>>
             <summary>Dates and amounts</summary>
             <% for (const [field, [base, , label]] of Object.entries(rangeFilters)) { %>
@@ -30,7 +33,7 @@
         </form>
       </details>
     </aside>
-    <section class="results" aria-label="Search results">
+    <section class="results" aria-label="Search results" data-live-region="search-results" data-live-signature="<%= [results.total, results.page, results.pages, results.sort, site.closingSoonMs, ...results.items.map(n => `${n._id}:${n.status}:${n.closingDate || ''}:${n.value?.minor ?? ''}:${n.title}`)].join('|') %>">
       <div class="results-toolbar">
         <h2><%= results.total.toLocaleString('en-IN') %> <%= results.total === 1 ? 'tender' : 'tenders' %></h2>
         <form action="<%= path %>" method="get" class="sort-form">
@@ -44,7 +47,7 @@
       <% if (applied.length) { %>
         <ul class="active-filters" aria-label="Applied filters">
           <% for (const [name, value] of applied) { const next = Object.fromEntries(applied.filter(([key]) => key !== name)); %>
-            <li><a href="<%= searchUrl(next, { sort: results.sort === 'latest' ? '' : results.sort }, path) %>" aria-label="Remove <%= textFilters[name] || rangeFilters[name]?.[2] || name %> filter"><%= textFilters[name] || rangeFilters[name]?.[2] || (name === 'q' ? 'Search' : 'Status') %> · <%= value %> <span aria-hidden="true">×</span></a></li>
+            <li><a href="<%= searchUrl(next, { sort: results.sort === 'latest' ? '' : results.sort }, path) %>" aria-label="Remove <%= textFilters[name] || rangeFilters[name]?.[2] || name %> filter"><%= name === 'closingSoon' ? `Closing soon · Within ${site.closingSoonLabel}` : `${textFilters[name] || rangeFilters[name]?.[2] || (name === 'q' ? 'Search' : 'Status')} · ${value}` %> <span aria-hidden="true">×</span></a></li>
           <% } %>
           <li><a class="clear-filters" href="<%= path %>">Clear all</a></li>
         </ul>

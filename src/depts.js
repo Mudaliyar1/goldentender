@@ -1,4 +1,4 @@
-import { Directory, SavedSearch, Tender } from './db.js';
+import { Audit, Directory, SavedSearch, Tender } from './db.js';
 import { permit } from './security.js';
 import { clean, slugify } from './tenders.js';
 import { auditable, missingEntry, registerDeleteRoutes, taxonomyLock, workspaceError } from './workspace-data.js';
@@ -12,14 +12,45 @@ export async function deptCatalog(session = null) {
   return Directory.find(deptFilter, 'name slug').session(session).sort({ name: 1 }).lean();
 }
 
-export function deptErrors(input, entries, existing = {}) {
-  const { department } = input;
-  const unc = (value) => value || null;
-  if (department && unc(existing.department) !== department
-    && !entries.some((entry) => entry.name === department)) {
-    return { department: 'Choose an active dept from Depts.' };
+export function deptErrors(input) {
+  const department = clean(input?.department, 240);
+  if (department && !slugify(department)) {
+    return { department: 'Enter a valid dept name using letters or numbers.' };
   }
   return {};
+}
+
+export async function ensureDepts(names = [], session = null, actor = null) {
+  const uniqueByLower = new Map();
+  for (const raw of names) {
+    const name = clean(raw, 120);
+    if (!name || !slugify(name)) continue;
+    const lower = name.toLowerCase();
+    if (!uniqueByLower.has(lower)) uniqueByLower.set(lower, name);
+  }
+  const existing = await Directory.find(deptFilter, 'name slug').session(session).lean();
+  const byLower = new Map(existing.map((entry) => [entry.name.toLowerCase(), entry.name]));
+  const usedSlugs = new Set(existing.map((entry) => entry.slug));
+  const missing = [];
+  for (const [lower, name] of uniqueByLower.entries()) {
+    if (byLower.has(lower)) continue;
+    const base = slugify(name);
+    let slug = base;
+    let suffix = 2;
+    while (usedSlugs.has(slug)) slug = `${base}-${suffix++}`;
+    usedSlugs.add(slug);
+    byLower.set(lower, name);
+    missing.push({ kind: deptKind, slug, name });
+  }
+  if (missing.length) {
+    const created = await Directory.insertMany(missing, { session });
+    if (actor) {
+      await Audit.insertMany(created.map((doc) => ({
+        actor, action: 'dept.created', target: String(doc._id), detail: doc.name,
+      })), { session });
+    }
+  }
+  return byLower;
 }
 
 async function updateDeptAssignments(currentName, nextName, session) {

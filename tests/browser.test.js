@@ -43,7 +43,7 @@ test('desktop and mobile discovery, responsive navigation, saving and dashboard'
         if (width !== 768) await page.screenshot({ path: `var/screens/${name}-${width}.png` });
       };
       await page.goto(origin);
-      await page.getByRole('heading', { name: 'Find your next tender.' }).waitFor();
+      await page.getByRole('heading', { name: 'Find Government Tenders in India' }).waitFor();
       assert.ok(await page.locator('[data-home-stat="active"]').isVisible());
       assert.ok(await page.locator('[data-home-stat="published"]').isVisible());
       assert.match(await page.locator('[data-home-stat="value"]').textContent(), /₹/);
@@ -86,7 +86,7 @@ test('desktop and mobile discovery, responsive navigation, saving and dashboard'
       if (width === 1280) await page.screenshot({ path: 'var/screens/services-full-1280.png', fullPage: true });
       await page.goto(origin + '/help');
       await page.getByRole('heading', { name: 'Help and FAQ' }).waitFor();
-      assert.equal(await page.locator('.help-question').count(), 4);
+      assert.equal(await page.locator('.help-question').count(), 6);
       const faq = page.locator('.help-question').nth(1);
       assert.equal(await faq.evaluate(element => element.open), false);
       await faq.locator('summary').focus();
@@ -107,6 +107,17 @@ test('desktop and mobile discovery, responsive navigation, saving and dashboard'
       await snapshot('callback');
       await page.goto(origin + '/browse');
       await page.waitForURL(origin + '/tenders');
+      const closingCheckbox = page.locator('.filter-panel .checkbox');
+      const boxMetrics = await closingCheckbox.evaluate((label) => {
+        const input = label.querySelector('input[type="checkbox"]');
+        const span = label.querySelector('span');
+        const ir = input.getBoundingClientRect();
+        const sr = span.getBoundingClientRect();
+        return { sameRow: Math.abs((ir.top + ir.height / 2) - (sr.top + sr.height / 2)) < 6, height: ir.height };
+      });
+      assert.equal(boxMetrics.sameRow, true);
+      assert.ok(boxMetrics.height <= 22);
+      if (width === 1280) await page.screenshot({ path: 'var/screens/tenders-1280.png', fullPage: true });
       await page.goto(origin);
       assert.equal(await page.locator('.desktop-nav a[href="/browse"]').count(), 0);
       if (width === 320) {

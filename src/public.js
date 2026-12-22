@@ -1,13 +1,14 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { Attachment, Content, Directory, Enquiry, Tender } from './db.js';
-import { contentTitles, parseTestimonials } from './admin.js';
+import { contentTitles, parseTestimonials, reservedContentSlugs } from './admin.js';
 import { readServices } from './services.js';
 import { emailField, nameField } from './auth.js';
-import { objectId } from './security.js';
+import { can, objectId } from './security.js';
 import { guard } from './traffic.js';
-import { activeWindow, clean, directoryKinds, escapePattern, findTenders, listFields, publicFields, publicNotice, publicScope, publicTender, readFilters, redactReference, searchUrl, slugify, statuses, tenderQuery, textFilters, sortOptions } from './tenders.js';
-import { attachmentFields, sendAttachment } from './attachments.js';
+import { activeWindow, closingSoonScope, clean, directoryKinds, escapePattern, findTenders, listFields, publicFields, publicNotice, publicScope, publicTender, readFilters, redactReference, searchUrl, slugify, statuses, tenderQuery, textFilters, sortOptions } from './tenders.js';
+import { attachmentFields, formatAttachmentSize, sendAttachment, sendContentMedia } from './attachments.js';
+import { markdownToPlainText, renderMarkdown } from './markdown.js';
 import { createSeo, geoMeta, seoScope } from './seo.js';
 
 const homeDirectory = ['category', 'state'];
@@ -22,10 +23,12 @@ const contentDefaults = {
   'dpdp-policy': 'This Digital Personal Data Protection (DPDP) Act Policy explains how Golden Tender collects, uses, stores, protects, and deletes personal data in compliance with India’s Digital Personal Data Protection Act, 2023 and applicable rules.',
 };
 const guides = [
-  { title: 'Find a tender', text: 'Use the keyword search for a notice title or reference number. Filter by state or category, then narrow the results with the available filters.', href: '/tenders', link: 'Search published tenders' },
-  { title: 'Read the notice fields', text: 'Use the public reference to find a notice on Golden Tender. Open the official source for the authority’s submission instructions. Estimated value, earnest money deposit and document fees are shown separately when provided.' },
-  { title: 'Check amendments and deadlines', text: 'Always verify the official notice on the issuing authority portal for corrigenda, amendments, revised closing deadlines and submission instructions before bidding. Dates include time and IST time zone when supplied by the source.', href: 'https://eprocure.gov.in/cppp/', link: 'Central Public Procurement Portal' },
-  { title: 'Save a search', text: 'Sign in to save a set of filters. Enable email alerts in your account to receive matching published notices.', href: '/login', link: 'Sign in to save searches' },
+  { title: 'What is a tender?', text: 'A tender is an official invitation from a government department or organisation asking businesses to submit bids to supply goods, services or construction work.', href: '/tenders', link: 'Search published tenders' },
+  { title: 'What is EMD?', text: 'EMD (Earnest Money Deposit) is an amount bidders deposit to show they are serious. It is usually returned to unsuccessful bidders after the tender is decided.' },
+  { title: 'What is a bank guarantee (BG)?', text: 'A BG is a guarantee from a bank that the bidder will fulfil the contract terms. It is often used for performance security.' },
+  { title: 'Can small businesses and MSMEs bid for tenders?', text: 'Yes. Many tenders are open to small businesses, and some have relaxations for MSMEs. Check the eligibility conditions in each tender document.' },
+  { title: 'How does Golden Tender help me?', text: 'You can search tenders by state, category and closing date, save the ones you want, and, with our plans, get help with documents, compliance and bid preparation.', href: '/services', link: 'Explore bid support plans' },
+  { title: 'How do I get started?', text: 'Search tenders for free, or request a callback and our team will guide you to the right plan.', href: '/callback', link: 'Request a free callback' },
 ];
 const contentSections = {
   about: [
@@ -161,14 +164,16 @@ export function publicRouter(config) {
   router.get('/', async (req, res) => {
     const now = new Date();
     const scope = { ...visibility(now), deletedAt: null };
+    const closingWindowMs = res.locals.site?.closingSoonMs || 48 * 3_600_000;
+    const homeScope = { ...scope, ...closingSoonScope(now, closingWindowMs) };
     const page = parsePageNumber(req.query.page);
-    const [notices, groups, stats, testimonialContent] = await Promise.all([
-      Tender.find(scope, listFields).sort({ publishedAt: -1, _id: -1 }).skip((page - 1) * homePageSize).limit(homePageSize).lean(),
+    const [notices, totalCount, groups, stats, testimonialContent] = await Promise.all([
+      Tender.find(homeScope, listFields).sort({ closingAt: 1, publishedAt: -1, _id: -1 }).skip((page - 1) * homePageSize).limit(homePageSize).lean(),
+      Tender.countDocuments(homeScope).maxTimeMS(3000),
       homeGroups(scope),
       homeTenderStats(now, config.production),
       Content.findOne({ slug: 'homepage-testimonials', publishedAt: { $ne: null } }, 'title body').lean(),
     ]);
-    const totalCount = stats.available;
     const pages = Math.min(200, Math.ceil(totalCount / homePageSize));
     const pager = pages > 1 || page > 1 ? {
       page, pages: Math.max(1, pages), previous: page > 1 ? (page - 1 === 1 ? '/' : `/?page=${page - 1}`) : '',
@@ -212,8 +217,9 @@ export function publicRouter(config) {
     return res.json({ suggestions });
   });
   router.get('/tenders', guard('SEARCH'), async (req, res) => {
+    const closingWindowMs = res.locals.site?.closingSoonMs || 48 * 3_600_000;
     const [results, options] = await Promise.all([
-      findTenders(req.query, config.searchMode, {}, !config.production), searchOptions(visibility()),
+      findTenders(req.query, config.searchMode, {}, !config.production, closingWindowMs), searchOptions(visibility()),
     ]);
     res.page('search', { title: 'Tender search', description: 'Browse published tender notices and filter by location, authority, category and closing date.',
       canonical: '/tenders', index: indexed(req), section: 'tenders', results, options, heading: 'Find tenders', path: '/tenders', fixed: {},
@@ -299,27 +305,61 @@ export function publicRouter(config) {
       canonical: '/services', index: indexed(req), section: 'services', services,
       breadcrumbs: [homeCrumb, { href: '/services', name: 'Services' }] });
   });
-  for (const [slug, title] of Object.entries(contentTitles)) {
+  for (const [slug, defaultTitle] of Object.entries(contentTitles)) {
     router.get(`/${slug}`, async (req, res) => {
-      const content = await Content.findOne({ slug, publishedAt: { $ne: null } }, 'title body').lean();
+      const content = await Content.findOne({ slug, publishedAt: { $ne: null } }, 'title body format seoTitle seoDescription media publishedAt updatedAt').lean();
       const body = content?.body || contentDefaults[slug] || 'This policy is awaiting approval and publication.';
+      const useMarkdown = Boolean(content?.body) && content?.format !== 'text';
+      const bodyHtml = useMarkdown ? renderMarkdown(body) : '';
+      const media = content?.media || [];
       const sections = contentSections[slug] || [];
-      res.page(slug === 'help' ? 'help' : 'content', { title: content?.title || title, index: indexed(req) && Boolean(content || contentDefaults[slug]), canonical: `/${slug}`,
-        description: body.replace(/\s+/g, ' ').slice(0, 160), breadcrumbs: [homeCrumb, { href: `/${slug}`, name: title }],
-        section: slug === 'help' ? 'help' : '', body, guides: sections,
+      const pageHeading = content?.title || defaultTitle;
+      const seoTitle = content?.seoTitle || pageHeading;
+      const description = content?.seoDescription || markdownToPlainText(body).slice(0, 160);
+      res.page(slug === 'help' ? 'help' : 'content', {
+        title: seoTitle,
+        pageHeading,
+        index: indexed(req) && Boolean(content || contentDefaults[slug]),
+        canonical: `/${slug}`,
+        description,
+        breadcrumbs: [homeCrumb, { href: `/${slug}`, name: pageHeading }],
+        section: slug === 'help' ? 'help' : '',
+        body,
+        bodyHtml,
+        pageSlug: slug,
+        pageImages: media.filter((item) => item.kind === 'image' && !body.includes(`/page-media/${slug}/${item._id}`)),
+        pageDocuments: media.filter((item) => item.kind === 'document'),
+        formatAttachmentSize,
+        guides: sections,
         jsonLd: slug === 'help'
           ? {
             '@type': 'FAQPage',
-            name: content?.title || title,
+            name: pageHeading,
             mainEntity: sections.map((item) => ({
               '@type': 'Question',
               name: item.title,
               acceptedAnswer: { '@type': 'Answer', text: item.text },
             })),
           }
-          : null });
+          : {
+            '@type': 'WebPage',
+            name: seoTitle,
+            description,
+            ...(content?.publishedAt ? { datePublished: content.publishedAt.toISOString() } : {}),
+            ...(content?.updatedAt ? { dateModified: content.updatedAt.toISOString() } : {}),
+          },
+      });
     });
   }
+  router.get('/page-media/:slug/:id', async (req, res) => {
+    if (!/^[a-z0-9-]{1,80}$/.test(req.params.slug) || !objectId(req.params.id)) return missing(res);
+    const content = await Content.findOne({ slug: req.params.slug, 'media._id': req.params.id }, 'publishedAt media').lean();
+    if (!content) return missing(res);
+    if (!content.publishedAt && !(req.user && can(req.user, 'content'))) return missing(res);
+    const file = content.media.find((item) => String(item._id) === req.params.id);
+    if (!file) return missing(res);
+    return sendContentMedia(res, file, { inline: file.kind === 'image' });
+  });
   for (const kind of ['contact', 'callback']) {
     const callback = kind === 'callback';
     const form = (res) => ({ title: callback ? 'Request a callback' : 'Contact us',
@@ -344,5 +384,40 @@ export function publicRouter(config) {
   router.get('/contact/received', (_req, res) => res.page('contact-received', { title: 'Request received', message: `Your request has been received by ${res.locals.site.siteName}.` }));
 
   router.use(seo.router);
+
+  router.get('/:slug', async (req, res, next) => {
+    const slug = req.params.slug;
+    if (!/^[a-z0-9][a-z0-9-]{1,78}[a-z0-9]$/.test(slug) || reservedContentSlugs.has(slug)) return next();
+    const page = await Content.findOne({ slug, isCustom: true, publishedAt: { $ne: null } }).lean();
+    if (!page) return next();
+    const pageHeading = page.title || page.draftTitle;
+    const body = page.body || '';
+    const seoTitle = page.seoTitle || pageHeading;
+    const description = page.seoDescription || markdownToPlainText(body).slice(0, 160);
+    const media = page.media || [];
+    const canonical = `/${page.slug}`;
+    res.page('content', {
+      title: seoTitle,
+      pageHeading,
+      description,
+      canonical,
+      index: indexed(req),
+      breadcrumbs: [homeCrumb, { href: canonical, name: pageHeading }],
+      body,
+      bodyHtml: renderMarkdown(body),
+      pageSlug: page.slug,
+      pageImages: media.filter((item) => item.kind === 'image' && !body.includes(`/page-media/${page.slug}/${item._id}`)),
+      pageDocuments: media.filter((item) => item.kind === 'document'),
+      formatAttachmentSize,
+      guides: [],
+      jsonLd: {
+        '@type': 'WebPage',
+        name: seoTitle,
+        description,
+        ...(page.publishedAt ? { datePublished: page.publishedAt.toISOString() } : {}),
+        ...(page.updatedAt ? { dateModified: page.updatedAt.toISOString() } : {}),
+      },
+    });
+  });
   return router;
 }

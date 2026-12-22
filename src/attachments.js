@@ -13,7 +13,7 @@ import mongoose from 'mongoose';
 import multer from 'multer';
 import sharp from 'sharp';
 import yauzl from 'yauzl';
-import { Attachment, Audit, Job, SavedTender, SiteSettings, Tender } from './db.js';
+import { Attachment, Audit, Content, Job, SavedTender, SiteSettings, Tender } from './db.js';
 import { csrf, objectId, permit } from './security.js';
 import { guard } from './traffic.js';
 const clean = (value, limit = 120) => typeof value === 'string' ? value.trim().slice(0, limit) : '';
@@ -44,7 +44,7 @@ async function removeTemp(path) {
     }
   }
 }
-function parseUpload(field, multiple) {
+function parseUpload(field, multiple, { fieldSize = 6000 } = {}) {
   return (req, res, next) => {
     const limit = attachmentBytes(res.locals.site);
     req.attachmentTempPaths = new Set();
@@ -58,7 +58,7 @@ function parseUpload(field, multiple) {
     res.once('close', cleanup);
     req.setTimeout(120_000);
     const intake = multer({ storage: uploads, limits: {
-      files: multiple ? batchLimit : 1, fields: 50, fieldSize: 6000, fileSize: limit + 1, parts: 56,
+      files: multiple ? batchLimit : 1, fields: 50, fieldSize, fileSize: limit + 1, parts: 56,
     } });
     const parser = multiple ? intake.array(field, batchLimit) : intake.single(field);
     parser(req, res, error => {
@@ -69,6 +69,7 @@ function parseUpload(field, multiple) {
   };
 }
 export const tenderUploads = (req, res, next) => req.is('multipart/form-data') ? parseUpload('files', true)(req, res, next) : next();
+export const contentUploads = (req, res, next) => req.is('multipart/form-data') ? parseUpload('files', true, { fieldSize: 65_536 })(req, res, next) : next();
 export const attachmentFields = 'label filename mediaType size scan released';
 export function formatAttachmentSize(size) {
   if (!Number.isFinite(size)) return '';
@@ -120,9 +121,9 @@ export function uploadError(message, status = 422) {
   return Object.assign(workspaceError(status, message), { attachmentError: true });
 }
 
-async function stageFile(path, filename, size, mediaType) {
+async function stageFile(path, filename, size, mediaType, purpose = 'tenders') {
   if (cloudMediaEnabled()) {
-    try { return await stageCloudMedia(createReadStream(path), { filename, size, resourceType: mediaType.startsWith('image/') ? 'image' : 'raw', purpose: 'tenders' }); }
+    try { return await stageCloudMedia(createReadStream(path), { filename, size, resourceType: mediaType.startsWith('image/') ? 'image' : 'raw', purpose }); }
     catch (error) { throw uploadError(error.publicMessage || 'Cloudinary could not store the file. Try again.', error.status || 503); }
   }
   if (!allowsLegacyMedia()) throw uploadError('Cloudinary media storage is not configured on the server.', 503);
@@ -148,7 +149,7 @@ export async function discardAttachments(files = []) {
   for (const { storageId } of files) {
     if (!storageId) continue;
     try {
-      if (await Attachment.exists({ storageId })) continue;
+      if (await Attachment.exists({ storageId }) || await Content.exists({ 'media.storageId': storageId })) continue;
       // Delete chunks even when an interrupted GridFS upload never created its files document.
       await mongoose.connection.collection(bucketName + '.chunks').deleteMany({ files_id: storageId });
       await mongoose.connection.collection(bucketName + '.files').deleteOne({ _id: storageId });
@@ -170,7 +171,7 @@ export async function removeAttachmentData(filter, session) {
   return result;
 }
 
-async function prepareFile(file, label) {
+async function prepareFile(file, label, purpose = 'tenders') {
     const dot = file.originalname.lastIndexOf('.');
     const extension = dot > 0 ? file.originalname.slice(dot + 1).toLowerCase() : '';
     const basename = clean(file.originalname.slice(0, dot).replace(/\p{Cc}/gu, ''), 150) || 'tender-file';
@@ -198,15 +199,15 @@ async function prepareFile(file, label) {
     }
     try {
       const size = (await stat(path)).size;
-      const stored = await stageFile(path, filename, size, mediaType);
+      const stored = await stageFile(path, filename, size, mediaType, purpose);
       return { label: label || clean(filename, 140), filename, mediaType, size, uploadSize: file.size, scan, ...stored };
     } finally { if (normalized) await removeTemp(normalized); }
 }
 
-export async function prepareAttachments(files = [], label = '') {
+export async function prepareAttachments(files = [], label = '', { purpose = 'tenders' } = {}) {
   const prepared = [];
   try {
-    for (const file of files) prepared.push(await prepareFile(file, label));
+    for (const file of files) prepared.push(await prepareFile(file, label, purpose));
     return prepared;
   } catch (error) {
     await discardAttachments(prepared);
@@ -214,6 +215,24 @@ export async function prepareAttachments(files = [], label = '') {
   } finally {
     for (const file of files) await removeTemp(file.path);
   }
+}
+
+export async function commitContentMediaStaging(files = [], session) {
+  if (!files.length) return;
+  await retainCloudMedia(files.map(file => file.mediaAsset), session);
+  const stagedIds = files.map(file => file.storageId).filter(Boolean);
+  if (stagedIds.length) await staging().deleteMany({ _id: { $in: stagedIds } }, { session });
+}
+
+export async function purgeContentMediaFiles(mediaItems = [], session) {
+  if (!mediaItems.length) return;
+  const storageIds = mediaItems.map((doc) => doc.storageId).filter(Boolean);
+  if (storageIds.length) {
+    await staging().bulkWrite(storageIds.map((id) => ({
+      updateOne: { filter: { _id: id }, update: { $set: { touchedAt: new Date() } }, upsert: true },
+    })), { session });
+  }
+  await queueCloudMedia(mediaItems.map((doc) => doc.mediaAsset), session);
 }
 
 export async function purgeTenderData(tenderIds, session) {
@@ -363,6 +382,29 @@ async function recordChange(actor, tender, action, mutation) {
     return result;
   });
 }
+export async function sendContentMedia(res, file, { inline = false } = {}) {
+  const streamed = Boolean(file.mediaAsset || file.storageId);
+  let stream;
+  if (streamed && res.req.method !== 'HEAD') {
+    try { stream = await attachmentStream(file); }
+    catch { return feedback(res, 'Media storage is temporarily unavailable. Please try again.', 503); }
+  }
+  if (inline) {
+    res.type(file.mediaType || 'application/octet-stream')
+      .set('Content-Disposition', `inline; filename="${(file.filename || 'file').replace(/[^a-zA-Z0-9._-]/g, '_')}"`)
+      .set('X-Content-Type-Options', 'nosniff')
+      .set('Cache-Control', 'public, max-age=3600');
+  } else {
+    res.attachment(file.filename || `page-document-${file._id}.pdf`).type(file.mediaType || 'application/pdf')
+      .set('Content-Security-Policy', "sandbox; default-src 'none'");
+  }
+  if (!streamed) return res.send(file.bytes);
+  res.set('Content-Length', String(file.size));
+  if (res.req.method === 'HEAD') return res.end();
+  res.req.setTimeout(0);
+  return pipeline(stream, res);
+}
+
 export async function sendAttachment(res, attachment) {
   const streamed = Boolean(attachment.mediaAsset || attachment.storageId);
   let stream;

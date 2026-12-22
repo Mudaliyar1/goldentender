@@ -174,17 +174,27 @@ export function buildJsonLd({ origin, canonical, title, description, site, bread
 
 async function sitemapPages(contentSlugs) {
   const staticPaths = ['/', '/tenders', '/services', '/about', '/help', '/dpdp-policy'];
+  const builtInSlugs = contentSlugs.filter((slug) => !['about', 'help', 'dpdp-policy'].includes(slug));
   const content = await Content.find(
-    { publishedAt: { $ne: null }, slug: { $in: contentSlugs.filter((slug) => !['about', 'help', 'dpdp-policy'].includes(slug)) } },
-    'slug publishedAt',
+    {
+      publishedAt: { $ne: null },
+      $or: [{ isCustom: { $ne: true }, slug: { $in: builtInSlugs } }, { isCustom: true }],
+    },
+    'slug publishedAt updatedAt',
   ).lean();
-  const contentDates = new Map(content.map(page => [`/${page.slug}`, page.publishedAt]));
+  const contentDates = new Map(content.map(page => [`/${page.slug}`, page.updatedAt || page.publishedAt]));
   const entries = [...new Set([...staticPaths, ...contentDates.keys()])].map(path => [path, contentDates.get(path) || null]);
   return entries;
 }
 
+const activeCaches = new Set();
+export function invalidateSeoCache() {
+  for (const entries of activeCaches) entries.clear();
+}
+
 function sitemapCache(ttl) {
   const entries = new Map();
+  activeCaches.add(entries);
   return async (key, load) => {
     const now = Date.now();
     const existing = entries.get(key);
@@ -202,7 +212,7 @@ function sitemapCache(ttl) {
 
 async function buildLlmsDigest(origin, site, full = false) {
   const activeFilter = seoScope();
-  const [totalPublished, openCount, topStates, topCategories, topAuthorities, recentNotices] = await Promise.all([
+  const [totalPublished, openCount, topStates, topCategories, topAuthorities, customPages, recentNotices] = await Promise.all([
     Tender.countDocuments(activeFilter).maxTimeMS(3000),
     Tender.countDocuments({ ...activeFilter, status: 'open' }).maxTimeMS(3000),
     Tender.aggregate([
@@ -217,6 +227,7 @@ async function buildLlmsDigest(origin, site, full = false) {
       { $match: { ...activeFilter, authority: { $type: 'string', $ne: '' } } },
       { $group: { _id: '$authority', count: { $sum: 1 } } }, { $sort: { count: -1, _id: 1 } }, { $limit: 10 },
     ]).option({ maxTimeMS: 3000 }),
+    Content.find({ isCustom: true, publishedAt: { $ne: null } }, 'slug title seoDescription').sort({ createdAt: 1 }).limit(30).lean(),
     full
       ? Tender.find(sitemapNoticeFilter(), 'title slug reference referenceHistory publicReference authority department state city category status closingDate value summary publishedAt')
         .sort({ publishedAt: -1, _id: -1 }).limit(40).maxTimeMS(4000).lean()
@@ -240,6 +251,7 @@ async function buildLlmsDigest(origin, site, full = false) {
     '## Core Pages',
     `- [Search tenders](${origin}/tenders): Filter published notices by keyword, reference, state, city, category, authority, status, closing date, and value.`,
     `- [About](${origin}/about) | [Services](${origin}/services) | [Help & FAQ](${origin}/help) | [Contact](${origin}/contact)`,
+    ...customPages.map((page) => `- [${page.title}](${origin}/${page.slug})${page.seoDescription ? ': ' + page.seoDescription : ''}`),
     '',
   ];
 

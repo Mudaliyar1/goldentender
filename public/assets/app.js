@@ -548,3 +548,82 @@ if (attendanceReport) {
   document.addEventListener('visibilitychange', refreshAttendance);
   window.addEventListener('online', refreshAttendance);
 }
+
+const padCountdown = value => String(value).padStart(2, '0');
+const formatRemainingCountdown = (targetMs) => {
+  const diff = targetMs - Date.now();
+  if (!Number.isFinite(diff) || diff <= 0) return 'Closed';
+  const totalSeconds = Math.floor(diff / 1000);
+  const days = Math.floor(totalSeconds / 86400);
+  const hours = Math.floor((totalSeconds % 86400) / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  if (days > 0) return `${days}d ${padCountdown(hours)}h ${padCountdown(minutes)}m ${padCountdown(seconds)}s left`;
+  if (hours > 0) return `${hours}h ${padCountdown(minutes)}m ${padCountdown(seconds)}s left`;
+  return `${minutes}m ${padCountdown(seconds)}s left`;
+};
+
+let liveRefreshInFlight = false;
+let lastExpiryRefreshAt = 0;
+const refreshLiveRegions = async () => {
+  const regions = [...document.querySelectorAll('[data-live-region]')];
+  if (!regions.length || document.hidden || liveRefreshInFlight) return;
+  liveRefreshInFlight = true;
+  try {
+    const response = await window.fetch(window.location.href, {
+      headers: { 'X-Live-Refresh': '1' },
+      cache: 'no-store',
+    });
+    if (!response.ok || response.redirected) return;
+    const html = await response.text();
+    const parsed = new window.DOMParser().parseFromString(html, 'text/html');
+    let changed = false;
+    for (const current of regions) {
+      const key = current.dataset.liveRegion;
+      const next = parsed.querySelector(`[data-live-region="${key}"]`);
+      if (!next) continue;
+      if (next.dataset.liveSignature && next.dataset.liveSignature === current.dataset.liveSignature) continue;
+      const focused = current.contains(document.activeElement) ? document.activeElement : null;
+      if (focused?.matches('input, select, textarea, [contenteditable]')) continue;
+      const focusedHref = focused?.closest('a')?.getAttribute('href');
+      const replacement = next.cloneNode(true);
+      current.replaceWith(replacement);
+      changed = true;
+      if (focusedHref) [...replacement.querySelectorAll('a')].find(link => link.getAttribute('href') === focusedHref)?.focus({ preventScroll: true });
+    }
+    if (changed) tickCountdowns();
+  } catch {
+    // Retry cleanly on next interval when connectivity resumes.
+  } finally {
+    liveRefreshInFlight = false;
+  }
+};
+
+function tickCountdowns() {
+  const targets = [...document.querySelectorAll('[data-countdown-at]')];
+  if (!targets.length) return;
+  let expired = false;
+  const now = Date.now();
+  for (const el of targets) {
+    const targetMs = Date.parse(el.dataset.countdownAt);
+    const label = el.querySelector('[data-countdown-text]') || el;
+    if (Number.isFinite(targetMs) && targetMs <= now) expired = true;
+    label.textContent = formatRemainingCountdown(targetMs);
+  }
+  if (expired && now - lastExpiryRefreshAt > 2000) {
+    lastExpiryRefreshAt = now;
+    void refreshLiveRegions();
+  }
+}
+
+if (document.querySelector('[data-countdown-at]') || document.querySelector('[data-live-region]')) {
+  tickCountdowns();
+  window.setInterval(tickCountdowns, 1000);
+}
+if (document.querySelector('[data-live-region]')) {
+  window.setInterval(() => void refreshLiveRegions(), 15_000);
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) void refreshLiveRegions();
+  });
+  window.addEventListener('online', () => void refreshLiveRegions());
+}

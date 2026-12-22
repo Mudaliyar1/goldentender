@@ -6,9 +6,10 @@ import { can, csrf, objectId, permit, requireUser } from './security.js';
 import { guard, runImport } from './traffic.js';
 import { staffAccessRouter } from './staff-access.js';
 import { activeWindow, clean, cleanupExpiredTenders, directoryKinds, formatDateTimeInput, localDay, oldWindow, parseTender, slugify, tenderInputs, urlSafe } from './tenders.js';
-import { attachmentFields, attachmentRouter, discardAttachments, prepareAttachments, purgeTenderData, saveAttachments, tenderUploads } from './attachments.js';
+import { attachmentFields, attachmentRouter, commitContentMediaStaging, contentUploads, discardAttachments, formatAttachmentSize, prepareAttachments, purgeContentMediaFiles, purgeTenderData, saveAttachments, tenderUploads } from './attachments.js';
+import { invalidateSeoCache } from './seo.js';
 import { registerCategoryRoutes, tenderCategorySuggestions } from './categories.js';
-import { deptCatalog, deptErrors, deptKind, registerDeptRoutes } from './depts.js';
+import { deptCatalog, deptErrors, deptKind, ensureDepts, registerDeptRoutes } from './depts.js';
 import { auditable, registerDeleteRoutes, taxonomyLock } from './workspace-data.js';
 import { registerSiteSettings } from './site-settings.js';
 import { registerServicesRoutes } from './services.js';
@@ -19,6 +20,14 @@ import { accountControls, auditControls, byName, byTime, contentControls, direct
 export const contentTitles = { about: 'About', help: 'Help and FAQ', privacy: 'Privacy', terms: 'Terms', disclaimer: 'Disclaimer',
   'refund-policy': 'Refund policy', 'dpdp-policy': 'DPDP Act policy' };
 const editableContentTitles = { ...contentTitles, 'homepage-testimonials': 'Homepage testimonials' };
+export const reservedContentSlugs = new Set([
+  ...Object.keys(editableContentTitles), 'services', 'tenders', 'browse', 'contact', 'callback',
+  'login', 'register', 'logout', 'recover', 'resend', 'reset', 'verify', 'verify-code',
+  'unsubscribe', 'account', 'admin', 'super-admin', 'salesman', 'staff', 'staff-auth', 'staff-invite',
+  'api', 'auth', 'assets', 'sitemaps', 'page-media', 'healthz', 'robots.txt', 'sitemap.xml', 'sitemap.txt',
+  'llms.txt', 'llms-full.txt', 'favicon.ico',
+]);
+const validCustomSlug = (value) => /^[a-z0-9][a-z0-9-]{1,78}[a-z0-9]$/.test(value) && !reservedContentSlugs.has(value);
 export function parseTestimonials(body) {
   const blocks = String(body || '').trim().split(/\r?\n\s*\r?\n/).filter(Boolean);
   if (!blocks.length || blocks.length > 12) return null;
@@ -180,8 +189,12 @@ export function adminRouter(config) {
     try {
       target = await auditable(req, id ? 'tender.updated' : 'tender.created', async (session) => {
         await taxonomyLock(session);
-        Object.assign(errors, deptErrors(data, await deptCatalog(session), existing || {}));
+        Object.assign(errors, deptErrors(data));
         if (Object.keys(errors).length) return null;
+        if (data.department) {
+          const deptMap = await ensureDepts([data.department], session, req.user._id);
+          data.department = deptMap.get(data.department.toLowerCase()) || data.department;
+        }
         if (!id) {
           const assigned = await allocateTenderReference(session);
           const [record] = await Tender.create([{ ...data, ...assigned, slug: createPublicSlug(data.title, data.reference, assigned) }], { session });
@@ -359,33 +372,237 @@ export function adminRouter(config) {
 
   router.get('/content', contentAccess, async (req, res) => {
     const { panel, values } = workspaceFilter(req.query, '/admin/content', contentControls);
-    const records = await Content.find({}, 'slug title draftTitle draftBody publishedAt').lean();
+    const records = await Content.find({}, 'slug title body draftTitle draftBody seoTitle draftSeoTitle seoDescription draftSeoDescription isCustom showInFooter footerGroup format media publishedAt updatedAt').sort({ createdAt: -1 }).lean();
     const bySlug = new Map(records.map((record) => [record.slug, record]));
     const query = values.q?.toLowerCase();
-    const pages = Object.fromEntries(Object.entries(editableContentTitles).filter(([slug, title]) => {
+    const builtInPages = Object.fromEntries(Object.entries(editableContentTitles).filter(([slug, title]) => {
       const record = bySlug.get(slug);
       const state = record?.publishedAt ? 'published' : record ? 'draft' : 'unconfigured';
       const matches = !query || [slug, title, record?.title, record?.draftTitle].some((value) => value?.toLowerCase().includes(query));
       return matches && (!values.status || state === values.status);
     }));
-    res.page('admin-content', { title: 'Public content', pages, records, workspaceFilters: panel });
+    const customPages = records.filter((record) => {
+      if (!record.isCustom) return false;
+      const state = record.publishedAt ? 'published' : 'draft';
+      const matches = !query || [record.slug, record.title, record.draftTitle].some((value) => value?.toLowerCase().includes(query));
+      return matches && (!values.status || state === values.status);
+    });
+    res.page('admin-content', {
+      title: 'Public content',
+      pages: builtInPages,
+      customPages,
+      records,
+      openSlug: clean(req.query.open, 80),
+      saved: clean(req.query.saved, 40),
+      attachmentSizeLabel: res.locals.site?.attachmentSizeLabel || '2 MB',
+      formatAttachmentSize,
+      workspaceFilters: panel,
+    });
   });
+
+  router.post('/content/create', contentAccess, guard('STAFF_WRITE'), contentUploads, csrf, async (req, res) => {
+    const title = clean(req.body.title, 120);
+    const rawSlug = clean(req.body.slug, 80) || title;
+    const slug = slugify(rawSlug).slice(0, 80);
+    const body = typeof req.body.body === 'string' ? req.body.body.trim() : '';
+    const seoTitle = clean(req.body.seoTitle, 120);
+    const seoDescription = clean(req.body.seoDescription, 160);
+    const footerGroup = req.body.footerGroup === 'policies' ? 'policies' : 'support';
+    const showInFooter = req.body.showInFooter === 'on';
+    const action = clean(req.body.action);
+    const mediaLabel = clean(req.body.mediaTitle, 120);
+    const prepared = req.files?.length ? await prepareAttachments(req.files, mediaLabel, { purpose: 'content' }) : [];
+    try {
+      if (!title || !body || body.length > 50_000 || !['save', 'publish'].includes(action)) {
+        await discardAttachments(prepared);
+        return invalid(res, 'Enter a page title and 1 to 50,000 characters of Markdown content.');
+      }
+      if (!validCustomSlug(slug)) {
+        await discardAttachments(prepared);
+        return invalid(res, 'Enter a URL slug of 3 to 80 lowercase letters, numbers or hyphens that does not conflict with a built-in website page.');
+      }
+      if (await Content.exists({ slug })) {
+        await discardAttachments(prepared);
+        return invalid(res, `A page with URL /${slug} already exists. Choose a different URL slug or edit the existing page.`, 409);
+      }
+      if (new Set(prepared.map((file) => file.checksum)).size !== prepared.length) {
+        await discardAttachments(prepared);
+        return invalid(res, 'Choose distinct files to attach to this page.', 409);
+      }
+      await auditable(req, `content.${action === 'publish' ? 'publish' : 'created'}`, async (session) => {
+        await commitContentMediaStaging(prepared, session);
+        const media = prepared.map((file) => ({
+          title: file.label,
+          kind: file.mediaType.startsWith('image/') ? 'image' : 'document',
+          filename: file.filename,
+          mediaType: file.mediaType,
+          size: file.size,
+          checksum: file.checksum,
+          storageId: file.storageId,
+          mediaAsset: file.mediaAsset,
+          uploadedAt: new Date(),
+        }));
+        await Content.create([{
+          slug,
+          isCustom: true,
+          format: 'markdown',
+          showInFooter,
+          footerGroup,
+          draftTitle: title,
+          draftBody: body,
+          draftSeoTitle: seoTitle,
+          draftSeoDescription: seoDescription,
+          media,
+          mediaRevision: media.length ? 1 : 0,
+          ...(action === 'publish' ? {
+            title,
+            body,
+            seoTitle,
+            seoDescription,
+            publishedAt: new Date(),
+          } : { publishedAt: null }),
+        }], { session });
+        return slug;
+      });
+    } catch (error) {
+      await discardAttachments(prepared);
+      throw error;
+    }
+    invalidateSeoCache();
+    res.redirect(303, `/admin/content?open=${encodeURIComponent(slug)}&saved=${action}#page-${encodeURIComponent(slug)}`);
+  });
+
   router.post('/content/:slug', contentAccess, async (req, res) => {
     const slug = req.params.slug;
     const title = clean(req.body.title, 120);
     const body = typeof req.body.body === 'string' ? req.body.body.trim() : '';
+    const seoTitle = clean(req.body.seoTitle, 120);
+    const seoDescription = clean(req.body.seoDescription, 160);
     const action = clean(req.body.action);
-    if (!Object.hasOwn(editableContentTitles, slug)) return missing(res);
-    if (!title || !body || body.length > 25_000 || !['save', 'publish', 'unpublish'].includes(action)) return invalid(res, 'Enter a title and 1 to 25,000 characters of plain text.');
-    if (slug === 'homepage-testimonials' && action === 'publish' && !parseTestimonials(body)) return invalid(res, 'Enter each approved testimonial as Name | Company on the first line, followed by the exact quote. Separate entries with a blank line.');
+    const isBuiltIn = Object.hasOwn(editableContentTitles, slug);
+    const existing = isBuiltIn ? null : await Content.findOne({ slug, isCustom: true }, '_id').lean();
+    if (!isBuiltIn && !existing) return missing(res);
+    if (!title || !body || body.length > 50_000 || !['save', 'publish', 'unpublish'].includes(action)) {
+      return invalid(res, 'Enter a title and 1 to 50,000 characters of content.');
+    }
+    if (slug === 'homepage-testimonials' && action === 'publish' && !parseTestimonials(body)) {
+      return invalid(res, 'Enter each approved testimonial as Name | Company on the first line, followed by the exact quote. Separate entries with a blank line.');
+    }
     await auditable(req, `content.${action}`, async (session) => {
-      const data = { slug, draftTitle: title, draftBody: body };
-      if (action === 'publish') Object.assign(data, { title, body, publishedAt: new Date() });
+      const data = {
+        slug,
+        draftTitle: title,
+        draftBody: body,
+        format: slug === 'homepage-testimonials' ? 'text' : 'markdown',
+        ...(slug === 'homepage-testimonials' ? {} : { draftSeoTitle: seoTitle, draftSeoDescription: seoDescription }),
+      };
+      if (existing) {
+        data.showInFooter = req.body.showInFooter === 'on';
+        data.footerGroup = req.body.footerGroup === 'policies' ? 'policies' : 'support';
+      }
+      if (action === 'publish') {
+        Object.assign(data, {
+          title,
+          body,
+          publishedAt: new Date(),
+          ...(slug === 'homepage-testimonials' ? {} : { seoTitle, seoDescription }),
+        });
+      }
       if (action === 'unpublish') data.publishedAt = null;
-      await Content.updateOne({ slug }, { $set: data }, { upsert: true, session });
+      await Content.updateOne({ slug }, { $set: data }, { upsert: isBuiltIn, session });
       return slug;
     });
-    res.redirect(303, '/admin/content');
+    invalidateSeoCache();
+    res.redirect(303, `/admin/content?open=${encodeURIComponent(slug)}&saved=${action}#page-${encodeURIComponent(slug)}`);
+  });
+
+  router.post('/content/:slug/delete', contentAccess, guard('STAFF_WRITE'), async (req, res) => {
+    const slug = req.params.slug;
+    if (Object.hasOwn(editableContentTitles, slug)) return invalid(res, 'Built-in system pages cannot be deleted.');
+    if (req.body.confirm !== 'yes') return invalid(res, 'Confirm that you want to permanently delete this page.');
+    let deletedMedia = [];
+    const deleted = await auditable(req, 'content.deleted', async (session) => {
+      const doc = await Content.findOneAndDelete({ slug, isCustom: true }, { session }).select('slug media').lean();
+      if (!doc) return null;
+      deletedMedia = doc.media || [];
+      await purgeContentMediaFiles(deletedMedia, session);
+      return doc.slug;
+    });
+    if (!deleted) return missing(res);
+    await discardAttachments(deletedMedia);
+    invalidateSeoCache();
+    res.redirect(303, '/admin/content?saved=deleted');
+  });
+
+  router.post('/content/:slug/media', contentAccess, guard('UPLOAD'), contentUploads, csrf, async (req, res) => {
+    const slug = req.params.slug;
+    if (slug === 'homepage-testimonials') return missing(res);
+    const isBuiltIn = Object.hasOwn(editableContentTitles, slug);
+    const existing = await Content.findOne({ slug }, 'slug isCustom media').lean();
+    if (!existing && !isBuiltIn) return missing(res);
+    if (!req.files?.length) return invalid(res, 'Choose at least one PDF, Word document or image file to upload.');
+    const label = clean(req.body.title, 120);
+    const prepared = await prepareAttachments(req.files, label, { purpose: 'content' });
+    try {
+      const existingCount = existing?.media?.length || 0;
+      if (existingCount + prepared.length > 20) {
+        await discardAttachments(prepared);
+        return invalid(res, 'Each page supports up to 20 uploaded documents and images.');
+      }
+      const checksums = prepared.map((file) => file.checksum);
+      const existingChecksums = new Set((existing?.media || []).map((file) => file.checksum));
+      if (new Set(checksums).size !== checksums.length || checksums.some((sum) => existingChecksums.has(sum))) {
+        await discardAttachments(prepared);
+        return invalid(res, 'This file is already attached to the page.', 409);
+      }
+      await auditable(req, 'content.media.uploaded', async (session) => {
+        if (!existing && isBuiltIn) {
+          const defaultTitle = editableContentTitles[slug];
+          await Content.updateOne(
+            { slug },
+            { $setOnInsert: { slug, isCustom: false, format: 'markdown', draftTitle: defaultTitle } },
+            { upsert: true, session },
+          );
+        }
+        await commitContentMediaStaging(prepared, session);
+        const items = prepared.map((file) => ({
+          title: file.label,
+          kind: file.mediaType.startsWith('image/') ? 'image' : 'document',
+          filename: file.filename,
+          mediaType: file.mediaType,
+          size: file.size,
+          checksum: file.checksum,
+          storageId: file.storageId,
+          mediaAsset: file.mediaAsset,
+          uploadedAt: new Date(),
+        }));
+        await Content.updateOne({ slug }, { $push: { media: { $each: items } }, $inc: { mediaRevision: 1 } }, { session });
+        return slug;
+      });
+    } catch (error) {
+      await discardAttachments(prepared);
+      throw error;
+    }
+    res.redirect(303, `/admin/content?open=${encodeURIComponent(slug)}&saved=media#page-${encodeURIComponent(slug)}`);
+  });
+
+  router.post('/content/:slug/media/:id/delete', contentAccess, guard('STAFF_WRITE'), async (req, res) => {
+    const slug = req.params.slug;
+    const id = req.params.id;
+    if (!objectId(id)) return missing(res);
+    let removedFile = null;
+    const ok = await auditable(req, 'content.media.deleted', async (session) => {
+      const doc = await Content.findOne({ slug, 'media._id': id }, 'media').session(session).lean();
+      if (!doc) return null;
+      removedFile = doc.media.find((item) => String(item._id) === id);
+      if (!removedFile) return null;
+      await Content.updateOne({ slug }, { $pull: { media: { _id: id } }, $inc: { mediaRevision: 1 } }, { session });
+      await purgeContentMediaFiles([removedFile], session);
+      return `${slug}:${id}`;
+    });
+    if (!ok) return missing(res);
+    await discardAttachments([removedFile]);
+    res.redirect(303, `/admin/content?open=${encodeURIComponent(slug)}&saved=media-deleted#page-${encodeURIComponent(slug)}`);
   });
 
   router.get('/audit', permit('audit'), async (req, res) => {

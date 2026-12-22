@@ -4,7 +4,7 @@ import mongoose from 'mongoose';
 import { parse } from 'csv-parse/sync';
 import yauzl from 'yauzl';
 import { Audit, ImportRun, Tender } from './db.js';
-import { deptCatalog, deptErrors } from './depts.js';
+import { deptCatalog, deptErrors, ensureDepts } from './depts.js';
 import { taxonomyLock } from './workspace-data.js';
 import { activeWindow, formatDateTimeInput, localDay, parseTender, tenderInputs } from './tenders.js';
 import { buildCsv, buildXlsx } from './workbook.js';
@@ -19,7 +19,7 @@ const columnMeta = {
   title: { format: 'Text (1–240 chars)', example: 'Upgradation of Water Supply Pipeline' },
   reference: { format: 'Text (optional internal ref)', example: 'PWD/WSP/2026/104' },
   authority: { format: 'Text (1–240 chars)', example: 'Public Works Department, Maharashtra' },
-  department: { format: 'Active Dept name from Depts', example: 'GeM' },
+  department: { format: 'Dept name (existing or new; new depts are added to Depts)', example: 'GeM' },
   type: { format: 'Optional text', example: 'Open Tender' },
   category: { format: 'Text (manual or existing)', example: 'Civil Works' },
   subcategory: { format: 'Text (manual or existing)', example: 'Water Supply' },
@@ -170,10 +170,14 @@ export async function previewImport(actor, file) {
   const checksum = createHash('sha256').update(file.buffer).digest('hex');
   const rows = await readImport(file.originalname, file.buffer);
   const depts = await deptCatalog();
+  const deptsByLower = new Map(depts.map((entry) => [entry.name.toLowerCase(), entry.name]));
   const seen = new Set();
   for (const row of rows) {
     const { data, errors } = row;
     if (Object.keys(errors).length) { row.outcome = 'rejected'; continue; }
+    if (data.department && deptsByLower.has(data.department.toLowerCase())) {
+      data.department = deptsByLower.get(data.department.toLowerCase());
+    }
     const identity = data.referenceKey ? JSON.stringify([data.authority, data.referenceKey]) : JSON.stringify([data.title, data.authority]);
     if (seen.has(identity)) { row.outcome = 'rejected'; row.errors.reference = 'Repeated identity within this file.'; continue; }
     seen.add(identity);
@@ -183,7 +187,7 @@ export async function previewImport(actor, file) {
     const proposed = exact ? {
       department: row.correctionFields.includes('department') ? data.department : exact.department,
     } : data;
-    Object.assign(errors, deptErrors(proposed, depts, exact || {}));
+    Object.assign(errors, deptErrors(proposed));
     row.outcome = Object.keys(errors).length ? 'rejected' : exact ? 'correction' : possible ? 'review' : 'new';
     row.match = exact || possible || undefined;
   }
@@ -228,15 +232,24 @@ export async function commitImport(id, actor, decisions, { publish = false } = {
     await taxonomyLock(session);
     const run = await ImportRun.findOne({ _id: id, actor }).session(session).lean();
     if (!run || run.status === 'complete') return run;
-    const depts = await deptCatalog(session);
+    const deptCandidates = [];
+    for (const row of run.rows) {
+      if (row.outcome === 'new' && row.data?.department) deptCandidates.push(row.data.department);
+      else if (row.outcome === 'correction' && decisions.has(row.number)
+        && row.correctionFields.includes('department') && row.data?.department) {
+        deptCandidates.push(row.data.department);
+      }
+    }
+    const deptsByLower = await ensureDepts(deptCandidates, session, actor);
     const now = new Date();
     const todayIst = localDay(now.toISOString());
     for (const row of run.rows) {
       row.errors ||= {};
       const { data } = row;
       if (row.outcome === 'new') {
-        Object.assign(row.errors, deptErrors(data, depts));
+        Object.assign(row.errors, deptErrors(data));
         if (Object.keys(row.errors).length) { row.outcome = 'rejected'; continue; }
+        if (data.department) data.department = deptsByLower.get(data.department.toLowerCase()) || data.department;
         if (await Tender.exists(duplicateQuery(data)).session(session)) {
           row.outcome = 'review';
           row.errors.reference = 'A possible match appeared after the preview. Review it in the tender register.';
@@ -254,9 +267,10 @@ export async function commitImport(id, actor, decisions, { publish = false } = {
         row.tender = created._id;
       } else if (row.outcome === 'correction' && decisions.has(row.number)) {
         const corrected = Object.fromEntries(row.correctionFields.map((field) => [field, data[field]]));
+        if (corrected.department) corrected.department = deptsByLower.get(corrected.department.toLowerCase()) || corrected.department;
         const current = await Tender.findOne({ _id: row.match._id, updatedAt: row.match.updatedAt },
           'department reference publicReference createdAt').session(session).lean();
-        if (current) Object.assign(row.errors, deptErrors({ ...current, ...corrected }, depts, current));
+        if (current) Object.assign(row.errors, deptErrors({ ...current, ...corrected }));
         if (Object.keys(row.errors).length) { row.outcome = 'rejected'; continue; }
         const update = {
           $set: corrected, $push: { amendments: { note: `Source correction from import row ${row.number}.`, at: new Date() } },

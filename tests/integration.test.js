@@ -4,6 +4,7 @@ import { Readable } from 'node:stream';
 import { setTimeout as delay } from 'node:timers/promises';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import mongoose from 'mongoose';
 import request from 'supertest';
 import sharp from 'sharp';
 import { MemoryStore } from 'express-session';
@@ -237,7 +238,8 @@ test('published discovery pages and sitemap use the same canonical and indexing 
   });
   await site.get('/').expect(200).expect('Link', `<${origin}/>; rel="canonical"`).expect(/hreflang="en-IN"/).expect(/SearchAction/);
   await site.get('/help').expect(200).expect(/"@type":"FAQPage"/).expect(/class="help-accordion"/)
-    .expect(/Find a tender/).expect(/Read the notice fields/).expect(/Check amendments and deadlines/).expect(/Save a search/)
+    .expect(/What is a tender\?/).expect(/What is EMD\?/).expect(/What is a bank guarantee \(BG\)\?/)
+    .expect(/Can small businesses and MSMEs bid for tenders\?/).expect(/How does Golden Tender help me\?/).expect(/How do I get started\?/)
     .expect(/href="\/callback"/);
   const sitemapXml = await site.get('/sitemap.xml').expect(200).expect('Content-Type', /application\/xml/).expect(/<urlset/);
   assert.match(sitemapXml.headers['content-security-policy'], /default-src 'none'; style-src 'unsafe-inline'; img-src data:/);
@@ -1040,7 +1042,7 @@ test('staff manage depts, manual categories with suggestions, and permanently de
   const deptPath = depts + '/' + existingDept._id;
   const addTender = '/admin/tenders/new';
   const addPage = await editor.get(addTender).expect(200);
-  assert.match(addPage.text, /<select name="department"/);
+  assert.match(addPage.text, /<input name="department"[^>]*list="tender-dept-suggestions"/);
   assert.match(addPage.text, /value="GeM"/);
   assert.match(addPage.text, /<input name="category"/);
   assert.match(addPage.text, /<input name="subcategory"/);
@@ -1052,7 +1054,7 @@ test('staff manage depts, manual categories with suggestions, and permanently de
     title: 'Electric laboratory feature test', reference: 'CATEGORY-FLOW-1',
     authority: 'Testing body', department: 'GeM', category: 'Electric Works', subcategory: 'Electrical Testing'
   };
-  await post(editor, addTender, addTender, { ...fields, department: 'Forged dept' }, 422);
+  await post(editor, addTender, addTender, { ...fields, department: '!!!' }, 422);
   await post(editor, addTender, addTender, { ...fields, noticeDate: '2020-01-01T10:00' }, 422);
   await post(editor, addTender, addTender, { ...fields, closingDate: '2020-01-01T10:00' }, 422);
   const created = await post(editor, addTender, addTender, fields);
@@ -1060,6 +1062,16 @@ test('staff manage depts, manual categories with suggestions, and permanently de
   const record = await Tender.findOne({ reference: fields.reference }).lean();
   assert.ok(record.noticeDate);
   assert.equal(record.type, null);
+
+  // Typing a new manual dept on tender creation automatically adds it to Dept management.
+  const manualTender = await post(editor, addTender, addTender, {
+    title: 'Manual dept sync tender', reference: 'MANUAL-DEPT-1',
+    authority: 'Highway Body', department: 'NHAI Manual Dept', category: 'Highways',
+  });
+  assert.ok(await Directory.exists({ kind: 'dept', name: 'NHAI Manual Dept' }));
+  await post(editor, '/admin/tenders', manualTender.headers.location + '/delete', {});
+  const manualDeptEntry = await Directory.findOne({ kind: 'dept', name: 'NHAI Manual Dept' }).lean();
+  await post(support, depts, depts + '/' + manualDeptEntry._id + '/delete', {});
   const publicPath = '/tenders/' + record.slug;
   await post(editor, tenderPath, tenderPath + '/publication', { action: 'publish' });
 
@@ -1081,8 +1093,8 @@ test('staff manage depts, manual categories with suggestions, and permanently de
   await post(support, deptPath + '/delete', deptPath + '/delete', {});
   assert.equal(await Directory.findById(existingDept._id).lean(), null);
   const withoutDept = await editor.get(addTender).expect(200);
-  assert.doesNotMatch(withoutDept.text, /value="GeM Portal"/);
-  await editor.get(tenderPath).expect(200).expect(/GeM Portal \(existing\)/);
+  assert.doesNotMatch(withoutDept.text, /<datalist id="tender-dept-suggestions">[\s\S]*value="GeM Portal"/);
+  await editor.get(tenderPath).expect(200).expect(/value="GeM Portal"/);
   await post(support, depts, deptPath + '/restore', {}, 404);
 
   const demoTender = await Tender.create({
@@ -1584,12 +1596,16 @@ test('workspace filter panels apply scoped filters and expired tenders follow 1-
   assert.match(activity.text, /Filter dashboard activity/);
   assert.doesNotMatch(activity.text, /Filter exercise match/);
 
-  const pageBatch = await Tender.insertMany(Array.from({ length: 12 }, (_, index) => ({
-    title: `Paged public tender ${String(index).padStart(2, '0')}`, slug: `paged-public-${index}`,
-    authority: 'Paged Authority', state: `Paged State ${String(index).padStart(2, '0')}`,
-    publication: 'published', status: 'open', visibility: 'public',
-    publishedAt: new Date(Date.now() - index * 1000),
-  })));
+  const pageBatch = await Tender.insertMany(Array.from({ length: 12 }, (_, index) => {
+    const closingAt = new Date(Date.now() + (index + 1) * 3_600_000).toISOString();
+    return {
+      title: `Paged public tender ${String(index).padStart(2, '0')}`, slug: `paged-public-${index}`,
+      authority: 'Paged Authority', state: `Paged State ${String(index).padStart(2, '0')}`,
+      publication: 'published', status: 'open', visibility: 'public',
+      closingDate: closingAt, closingDay: closingAt.slice(0, 10),
+      publishedAt: new Date(Date.now() - index * 1000),
+    };
+  }));
   await SavedTender.insertMany(pageBatch.map((item) => ({ owner: ordinary._id, tender: item._id })));
   await request(app).get('/').expect(200).expect(/Home tender pages/).expect(/href="\/\?page=2"/);
   await request(app).get('/?page=2').expect(200).expect(/Page 2 of/);
@@ -1660,9 +1676,17 @@ test('workspace filter panels apply scoped filters and expired tenders follow 1-
 test('redesigned homepage, expanded about us, and dpdp act policy page render cleanly', async (t) => {
   const app = createApp({ ...runtime.config, indexing: true, sitemapCacheMs: 0 }, { store: new MemoryStore() });
   const home = await request(app).get('/').expect(200);
-  assert.match(home.text, /Find your next <span>tender\.<\/span>/);
-  assert.match(home.text, /Recently published tenders/);
-  assert.match(home.text, /From discovery<br>to your shortlist/);
+  assert.match(home.text, /Find Government <span>Tenders in India<\/span>/);
+  assert.match(home.text, /Search live tenders by keyword, state, category or department, and get expert help to bid with confidence\./);
+  assert.match(home.text, /class="home-hero-cta"[\s\S]*href="\/callback"/);
+  assert.match(home.text, /Closing soon tenders/);
+  assert.match(home.text, /How It Works/);
+  assert.match(home.text, /Bid with support/);
+  assert.match(home.text, /Ahmedabad-based team can help with tender document checking/);
+  assert.match(home.text, /Ready to win your next tender\?/);
+  assert.match(home.text, /Request a free callback/);
+  assert.match(home.text, /Chat on WhatsApp/);
+  assert.doesNotMatch(home.text, /What is EMD\?/);
   assert.doesNotMatch(home.text, /home-testimonials/);
   assert.doesNotMatch(home.text, /Privacy standard|DPDP Act, 2023 Compliance/);
   assert.match(home.text, /href="\/dpdp-policy"/);
@@ -2409,4 +2433,258 @@ test('Cloudinary stores new tender and branding media, keeps shared versions and
   assert.equal(await gridDb.collection('tenderFiles.chunks').countDocuments({ files_id: gridFile.id }), 0);
   assert.equal((await SiteSettings.findById('site').select('+logoBytes')).logoBytes, undefined);
   assert.deepEqual((await request(app).get(`/assets/site-logo/${legacyVersion}.webp`).expect(200)).body, webp);
+});
+
+test('super admin closing soon window drives home section, live countdowns and tenders filter', async (t) => {
+  const app = createApp(runtime.config, { store: new MemoryStore() });
+  const rootUser = await testUser('closing-root@example.org', 'superadmin');
+  const adminUser = await testUser('closing-admin@example.org', 'admin');
+  const root = request.agent(app);
+  const admin = request.agent(app);
+  assert.equal((await login(root, rootUser.email)).status, 303);
+  assert.equal((await login(admin, adminUser.email)).status, 303);
+
+  const now = Date.now();
+  const soonFirst = new Date(now + 10 * 60_000).toISOString();
+  const soonSecond = new Date(now + 35 * 60_000).toISOString();
+  const laterNotice = new Date(now + 5 * 86_400_000).toISOString();
+  const created = await Tender.insertMany([
+    { title: 'Urgent pipeline tender', slug: 'urgent-pipeline', authority: 'Urgent Auth', publication: 'published', visibility: 'public', status: 'open', closingDate: soonSecond, closingDay: soonSecond.slice(0, 10), publishedAt: new Date(now - 10_000) },
+    { title: 'Immediate meter tender', slug: 'immediate-meter', authority: 'Urgent Auth', publication: 'published', visibility: 'public', status: 'open', closingDate: soonFirst, closingDay: soonFirst.slice(0, 10), publishedAt: new Date(now - 20_000) },
+    { title: 'Next week road tender', slug: 'next-week-road', authority: 'Urgent Auth', publication: 'published', visibility: 'public', status: 'open', closingDate: laterNotice, closingDay: laterNotice.slice(0, 10), publishedAt: new Date(now - 5_000) },
+  ]);
+  t.after(async () => {
+    await Tender.deleteMany({ _id: { $in: created.map(item => item._id) } });
+    await SiteSettings.updateOne({ _id: 'site' }, { $unset: { closingSoonValue: '', closingSoonUnit: '' } });
+  });
+
+  // Default 48 hours shows the 10-minute and 35-minute notices earliest-first, with live red countdown markup.
+  const homeDefault = await request(app).get('/').expect(200);
+  assert.match(homeDefault.text, /Closing soon tenders/);
+  assert.match(homeDefault.text, /48 hours/);
+  assert.match(homeDefault.text, /Immediate meter tender/);
+  assert.match(homeDefault.text, /Urgent pipeline tender/);
+  assert.doesNotMatch(homeDefault.text, /Next week road tender/);
+  assert.ok(homeDefault.text.indexOf('Immediate meter tender') < homeDefault.text.indexOf('Urgent pipeline tender'));
+  assert.match(homeDefault.text, /class="tender-countdown" data-countdown-at="/);
+
+  // Tenders page Closing soon filter filters to the window and defaults sort to earliest closing first.
+  const filteredDefault = await request(app).get('/tenders?closingSoon=1').expect(200);
+  assert.match(filteredDefault.text, /Immediate meter tender/);
+  assert.match(filteredDefault.text, /Urgent pipeline tender/);
+  assert.doesNotMatch(filteredDefault.text, /Next week road tender/);
+  assert.ok(filteredDefault.text.indexOf('Immediate meter tender') < filteredDefault.text.indexOf('Urgent pipeline tender'));
+
+  // Only superadmin can configure closing soon window; admins get 403.
+  await admin.get('/admin/settings?tab=closing').expect(403);
+  await post(admin, '/admin/settings', '/admin/settings/closing-soon', { closingSoonValue: '20', closingSoonUnit: 'minutes' }, 403);
+  await post(root, '/admin/settings?tab=closing', '/admin/settings/closing-soon', { closingSoonValue: '0', closingSoonUnit: 'minutes' }, 422);
+
+  // Set window to 20 minutes -> only the 10-minute tender remains on Home and Closing soon filter.
+  await post(root, '/admin/settings?tab=closing', '/admin/settings/closing-soon', { closingSoonValue: '20', closingSoonUnit: 'minutes' });
+  const homeHour = await request(app).get('/').expect(200);
+  assert.match(homeHour.text, /20 minutes/);
+  assert.match(homeHour.text, /Immediate meter tender/);
+  assert.doesNotMatch(homeHour.text, /Urgent pipeline tender/);
+  const filteredHour = await request(app).get('/tenders?closingSoon=1').expect(200);
+  assert.match(filteredHour.text, /Immediate meter tender/);
+  assert.doesNotMatch(filteredHour.text, /Urgent pipeline tender/);
+
+  // Set window to 7 days -> 5-day tender now enters the Closing soon filter and appears on /tenders?closingSoon=1.
+  await post(root, '/admin/settings?tab=closing', '/admin/settings/closing-soon', { closingSoonValue: '7', closingSoonUnit: 'days' });
+  const homeWeek = await request(app).get('/').expect(200);
+  assert.match(homeWeek.text, /7 days/);
+  const filteredWeek = await request(app).get('/tenders?closingSoon=1').expect(200);
+  assert.match(filteredWeek.text, /Next week road tender/);
+  assert.ok(await Audit.exists({ action: 'site.closing-soon.updated' }));
+});
+
+test('superadmin creates, attaches files to, publishes, unpublishes and deletes custom Markdown pages with footer & SEO sync', async (t) => {
+  const app = createApp({ ...runtime.config, indexing: true, sitemapCacheMs: 0 }, { store: new MemoryStore() });
+  const rootAgent = request.agent(app);
+  const superAdmin = await testUser('custom-pages-root@example.org', 'superadmin');
+  await login(rootAgent, superAdmin.email);
+
+  const slug = 'msme-bid-guide';
+  t.after(async () => {
+    const doc = await Content.findOneAndDelete({ slug }).lean();
+    if (doc?.media?.length) {
+      await mongoose.connection.collection('tenderFiles.chunks').deleteMany({ files_id: { $in: doc.media.map(m => m.storageId).filter(Boolean) } });
+      await mongoose.connection.collection('tenderFiles.files').deleteMany({ _id: { $in: doc.media.map(m => m.storageId).filter(Boolean) } });
+    }
+  });
+
+  // Cannot create page colliding with reserved built-in route.
+  await post(rootAgent, '/admin/content', '/admin/content/create', {
+    title: 'About',
+    slug: 'about',
+    body: '# Hijack attempt',
+    action: 'publish',
+  }, 422);
+
+  // Create draft custom page with Markdown, SEO fields and footer placement.
+  await post(rootAgent, '/admin/content', '/admin/content/create', {
+    title: 'MSME Bid Guide',
+    slug,
+    footerGroup: 'support',
+    showInFooter: 'on',
+    seoTitle: 'MSME Tender Bidding Checklist India',
+    seoDescription: 'Step-by-step EMD exemption and tender preparation checklist for Indian MSMEs.',
+    body: '# Overview\n\nUnderstand **EMD exemptions** and <script>xss()</script> safely.\n\n- Keep Udyam certificate ready\n- Verify [live tenders](/tenders)',
+    action: 'save',
+  });
+
+  // Draft should NOT appear publicly, in footer, or in sitemap yet.
+  await request(app).get(`/${slug}`).expect(404);
+  const draftHome = await request(app).get('/').expect(200);
+  assert.doesNotMatch(draftHome.text, /href="\/msme-bid-guide"/);
+  const draftSitemap = await request(app).get('/sitemap.xml').expect(200);
+  assert.doesNotMatch(draftSitemap.text, /\/msme-bid-guide<\/loc>/);
+
+  // Upload a valid PDF and a valid PNG image to the custom page via form with CSRF input present.
+  const pdf = Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n');
+  const png = await sharp({ create: { width: 4, height: 4, channels: 3, background: { r: 245, g: 160, b: 0 } } }).png().toBuffer();
+  const uploadForm = await rootAgent.get(`/admin/content?open=${slug}`).expect(200);
+  assert.match(uploadForm.text, new RegExp(`action="/admin/content/${slug}/media"[\\s\\S]*?name="_csrf"`));
+  assert.match(uploadForm.text, /action="\/admin\/content\/create"[^>]*enctype="multipart\/form-data"/);
+  const uploadCsrf = csrfToken(uploadForm.text);
+  const uploadRes = await rootAgent
+    .post(`/admin/content/${slug}/media`)
+    .field('title', 'Checklist Attachment')
+    .attach('files', pdf, { filename: 'checklist.pdf', contentType: 'application/pdf' })
+    .attach('files', png, { filename: 'diagram.png', contentType: 'image/png' })
+    .field('_csrf', uploadCsrf);
+  assert.equal(uploadRes.status, 303);
+
+  // Also test uploading PDF + image directly during POST /admin/content/create.
+  const directSlug = 'direct-upload-guide';
+  t.after(async () => {
+    const doc = await Content.findOneAndDelete({ slug: directSlug }).lean();
+    if (doc?.media?.length) {
+      await mongoose.connection.collection('tenderFiles.chunks').deleteMany({ files_id: { $in: doc.media.map(m => m.storageId).filter(Boolean) } });
+      await mongoose.connection.collection('tenderFiles.files').deleteMany({ _id: { $in: doc.media.map(m => m.storageId).filter(Boolean) } });
+    }
+  });
+  const directCreateRes = await rootAgent
+    .post('/admin/content/create')
+    .field('_csrf', uploadCsrf)
+    .field('title', 'Direct Upload Guide')
+    .field('slug', directSlug)
+    .field('footerGroup', 'support')
+    .field('showInFooter', 'on')
+    .field('body', '# Direct Guide\n\nIncludes direct PDF and image.')
+    .field('action', 'publish')
+    .field('mediaTitle', 'Direct Spec')
+    .attach('files', pdf, { filename: 'spec.pdf', contentType: 'application/pdf' })
+    .attach('files', png, { filename: 'photo.png', contentType: 'image/png' });
+  assert.equal(directCreateRes.status, 303);
+  const directPage = await request(app).get(`/${directSlug}`).expect(200);
+  assert.match(directPage.text, /Direct Spec/);
+  assert.match(directPage.text, /page-media-gallery/);
+  assert.match(directPage.text, /page-documents-section/);
+  await post(rootAgent, '/admin/content', `/admin/content/${directSlug}/delete`, { confirm: 'yes' });
+
+  const created = await Content.findOne({ slug }).lean();
+  assert.equal(created.media.length, 2);
+  const pdfMedia = created.media.find((item) => item.kind === 'document');
+  const imgMedia = created.media.find((item) => item.kind === 'image');
+  assert.ok(pdfMedia && imgMedia);
+
+  // Publish page -> public route renders Markdown HTML, images, docs, SEO tags, appears in footer & sitemap.
+  await post(rootAgent, '/admin/content', `/admin/content/${slug}`, {
+    title: 'MSME Bid Guide',
+    footerGroup: 'support',
+    showInFooter: 'on',
+    seoTitle: 'MSME Tender Bidding Checklist India',
+    seoDescription: 'Step-by-step EMD exemption and tender preparation checklist for Indian MSMEs.',
+    body: `# Overview\n\nUnderstand **EMD exemptions** and <script>xss()</script> safely.\n\n![Guide diagram](/page-media/${slug}/${imgMedia._id})\n\n- Keep Udyam certificate ready\n- Verify [live tenders](/tenders)`,
+    action: 'publish',
+  });
+
+  const livePage = await request(app).get(`/${slug}`).expect(200);
+  assert.match(livePage.text, /<title>MSME Tender Bidding Checklist India \| /);
+  assert.match(livePage.text, /<meta name="description" content="Step-by-step EMD exemption and tender preparation checklist for Indian MSMEs\.">/);
+  assert.match(livePage.text, /href="http:\/\/localhost:3000\/msme-bid-guide"/);
+  assert.match(livePage.text, /<h2>Overview<\/h2>/);
+  assert.match(livePage.text, /<strong>EMD exemptions<\/strong>/);
+  assert.doesNotMatch(livePage.text, /<script>xss\(\)<\/script>/);
+  assert.match(livePage.text, new RegExp(`/page-media/${slug}/${imgMedia._id}`));
+  assert.match(livePage.text, new RegExp(`/page-media/${slug}/${pdfMedia._id}`));
+  assert.doesNotMatch(livePage.text, /page-media-gallery/);
+
+  // Page media serves image inline & PDF attachment cleanly when published.
+  await request(app).get(`/page-media/${slug}/${imgMedia._id}`).expect(200).expect('Content-Type', /image\/png/);
+  await request(app).get(`/page-media/${slug}/${pdfMedia._id}`).expect(200).expect('Content-Type', /application\/pdf/);
+
+  // Appears in Footer and XML Sitemap and llms.txt.
+  const pubHome = await request(app).get('/').expect(200);
+  assert.match(pubHome.text, /<footer[\s\S]*href="\/msme-bid-guide">MSME Bid Guide<\/a>/);
+  const pubSitemap = await request(app).get('/sitemap.xml').expect(200);
+  assert.match(pubSitemap.text, /\/msme-bid-guide<\/loc>/);
+  const pubLlms = await request(app).get('/llms.txt').expect(200);
+  assert.match(pubLlms.text, /\/msme-bid-guide/);
+
+  // Unpublish removes from public route, footer, sitemap, and blocks public media downloads.
+  await post(rootAgent, '/admin/content', `/admin/content/${slug}`, {
+    title: 'MSME Bid Guide',
+    footerGroup: 'support',
+    showInFooter: 'on',
+    body: '# Draft again',
+    action: 'unpublish',
+  });
+  await request(app).get(`/${slug}`).expect(404);
+  await request(app).get(`/page-media/${slug}/${pdfMedia._id}`).expect(404);
+  const unpubHome = await request(app).get('/').expect(200);
+  assert.doesNotMatch(unpubHome.text, /href="\/msme-bid-guide"/);
+  const unpubSitemap = await request(app).get('/sitemap.xml').expect(200);
+  assert.doesNotMatch(unpubSitemap.text, /\/msme-bid-guide<\/loc>/);
+
+  // Permanently delete custom page -> DB record and GridFS files removed cleanly.
+  await post(rootAgent, '/admin/content', `/admin/content/${slug}/delete`, { confirm: 'yes' });
+  assert.equal(await Content.findOne({ slug }).lean(), null);
+  assert.equal(await mongoose.connection.collection('tenderFiles.files').countDocuments({ _id: { $in: [pdfMedia.storageId, imgMedia.storageId] } }), 0);
+  assert.ok(await Audit.exists({ action: 'content.deleted', target: slug }));
+});
+
+test('excel import automatically adds new depts into dept management and links tenders', async (t) => {
+  const app = createApp(runtime.config, { store: new MemoryStore() });
+  const staffAgent = request.agent(app);
+  const operator = await testUser('excel-dept-sync@example.org', 'staff');
+  await login(staffAgent, operator.email);
+
+  t.after(async () => {
+    await Tender.deleteMany({ reference: { $in: ['XLS-DEPT-1', 'XLS-DEPT-2'] } });
+    await Directory.deleteMany({ kind: 'dept', name: { $in: ['CPWD Excel Dept', 'RailTel Excel Dept'] } });
+  });
+
+  const workbook = await buildXlsx([
+    ['title', 'reference', 'authority', 'department', 'category', 'subcategory', 'noticeDate', 'closingDate', 'status'],
+    ['Excel Dept Solar Project', 'XLS-DEPT-1', 'Solar Authority', 'CPWD Excel Dept', 'Energy', 'Solar', '', '', 'open'],
+    ['Excel Dept Telecom Project', 'XLS-DEPT-2', 'Telecom Authority', 'RailTel Excel Dept', 'IT', 'Fiber', '', '', 'open'],
+  ]);
+  const importPage = await staffAgent.get('/admin/imports').expect(200);
+  const preview = await staffAgent
+    .post('/admin/imports')
+    .attach('file', workbook, {
+      filename: 'new-depts.xlsx',
+      contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    })
+    .field('_csrf', csrfToken(importPage.text));
+  assert.equal(preview.status, 303);
+  const runUrl = preview.headers.location;
+  const reviewPage = await staffAgent.get(runUrl).expect(200);
+  assert.doesNotMatch(reviewPage.text, /Choose an active dept from Depts/);
+
+  await post(staffAgent, runUrl, runUrl + '/commit', { publishNew: '1' });
+
+  const tender1 = await Tender.findOne({ reference: 'XLS-DEPT-1' }).lean();
+  const tender2 = await Tender.findOne({ reference: 'XLS-DEPT-2' }).lean();
+  assert.equal(tender1.department, 'CPWD Excel Dept');
+  assert.equal(tender2.department, 'RailTel Excel Dept');
+  assert.ok(await Directory.exists({ kind: 'dept', name: 'CPWD Excel Dept' }));
+  assert.ok(await Directory.exists({ kind: 'dept', name: 'RailTel Excel Dept' }));
+
+  const deptsPage = await staffAgent.get('/admin/depts').expect(200);
+  assert.match(deptsPage.text, /CPWD Excel Dept/);
+  assert.match(deptsPage.text, /RailTel Excel Dept/);
 });

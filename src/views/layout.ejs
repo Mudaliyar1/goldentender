@@ -20,6 +20,7 @@
         <a href="/help">Help</a>
         <a href="/contact">Contact</a>
         <a href="/callback">Request a callback</a>
+        <% for (const item of footerCustomPages?.support || []) { %><a href="/<%= item.slug %>"><%= item.title %></a><% } %>
       </nav>
       <nav aria-label="Policies"><h2>Policies</h2>
         <a href="/privacy">Privacy</a>
@@ -27,6 +28,7 @@
         <a href="/disclaimer">Disclaimer</a>
         <a href="/refund-policy">Refund policy</a>
         <a href="/dpdp-policy">DPDP Act policy</a>
+        <% for (const item of footerCustomPages?.policies || []) { %><a href="/<%= item.slug %>"><%= item.title %></a><% } %>
       </nav><% } %>
     </div>
   </footer>

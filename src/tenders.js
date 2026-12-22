@@ -13,11 +13,15 @@ export function monthCutoff(now = new Date()) {
   return cutoff;
 }
 export const activeWindow = (now = new Date()) => ({ closingAt: { $not: { $lte: now } } });
+export const closingSoonScope = (now = new Date(), windowMs = 48 * 3_600_000) => ({
+  closingAt: { $gt: now, $lte: new Date(now.getTime() + windowMs) },
+  status: { $nin: ['closed', 'cancelled', 'awarded'] },
+});
 export const retainedWindow = (now = new Date()) => ({ closingAt: { $not: { $lte: monthCutoff(now) } } });
 export const oldWindow = (now = new Date()) => ({ closingAt: { $lte: now, $gt: monthCutoff(now) } });
 export const publicScope = (now = new Date()) => ({ ...publicTender, ...activeWindow(now) });
-export const publicFields = 'title slug reference referenceHistory publicReference authority department type category subcategory state city summary duration demo status publishedAt noticeDate closingDate value';
-export const listFields = 'title slug reference referenceHistory publicReference authority department state city category type value status closingDate publishedAt demo';
+export const publicFields = 'title slug reference referenceHistory publicReference authority department type category subcategory state city summary duration demo status publishedAt noticeDate closingDate closingAt value';
+export const listFields = 'title slug reference referenceHistory publicReference authority department state city category type value status closingDate closingAt publishedAt demo';
 export const statuses = ['open', 'closed', 'cancelled', 'awarded', 'unknown'];
 export const dateFields = ['noticeDate', 'closingDate'];
 export const directoryKinds = {
@@ -155,6 +159,22 @@ export function formatDate(value) {
   const dateOnly = typeof value === 'string' && value.length === 10;
   return dateOnly ? dateLabel.format(new Date(value + 'T00:00:00Z')) : timeLabel.format(new Date(value)) + ' IST';
 }
+export function formatCountdown(targetDate, now = new Date()) {
+  if (!targetDate) return '';
+  const target = targetDate instanceof Date ? targetDate : new Date(targetDate);
+  const diff = target.getTime() - now.getTime();
+  if (!Number.isFinite(diff)) return '';
+  if (diff <= 0) return 'Closed';
+  const totalSeconds = Math.floor(diff / 1000);
+  const days = Math.floor(totalSeconds / 86400);
+  const hours = Math.floor((totalSeconds % 86400) / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  const pad = value => String(value).padStart(2, '0');
+  if (days > 0) return `${days}d ${pad(hours)}h ${pad(minutes)}m ${pad(seconds)}s left`;
+  if (hours > 0) return `${hours}h ${pad(minutes)}m ${pad(seconds)}s left`;
+  return `${minutes}m ${pad(seconds)}s left`;
+}
 export const formatMoney = (money) => money == null ? 'Not provided by source'
   : new Intl.NumberFormat('en-IN', { style: 'currency', currency: money.currency }).format(money.minor / 100);
 
@@ -165,6 +185,7 @@ export function readFilters(query) {
     if (value) filters[name] = value;
   }
   if (statuses.includes(query.status)) filters.status = query.status;
+  if (['1', 'true', 'on'].includes(query.closingSoon)) filters.closingSoon = '1';
   for (const [name, [field]] of Object.entries(rangeFilters)) {
     const value = clean(query[name], 24);
     if (field.endsWith('.minor') ? numeric.test(value) : dateOnly.safeParse(value).success) filters[name] = value;
@@ -201,7 +222,7 @@ export function publicNotice(record) {
   delete safe.publicReferenceHistory;
   return safe;
 }
-export function tenderQuery(filters, mode = 'regex', now = new Date()) {
+export function tenderQuery(filters, mode = 'regex', now = new Date(), closingSoonMs = 48 * 3_600_000) {
   const query = { ...publicScope(now) };
   const keyword = filters.q;
   if (keyword) {
@@ -231,6 +252,9 @@ export function tenderQuery(filters, mode = 'regex', now = new Date()) {
       query[field][operator] = field.endsWith('.minor') ? toMinor(filters[name]) : filters[name];
     }
   }
+  if (filters.closingSoon === '1') {
+    query.$and = [...(query.$and || []), closingSoonScope(now, closingSoonMs)];
+  }
   return query;
 }
 
@@ -240,17 +264,17 @@ export function rememberReference(update, existing, next) {
 }
 
 const perPage = 20;
-export async function findTenders(query, mode, fixed = {}, includeDemo = true) {
+export async function findTenders(query, mode, fixed = {}, includeDemo = true, closingSoonMs = 48 * 3_600_000) {
   const filters = { ...readFilters(query), ...fixed };
-  const sort = Object.hasOwn(sortOptions, query.sort) ? query.sort : 'latest';
+  const sort = Object.hasOwn(sortOptions, query.sort) ? query.sort : (filters.closingSoon === '1' ? 'closing-soon' : 'latest');
   const rawPage = typeof query.page === 'string' && /^\d+$/.test(query.page) ? Number(query.page) : 1;
   const page = Math.max(1, Math.min(100, rawPage));
-  const filter = tenderQuery(filters, mode, new Date());
+  const filter = tenderQuery(filters, mode, new Date(), closingSoonMs);
   if (!includeDemo) filter.demo = false;
   const sorting = sort === 'highest-value' ? { 'value.minor': -1, _id: -1 } : { publishedAt: -1, _id: -1 };
   const records = sort === 'closing-soon'
-    ? Tender.aggregate([{ $match: filter }, { $addFields: { sortableClosingDay: { $ifNull: ['$closingDay', '9999-99-99'] } } },
-      { $sort: { sortableClosingDay: 1, _id: 1 } }, { $skip: (page - 1) * perPage }, { $limit: perPage },
+    ? Tender.aggregate([{ $match: filter }, { $addFields: { sortableClosingAt: { $ifNull: ['$closingAt', new Date('9999-12-31T23:59:59.999Z')] } } },
+      { $sort: { sortableClosingAt: 1, _id: 1 } }, { $skip: (page - 1) * perPage }, { $limit: perPage },
       { $project: Object.fromEntries(listFields.split(' ').map((field) => [field, 1])) },
     ]).option({ maxTimeMS: 3000 })
     : Tender.find(filter, listFields).sort(sorting).skip((page - 1) * perPage).limit(perPage).maxTimeMS(3000).lean();

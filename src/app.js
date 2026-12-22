@@ -7,6 +7,7 @@ import express from 'express';
 import session from 'express-session';
 import helmet from 'helmet';
 import mongoose from 'mongoose';
+import { Content } from './db.js';
 import { accountRouter, unsubscribeRouter } from './accounts.js';
 import { formatAttachmentSize } from './attachments.js';
 import { adminRouter } from './admin.js';
@@ -18,7 +19,7 @@ import { googleRouter } from './google-auth.js';
 import { publicRouter } from './public.js';
 import { buildJsonLd, geoMeta } from './seo.js';
 import { csrf, effectivePermissions, equalText, loadUser, requiresMfa, roleLabel, rotateSession, staffProfile, staffRoles, token, workspaceNavigation } from './security.js';
-import { clean, formatDate, formatDateTimeInput, formatMoney, rangeFilters, searchUrl, sortOptions, statuses, textFilters } from './tenders.js';
+import { clean, formatCountdown, formatDate, formatDateTimeInput, formatMoney, rangeFilters, searchUrl, sortOptions, statuses, textFilters } from './tenders.js';
 import { workspaceRouter } from './workspaces.js';
 import { onboardingRouter } from './onboarding.js';
 import { assignableRoles, canConfigurePermissions, canDeleteAccount, canEditRole, canManageAccount, staffInviteRouter } from './staff-access.js';
@@ -125,10 +126,10 @@ export function createApp(config, options = {}) {
         : '';
       return res.render(workspace ? 'workspace-layout' : 'layout', {
         user: undefined, can: () => false, section: '', description,
-        site, showCompanyContact: false, workspaceFilters: null, pager: null,
+        site, footerCustomPages: { support: [], policies: [] }, showCompanyContact: false, workspaceFilters: null, pager: null,
         canonical: undefined, ogType: 'website', geo: geoMeta(), structuredData,
         breadcrumbs: [], browseLinks: [], error: undefined, values: {}, formKey: '', setup: '', intro: '', noCsrf: false,
-        link: undefined, code: undefined, q: '', attachments: [], team: false, oldView: false, path, profile, formatDate, formatDateTimeInput, formatMoney, searchUrl, textFilters, rangeFilters,
+        link: undefined, code: undefined, q: '', attachments: [], team: false, oldView: false, path, profile, formatCountdown, formatDate, formatDateTimeInput, formatMoney, searchUrl, textFilters, rangeFilters,
         sortOptions, statuses, clean, ...res.locals, ...data, index, view, workspace, statusCode: res.statusCode,
         formToken: () => req.session.csrf ||= token(),
       }, res.statusCode >= 400 ? (error, html) => {
@@ -159,8 +160,15 @@ export function createApp(config, options = {}) {
   }));
   app.use(loadUser);
   app.use(async (req, res, next) => {
-    const site = await readSite();
+    const [site, customFooter] = await Promise.all([
+      readSite(),
+      Content.find({ isCustom: true, showInFooter: true, publishedAt: { $ne: null } }, 'slug title footerGroup').sort({ createdAt: 1, title: 1 }).lean(),
+    ]);
     res.locals.site = site;
+    res.locals.footerCustomPages = {
+      support: customFooter.filter((page) => page.footerGroup !== 'policies'),
+      policies: customFooter.filter((page) => page.footerGroup === 'policies'),
+    };
     if (req.user && requiresMfa(req.user, site) && !req.session.mfa && req.path !== '/logout') {
       await rotateSession(req);
       return res.redirect(303, '/login');
@@ -174,7 +182,7 @@ export function createApp(config, options = {}) {
   });
   app.use(unsubscribeRouter(config));
   app.use((req, res, next) => {
-    const staffUpload = /^\/admin\/(?:imports|settings\/(?:logo|wordmark)|tenders\/(?:new|[a-f0-9]{24}(?:\/documents)?))\/?$/i.test(req.path);
+    const staffUpload = /^\/admin\/(?:imports|settings\/(?:logo|wordmark)|content\/(?:create|[a-z0-9-]+\/media)|tenders\/(?:new|[a-f0-9]{24}(?:\/documents)?))\/?$/i.test(req.path);
     if (req.method === 'POST' && staffUpload && req.is('multipart/form-data')) return next();
     csrf(req, res, next);
   });

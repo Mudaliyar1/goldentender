@@ -43,16 +43,9 @@
         <% const sections = { title: 'Tender identification', department: 'Department and classification', state: 'Location and description', noticeDate: 'Schedule', value: 'Value and publication' }; %>
         <% if (sections[field]) { %><div class="full-row form-section-title"><h2><%= sections[field] %></h2></div><% } %>
         <label class="<%= wide ? 'full-row' : '' %>"><span id="tender-field-<%= field %>"><%= label %></span>
-          <% if (field === 'department') {
-            const selected = depts.some((entry) => entry.name === value);
-          %>
-            <select name="department" aria-labelledby="tender-field-<%= field %>" <% if (errorAttrs) { %>aria-invalid="true" aria-describedby="<%= errorAttrs %>"<% } %>>
-              <option value="">No dept</option>
-              <% if (value && !selected && !errors[field]) { %><option value="<%= value %>" selected><%= value %> (existing)</option><% } %>
-              <% for (const option of depts) { %>
-                <option value="<%= option.name %>" <%= selected && option.name === value ? 'selected' : '' %>><%= option.name %></option>
-              <% } %>
-            </select>
+          <% if (field === 'department') { %>
+            <input name="department" value="<%= input %>" maxlength="120" list="tender-dept-suggestions" autocomplete="off" placeholder="Type or pick a dept"
+            <% if (errorAttrs) { %>aria-invalid="true" aria-describedby="<%= errorAttrs %>"<% } %>>
           <% } else if (field === 'category') { %>
             <input name="category" value="<%= input %>" maxlength="240" list="tender-category-suggestions" autocomplete="off" data-tender-category-input placeholder="Type or pick a category"
             <% if (errorAttrs) { %>aria-invalid="true" aria-describedby="<%= errorAttrs %>"<% } %>>
@@ -90,6 +83,9 @@
       <% if (!record._id && duplicates.length) { %><label class="checkbox full-row"><input type="checkbox" name="confirmDistinct" value="yes"> I reviewed the possible matches and this is a distinct notice.</label><% } %>
       <div class="full-row"><button class="button" type="submit">Save tender</button></div>
     </form>
+    <datalist id="tender-dept-suggestions">
+      <% for (const item of depts) { %><option value="<%= item.name %>"></option><% } %>
+    </datalist>
     <datalist id="tender-category-suggestions">
       <% for (const item of suggestions.categories) { %><option value="<%= item %>"></option><% } %>
     </datalist>

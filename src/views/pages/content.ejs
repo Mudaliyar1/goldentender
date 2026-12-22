@@ -1,8 +1,44 @@
 <div class="shell page-space">
   <%- include('../partials/breadcrumbs') %>
   <div class="reading content-sheet">
-    <h1><%= title %></h1>
-    <p class="preserve prose-copy"><%= body %></p>
+    <h1><%= typeof pageHeading !== 'undefined' && pageHeading ? pageHeading : title %></h1>
+    <% if (typeof bodyHtml !== 'undefined' && bodyHtml) { %>
+      <div class="markdown-body"><%- bodyHtml %></div>
+    <% } else { %>
+      <p class="preserve prose-copy"><%= body %></p>
+    <% } %>
+
+    <% if (typeof pageImages !== 'undefined' && pageImages.length) { %>
+      <section class="page-media-section" aria-label="Images">
+        <div class="page-media-gallery">
+          <% for (const img of pageImages) { %>
+            <figure class="page-media-card">
+              <img src="/page-media/<%= pageSlug %>/<%= img._id %>" alt="<%= img.title %>" loading="lazy">
+              <figcaption><%= img.title %></figcaption>
+            </figure>
+          <% } %>
+        </div>
+      </section>
+    <% } %>
+
+    <% if (typeof pageDocuments !== 'undefined' && pageDocuments.length) { %>
+      <section class="page-documents-section" aria-labelledby="page-docs-heading">
+        <h2 id="page-docs-heading">Downloadable documents</h2>
+        <div class="notice-document-list">
+          <% for (const doc of pageDocuments) { const ext = doc.filename.split('.').pop().toUpperCase(); %>
+            <div class="tender-download-row">
+              <span class="notice-file-type" aria-hidden="true"><%= ext %></span>
+              <div class="notice-file-info">
+                <strong><%= doc.title %></strong>
+                <small><%= doc.filename %> · <%= formatAttachmentSize(doc.size) %></small>
+              </div>
+              <a class="button secondary" href="/page-media/<%= pageSlug %>/<%= doc._id %>">Download</a>
+            </div>
+          <% } %>
+        </div>
+      </section>
+    <% } %>
+
     <% for (const guide of guides) { %>
       <section class="guide-section">
         <h2><%= guide.title %></h2>
