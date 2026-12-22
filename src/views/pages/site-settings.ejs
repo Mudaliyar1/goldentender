@@ -184,6 +184,154 @@
       </div>
     <% } %>
   </section>
+  <% } else if (tab === 'theme') { %>
+  <form action="/admin/settings/theme" method="post" class="site-settings-form" data-theme-editor>
+    <%- include('../partials/csrf') %>
+    <input type="hidden" name="revision" value="<%= values.revision %>">
+    <section class="workspace-panel settings-block" aria-labelledby="theme-font-title">
+      <div class="branding-section-heading">
+        <div>
+          <h2 id="theme-font-title">Website font &amp; colors</h2>
+          <p class="muted">Change the website font family, background color, text color, card surface color, and primary button colors. Save named versions below to switch anytime.</p>
+        </div>
+        <a class="button secondary button-sm" href="#theme-versions">Saved theme versions</a>
+      </div>
+
+      <div class="theme-live-preview" data-theme-preview>
+        <div class="theme-preview-card" data-theme-preview-card>
+          <span class="small-label">Live theme preview</span>
+          <h3 data-theme-preview-heading>Golden Tender Procurement Portal</h3>
+          <p data-theme-preview-text>Preview how body text, headings, cards, and primary action buttons appear across the website.</p>
+          <div>
+            <span class="button button-sm" data-theme-preview-btn>Primary action button</span>
+          </div>
+        </div>
+      </div>
+
+      <fieldset class="brand-slider-group">
+        <legend>Typography (all Google Fonts &amp; custom fonts)</legend>
+        <div class="theme-typography-grid">
+          <label>
+            <span>Website font family</span>
+            <input type="text" name="themeFontFamily" list="theme-font-suggestions" maxlength="80" required value="<%= values.themeFontFamily %>" placeholder="e.g. Inter, Poppins, Playfair Display, Roboto" data-theme-font>
+            <datalist id="theme-font-suggestions">
+              <% for (const fontName of themeFontSuggestions) { %><option value="<%= fontName %>"><% } %>
+            </datalist>
+            <small class="muted">Pick from all Google Fonts below or type any font name.</small>
+            <% if (errors.themeFontFamily) { %><span class="field-error"><%= errors.themeFontFamily %></span><% } %>
+          </label>
+          <label>
+            <span>Custom Google Fonts CSS URL (optional)</span>
+            <input type="url" name="themeFontUrl" maxlength="500" value="<%= values.themeFontUrl %>" placeholder="https://fonts.googleapis.com/css2?family=...">
+            <small class="muted">Optional custom Google Fonts stylesheet link.</small>
+            <% if (errors.themeFontUrl) { %><span class="field-error"><%= errors.themeFontUrl %></span><% } %>
+          </label>
+          <label class="checkbox full-row">
+            <input type="checkbox" name="themeGoogleFont" <%= values.themeGoogleFont ? 'checked' : '' %> data-theme-google-toggle>
+            <span>Load this font automatically from Google Fonts (recommended for custom fonts other than Inter or system fonts)</span>
+          </label>
+        </div>
+
+        <div class="theme-fonts-browser" data-google-fonts-browser>
+          <div class="theme-fonts-head">
+            <strong>Browse all Google Fonts</strong>
+            <span class="muted" data-font-count><%= themeFontSuggestions.length %> fonts shown</span>
+          </div>
+          <div class="theme-fonts-toolbar">
+            <input type="search" placeholder="Search all Google Fonts (e.g. Poppins, Outfit, Lora, Roboto...)" aria-label="Search Google Fonts" data-font-search>
+            <select aria-label="Filter Google Fonts by category" data-font-category>
+              <option value="">All categories</option>
+              <option value="Sans Serif">Sans Serif</option>
+              <option value="Serif">Serif</option>
+              <option value="Display">Display</option>
+              <option value="Handwriting">Handwriting</option>
+              <option value="Monospace">Monospace</option>
+            </select>
+          </div>
+          <select class="theme-font-select" size="7" aria-label="Google Fonts directory" data-font-directory>
+            <% for (const fontName of themeFontSuggestions) { %>
+              <option value="<%= fontName %>" <%= values.themeFontFamily === fontName ? 'selected' : '' %>><%= fontName %></option>
+            <% } %>
+          </select>
+          <small class="muted">Click any font above to apply it to the live preview and auto-enable Google Fonts loading.</small>
+        </div>
+      </fieldset>
+
+      <fieldset class="brand-slider-group">
+        <legend>Website &amp; button colors</legend>
+        <div class="theme-color-grid">
+          <% for (const [key, label, fallback] of themeColorFields) {
+            const hexVal = /^#[0-9A-Fa-f]{6}$/.test(values[key] || '') ? values[key].toUpperCase() : fallback;
+          %>
+            <div class="theme-color-field">
+              <label for="theme-<%= key %>"><span><%= label %></span><small class="muted">Default: <%= fallback %></small></label>
+              <div class="theme-color-inputs">
+                <input type="color" class="theme-picker" value="<%= hexVal %>" aria-label="<%= label %> color picker" data-color-picker="<%= key %>">
+                <input type="text" id="theme-<%= key %>" name="<%= key %>" value="<%= values[key] || fallback %>" maxlength="7" pattern="^#[0-9A-Fa-f]{6}$" required data-color-hex="<%= key %>">
+              </div>
+              <% if (errors[key]) { %><span class="field-error"><%= errors[key] %></span><% } %>
+            </div>
+          <% } %>
+        </div>
+      </fieldset>
+
+      <div class="publication-actions">
+        <button class="button" type="submit">Save &amp; apply theme</button>
+        <button class="button secondary" type="submit" formaction="/admin/settings/theme/reset" formnovalidate>Restore default theme</button>
+      </div>
+
+      <fieldset class="brand-slider-group branding-version-save">
+        <legend>Save as theme version</legend>
+        <p class="muted">Save the font and colors above as a named preset so you can switch back to it at any time.</p>
+        <label><span>Version name</span><input name="versionName" type="text" maxlength="80" placeholder="e.g. Classic White &amp; Amber or Slate Blue" value="<%= values.versionName || '' %>"><% if (errors.versionName) { %><span class="field-error"><%= errors.versionName %></span><% } %></label>
+        <div><button class="button secondary" type="submit" formaction="/admin/settings/theme/versions">Save theme version</button></div>
+      </fieldset>
+    </section>
+  </form>
+
+  <section class="workspace-panel settings-block" id="theme-versions" aria-labelledby="theme-versions-title">
+    <div class="branding-section-heading"><h2 id="theme-versions-title">Saved theme versions</h2><span class="muted"><%= themeVersions.length %> saved</span></div>
+    <p class="muted">Switch back to any saved font and color combination in one click, or use Restore default theme above to return to factory colors.</p>
+    <% if (!themeVersions.length) { %><p class="branding-version-empty muted">No theme versions saved yet.</p><% } else { %>
+      <div class="branding-version-list">
+        <% for (const version of themeVersions) {
+          const s = version.settings || {};
+        %>
+          <article class="branding-version-row">
+            <div class="branding-version-info">
+              <span class="branding-version-number">Version <%= version.number %></span>
+              <h3><%= version.name %></h3>
+              <p class="muted">Font: <strong><%= s.themeFontFamily || 'Inter' %></strong> · Bg <%= s.themeBgColor || '#FFFFFF' %> · Text <%= s.themeTextColor || '#252525' %> · Button <%= s.themeBtnBgColor || '#F5A000' %></p>
+              <div class="theme-version-swatches" aria-label="Theme color swatches">
+                <% for (const [colorKey, colorLabel, fallback] of themeColorFields) {
+                  const swatchHex = /^#[0-9A-Fa-f]{6}$/.test(s[colorKey] || '') ? s[colorKey].toUpperCase() : fallback;
+                %>
+                  <input type="color" class="theme-swatch-input" value="<%= swatchHex %>" disabled title="<%= colorLabel %>: <%= swatchHex %>" aria-label="<%= colorLabel %> <%= swatchHex %>">
+                <% } %>
+              </div>
+              <p class="muted"><%= formatDate(version.createdAt.toISOString()) %></p>
+            </div>
+            <div class="branding-version-actions">
+              <form action="/admin/settings/theme/versions/<%= version._id %>/restore" method="post">
+                <%- include('../partials/csrf') %>
+                <input type="hidden" name="revision" value="<%= site.revision %>">
+                <button class="button button-sm" type="submit">Switch to this theme</button>
+              </form>
+              <details class="branding-version-delete">
+                <summary class="button secondary button-sm">Delete</summary>
+                <form action="/admin/settings/theme/versions/<%= version._id %>/delete" method="post">
+                  <%- include('../partials/csrf') %>
+                  <label class="checkbox"><input type="checkbox" name="confirm" value="yes" required> Delete this saved theme</label>
+                  <button class="button secondary button-sm danger-text" type="submit">Confirm deletion</button>
+                </form>
+              </details>
+            </div>
+          </article>
+        <% } %>
+      </div>
+    <% } %>
+  </section>
+
   <% } else { %>
   <form action="/admin/settings" method="post" class="site-settings-form">
     <%- include('../partials/csrf') %>

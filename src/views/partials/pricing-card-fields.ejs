@@ -1,0 +1,23 @@
+<fieldset class="service-editor-card" data-service-card>
+  <legend>Package <span data-service-number><%= number %></span></legend>
+  <input type="hidden" name="cardId" value="<%= card.id || '' %>">
+  <div class="service-card-editor-actions">
+    <button class="button secondary button-sm" type="button" data-service-move="up">Move up</button>
+    <button class="button secondary button-sm" type="button" data-service-move="down">Move down</button>
+    <button class="button secondary button-sm danger-text" type="button" data-service-remove>Remove package</button>
+  </div>
+  <div class="settings-grid">
+    <label><span>Package name</span><input name="cardTitle" maxlength="80" value="<%= card.name || '' %>" placeholder="e.g. MSME Bid Support" required></label>
+    <label><span>Price (INR)</span><input name="cardPrice" type="number" step="0.01" min="0" max="10000000" value="<%= card.price ?? '' %>" placeholder="4999" required></label>
+    <label><span>Duration</span><input name="cardDuration" maxlength="60" value="<%= card.duration || '' %>" placeholder="e.g. 6 Months" required></label>
+    <label><span>Highlight badge (optional)</span><input name="cardBadge" maxlength="40" value="<%= card.badge || '' %>" placeholder="e.g. Popular"></label>
+  </div>
+  <label><span>Visibility</span>
+    <select name="cardActive">
+      <option value="1" <%= card.active !== false ? 'selected' : '' %>>Visible on pricing page</option>
+      <option value="0" <%= card.active === false ? 'selected' : '' %>>Hidden (inactive)</option>
+    </select>
+  </label>
+  <label><span>Short summary (optional)</span><input name="cardDescription" maxlength="300" value="<%= card.description || '' %>" placeholder="One-line summary of who this plan suits"></label>
+  <label><span>Features (one feature per line)</span><textarea name="cardFeaturesText" rows="4" maxlength="3000" required placeholder="Full tender search access&#10;Daily email alerts&#10;Document &amp; EMD guidance"><%= card.featuresText || '' %></textarea></label>
+</fieldset>

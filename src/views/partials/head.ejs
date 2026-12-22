@@ -17,7 +17,7 @@
   <meta property="og:site_name" content="<%= site.siteName %>">
   <meta property="og:description" content="<%= description %>">
   <meta property="og:type" content="<%= ogType %>">
-  <meta name="theme-color" content="#FFFFFF">
+  <meta name="theme-color" content="<%= site.themeBgColor || '#FFFFFF' %>">
   <% if (canonical) { %>
     <meta property="og:locale" content="en_IN">
     <meta property="og:image" content="<%= config.origin %>/assets/social-preview.png">
@@ -26,6 +26,7 @@
     <link rel="alternate" type="text/plain" title="LLM context" href="<%= config.origin %>/llms.txt">
   <% } %>
   <link rel="icon" href="<%= site.logoUrl || '/assets/favicon.svg' %>" type="<%= site.logoUrl ? 'image/webp' : 'image/svg+xml' %>">
+  <% if (site.themeGoogleFontHref) { %><link rel="stylesheet" href="<%= site.themeGoogleFontHref %>"><% } %>
   <link rel="stylesheet" href="<%= assets.css %>">
   <link rel="stylesheet" href="/assets/site-brand.css?v=<%= site.revision %>">
   <script src="<%= assets.js %>" defer></script>

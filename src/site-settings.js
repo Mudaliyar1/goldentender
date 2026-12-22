@@ -4,7 +4,7 @@ import { pipeline } from 'node:stream/promises';
 import multer from 'multer';
 import sharp from 'sharp';
 import { z } from 'zod';
-import { AccessLock, BrandingVersion, SiteSettings } from './db.js';
+import { AccessLock, BrandingVersion, SiteSettings, ThemeVersion } from './db.js';
 import { csrf, permit } from './security.js';
 import { guard } from './traffic.js';
 import { urlSafe } from './tenders.js';
@@ -38,7 +38,86 @@ export const siteDefaults = Object.freeze({
   siteNameSize: 22, siteNameMobileSize: 19,
   brandOffsetX: 0, brandOffsetY: 0, brandMobileOffsetX: 0, brandMobileOffsetY: 0,
   logoPlacement: 'left', brandAlignment: 'left', brandVerticalAlignment: 'center',
+  themeFontFamily: 'Inter', themeGoogleFont: false, themeFontUrl: '',
+  themeBgColor: '#FFFFFF', themeTextColor: '#252525', themeCardColor: '#F2F3F5',
+  themeBtnBgColor: '#F5A000', themeBtnTextColor: '#252525', themeBtnColor: '#F5A000',
 });
+
+export const themeFontSuggestions = [
+  'Inter', 'Poppins', 'Roboto', 'Open Sans', 'Montserrat', 'Plus Jakarta Sans',
+  'DM Sans', 'Lato', 'Nunito', 'Work Sans', 'Noto Sans', 'Merriweather', 'Playfair Display', 'System UI',
+];
+const systemFontFamilies = new Set(['inter', 'system-ui', 'system ui', 'sans-serif', 'serif', 'monospace', 'arial', 'georgia', 'segoe ui', 'times new roman']);
+const themeColorFields = [
+  ['themeBgColor', 'Website background color', '#FFFFFF'],
+  ['themeTextColor', 'Text font color', '#252525'],
+  ['themeCardColor', 'Card background color', '#F2F3F5'],
+  ['themeBtnBgColor', 'Button background color', '#F5A000'],
+  ['themeBtnTextColor', 'Button text color', '#252525'],
+  ['themeBtnColor', 'Button border & accent color', '#F5A000'],
+];
+const themeFields = ['themeFontFamily', 'themeGoogleFont', 'themeFontUrl', ...themeColorFields.map(([key]) => key)];
+const validHex = (value) => typeof value === 'string' && /^#[0-9A-Fa-f]{6}$/.test(value.trim()) ? value.trim().toUpperCase() : '';
+const validFontFamily = (value) => typeof value === 'string' && /^[A-Za-z0-9 ,'"-]{1,80}$/.test(value.trim()) && !/[{};:()<>\\]/.test(value);
+const validGoogleFontUrl = (value) => {
+  if (!value) return true;
+  if (!urlSafe(value) || value.length > 500) return false;
+  const parsed = new URL(value);
+  return parsed.protocol === 'https:' && parsed.hostname === 'fonts.googleapis.com';
+};
+function darkenHex(hex, amount = 0.12) {
+  const clean = validHex(hex);
+  if (!clean) return '#E69400';
+  const r = Math.max(0, Math.round(parseInt(clean.slice(1, 3), 16) * (1 - amount)));
+  const g = Math.max(0, Math.round(parseInt(clean.slice(3, 5), 16) * (1 - amount)));
+  const b = Math.max(0, Math.round(parseInt(clean.slice(5, 7), 16) * (1 - amount)));
+  return `#${[r, g, b].map((c) => c.toString(16).padStart(2, '0')).join('').toUpperCase()}`;
+}
+function resolveFontCssStack(fontFamily = 'Inter') {
+  const raw = validFontFamily(fontFamily) ? fontFamily.trim() : 'Inter';
+  const primary = raw.split(',')[0].replace(/["']/g, '').trim();
+  const lower = primary.toLowerCase();
+  if (!primary || lower === 'inter') return '"Inter", "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif';
+  if (lower === 'system ui' || lower === 'system-ui') return 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+  const safeName = primary.replace(/[^A-Za-z0-9 -]/g, '').trim();
+  return safeName
+    ? `"${safeName}", "Inter", "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif`
+    : '"Inter", "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif';
+}
+function resolveGoogleFontHref(settings) {
+  if (settings.themeFontUrl && validGoogleFontUrl(settings.themeFontUrl)) return settings.themeFontUrl;
+  if (!settings.themeGoogleFont) return '';
+  const raw = validFontFamily(settings.themeFontFamily) ? settings.themeFontFamily.trim() : '';
+  const primary = raw.split(',')[0].replace(/["']/g, '').trim();
+  if (!primary || systemFontFamilies.has(primary.toLowerCase())) return '';
+  return `https://fonts.googleapis.com/css2?family=${encodeURIComponent(primary)}:wght@400;500;600;700&display=swap`;
+}
+function validateThemeSettings(body) {
+  const values = { themeGoogleFont: body.themeGoogleFont === 'on' };
+  const errors = {};
+  const rawFont = typeof body.themeFontFamily === 'string' ? body.themeFontFamily.trim() : '';
+  if (!rawFont || !validFontFamily(rawFont)) {
+    errors.themeFontFamily = 'Enter a font name (letters, numbers, spaces, commas, or hyphens up to 80 characters).';
+    values.themeFontFamily = rawFont.slice(0, 80);
+  } else {
+    values.themeFontFamily = rawFont;
+  }
+  const rawUrl = typeof body.themeFontUrl === 'string' ? body.themeFontUrl.trim() : '';
+  if (rawUrl && !validGoogleFontUrl(rawUrl)) {
+    errors.themeFontUrl = 'Enter a valid HTTPS Google Fonts URL (https://fonts.googleapis.com/...).';
+  }
+  values.themeFontUrl = rawUrl;
+  for (const [key, label] of themeColorFields) {
+    const hex = validHex(body[key]);
+    if (!hex) {
+      errors[key] = `Enter a valid 6-digit hex color for ${label.toLowerCase()} (for example #F5A000).`;
+      values[key] = typeof body[key] === 'string' ? body[key].trim().slice(0, 16) : '';
+    } else {
+      values[key] = hex;
+    }
+  }
+  return { values, errors };
+}
 
 const brandDimensions = [
   ['logoWidth', 'Desktop logo width', 16, 300], ['logoHeight', 'Desktop logo height', 16, 160],
@@ -73,7 +152,7 @@ export const siteSections = [
 ];
 const editable = [...siteSections.flatMap((group) => group.fields), ['maintenanceMessage', 'Maintenance message', 600]];
 const settingTabs = [
-  ['brand', 'Brand and search'], ['logo', 'Website logo'], ['contact', 'Company and contact'],
+  ['brand', 'Brand and search'], ['logo', 'Website logo'], ['theme', 'Theme & fonts'], ['contact', 'Company and contact'],
   ['social', 'Social profiles'], ['maintenance', 'Maintenance'], ['closing', 'Closing soon'], ['security', 'Security'], ['uploads', 'Tender uploads'],
 ];
 const closingSoonMultipliers = { minutes: 60_000, hours: 3_600_000, days: 86_400_000 };
@@ -150,8 +229,15 @@ export async function readSite() {
   for (const [key, , choices] of brandPositions) {
     if (!choices.includes(settings[key])) settings[key] = siteDefaults[key];
   }
+  for (const [key, , fallback] of themeColorFields) {
+    settings[key] = validHex(settings[key]) || fallback;
+  }
+  if (!validFontFamily(settings.themeFontFamily)) settings.themeFontFamily = siteDefaults.themeFontFamily;
+  if (!validGoogleFontUrl(settings.themeFontUrl)) settings.themeFontUrl = '';
+  settings.themeGoogleFont = Boolean(settings.themeGoogleFont);
   return {
     ...settings,
+    themeGoogleFontHref: resolveGoogleFontHref(settings),
     ...uploadDisplay(settings),
     ...resolveClosingSoon(settings),
     hasContact: Boolean(settings.legalName || settings.address || settings.phone || settings.contactEmail || settings.gstin
@@ -166,9 +252,27 @@ export async function readSite() {
 
 export async function sendBrandStyles(req, res) {
   const site = await readSite();
-  res.type('text/css').set('Cache-Control', 'no-cache').send(
-    ':root{' + brandDimensions.map(([key]) => '--brand-' + key.replace(/^brand([A-Z])/, (_, first) => first.toLowerCase()).replace(/[A-Z]/g, letter => '-' + letter.toLowerCase()) + ':' + site[key] + 'px').join(';') + '}'
-  );
+  const brandVars = brandDimensions.map(([key]) =>
+    '--brand-' + key.replace(/^brand([A-Z])/, (_, first) => first.toLowerCase()).replace(/[A-Z]/g, letter => '-' + letter.toLowerCase()) + ':' + site[key] + 'px');
+  const btnHover = site.themeBtnBgColor === '#F5A000' ? '#E69400' : darkenHex(site.themeBtnBgColor, 0.12);
+  const btnHoverBorder = site.themeBtnColor === '#F5A000' ? '#B57400' : darkenHex(site.themeBtnColor, 0.16);
+  const themeVars = [
+    `--color-paper:${site.themeBgColor}`,
+    `--color-ink:${site.themeTextColor}`,
+    `--color-navy:${site.themeTextColor}`,
+    `--color-card:${site.themeCardColor}`,
+    `--color-panel:${site.themeCardColor}`,
+    `--color-accent:${site.themeBtnColor}`,
+    `--color-accent-border:${site.themeBtnColor}`,
+    `--color-accent-hover:${btnHover}`,
+    `--color-btn-bg:${site.themeBtnBgColor}`,
+    `--color-btn-text:${site.themeBtnTextColor}`,
+    `--color-btn-border:${site.themeBtnColor}`,
+    `--color-btn-hover-bg:${btnHover}`,
+    `--color-btn-hover-border:${btnHoverBorder}`,
+    `--font-sans:${resolveFontCssStack(site.themeFontFamily)}`,
+  ];
+  res.type('text/css').set('Cache-Control', 'no-cache').send(`:root{${[...brandVars, ...themeVars].join(';')}}`);
 }
 
 function sendBrandImage(kind) {
@@ -260,8 +364,15 @@ export function registerSiteSettings(router) {
   const render = async (res, values = res.locals.site, errors = {}, status = 200, saved = '', tab = 'brand') => {
     const tabs = settingTabs.filter(([key]) => res.locals.user.role === 'superadmin' || !['closing', 'security', 'uploads'].includes(key));
     if (!tabs.some(([key]) => key === tab)) return res.status(403).page('message', { title: 'Access denied', message: 'This setting is restricted.' });
-    const brandVersions = tab === 'logo' ? await BrandingVersion.find({}, 'number name createdAt settings.siteName settings.wordmarkMode settings.showSiteName logoVersion wordmarkVersion').sort({ number: -1 }).lean() : [];
-    return res.status(status).page('site-settings', { title: 'Website settings', values, errors, groups: siteSections, saved, tabs, tab, brandDimensions, brandPositions, brandVersions });
+    const [brandVersions, themeVersions] = await Promise.all([
+      tab === 'logo' ? BrandingVersion.find({}, 'number name createdAt settings.siteName settings.wordmarkMode settings.showSiteName logoVersion wordmarkVersion').sort({ number: -1 }).lean() : Promise.resolve([]),
+      tab === 'theme' ? ThemeVersion.find({}, 'number name createdAt settings').sort({ number: -1 }).lean() : Promise.resolve([]),
+    ]);
+    return res.status(status).page('site-settings', {
+      title: 'Website settings', values, errors, groups: siteSections, saved, tabs, tab,
+      brandDimensions, brandPositions, brandVersions,
+      themeColorFields, themeFontSuggestions, themeVersions,
+    });
   };
   const superAdmin = (req, res, next) => req.user.role === 'superadmin' ? next()
     : res.status(403).page('message', { title: 'Access denied', message: 'Only super administrators can change this setting.' });
@@ -319,6 +430,11 @@ export function registerSiteSettings(router) {
   router.get('/settings', access, (req, res) => render(res, res.locals.site, {}, 200,
     req.query.saved === 'brand-version' ? 'Branding version saved. Restore it to apply its settings.'
       : req.query.saved === 'brand-restored' ? 'Branding version restored.' : req.query.saved === 'brand-deleted' ? 'Branding version deleted.'
+      : req.query.saved === 'theme' ? 'Website font and colors saved.'
+      : req.query.saved === 'theme-reset' ? 'Website theme and font restored to defaults.'
+      : req.query.saved === 'theme-version' ? 'Theme version saved. You can switch back to it anytime.'
+      : req.query.saved === 'theme-restored' ? 'Switched to selected theme version.'
+      : req.query.saved === 'theme-deleted' ? 'Theme version deleted.'
       : req.query.saved === 'logo' ? 'Logo settings saved.' : req.query.saved === 'details' ? 'Website settings saved.'
       : req.query.saved === 'closing' ? 'Closing soon window saved.'
       : req.query.saved === 'two-factor' ? 'Two-factor authentication settings saved.' : req.query.saved === 'attachments' ? 'Tender upload limits saved.' : '',
@@ -427,6 +543,85 @@ export function registerSiteSettings(router) {
     });
     await discardCloudMedia(mediaReferences(removed));
     res.redirect(303, route + '?tab=logo&saved=brand-deleted#branding-versions');
+  });
+  router.post('/settings/theme', access, guard('STAFF_WRITE'), async (req, res) => {
+    const { values, errors } = validateThemeSettings(req.body);
+    if (Object.keys(errors).length) return render(res, { ...res.locals.site, ...values }, errors, 422, '', 'theme');
+    const revision = brandRevision(req.body);
+    try {
+      const target = await auditable(req, 'site.theme.updated', async (session) => {
+        const result = await SiteSettings.updateOne({ _id: id, revision }, { $set: values, $inc: { revision: 1 } }, { upsert: revision === 0, session });
+        return result.matchedCount || result.upsertedCount ? id : null;
+      });
+      if (!target) throw brandConflict();
+    } catch (error) {
+      if (error.code === 11000) throw brandConflict();
+      throw error;
+    }
+    res.redirect(303, route + '?tab=theme&saved=theme');
+  });
+  router.post('/settings/theme/reset', access, guard('STAFF_WRITE'), async (req, res) => {
+    const revision = brandRevision(req.body);
+    const defaults = Object.fromEntries(themeFields.map((key) => [key, siteDefaults[key]]));
+    try {
+      const target = await auditable(req, 'site.theme.reset', async (session) => {
+        const result = await SiteSettings.updateOne({ _id: id, revision }, { $set: defaults, $inc: { revision: 1 } }, { upsert: revision === 0, session });
+        return result.matchedCount || result.upsertedCount ? id : null;
+      });
+      if (!target) throw brandConflict();
+    } catch (error) {
+      if (error.code === 11000) throw brandConflict();
+      throw error;
+    }
+    res.redirect(303, route + '?tab=theme&saved=theme-reset');
+  });
+  router.post('/settings/theme/versions', access, guard('STAFF_WRITE'), async (req, res) => {
+    const { values, errors } = validateThemeSettings(req.body);
+    const name = typeof req.body.versionName === 'string' ? req.body.versionName.trim() : '';
+    if (!name || name.length > 80) errors.versionName = 'Enter a theme version name of up to 80 characters.';
+    if (Object.keys(errors).length) return render(res, { ...res.locals.site, ...values, versionName: name }, errors, 422, '', 'theme');
+    const revision = brandRevision(req.body);
+    try {
+      await auditable(req, 'site.theme-version.saved', async (session) => {
+        const latest = await SiteSettings.findById(id, 'revision').session(session);
+        if ((latest?.revision ?? 0) !== revision) throw brandConflict();
+        const counter = await AccessLock.findOneAndUpdate({ _id: 'theme-version' }, { $inc: { revision: 1 } },
+          { upsert: true, returnDocument: 'after', session }).lean();
+        const [saved] = await ThemeVersion.create([{ number: counter.revision, name, settings: values, actor: req.user._id }], { session });
+        return saved._id;
+      });
+    } catch (error) {
+      if (error.code === 11000) throw brandConflict();
+      throw error;
+    }
+    res.redirect(303, route + '?tab=theme&saved=theme-version#theme-versions');
+  });
+  router.post('/settings/theme/versions/:id/restore', access, guard('STAFF_WRITE'), async (req, res) => {
+    const revision = brandRevision(req.body);
+    const saved = await ThemeVersion.findById(req.params.id).lean();
+    if (!saved) throw missingEntry();
+    const restored = Object.fromEntries(themeFields.map((key) => [key, saved.settings?.[key] ?? siteDefaults[key]]));
+    try {
+      await auditable(req, 'site.theme-version.restored', async (session) => {
+        if (!await ThemeVersion.exists({ _id: saved._id }).session(session)) throw missingEntry();
+        const result = await SiteSettings.updateOne({ _id: id, revision }, { $set: restored, $inc: { revision: 1 } }, { upsert: revision === 0, session });
+        if (!result.matchedCount && !result.upsertedCount) throw brandConflict();
+        return saved._id;
+      });
+    } catch (error) {
+      if (error.code === 11000) throw brandConflict();
+      throw error;
+    }
+    res.redirect(303, route + '?tab=theme&saved=theme-restored');
+  });
+  router.post('/settings/theme/versions/:id/delete', access, guard('STAFF_WRITE'), async (req, res) => {
+    if (req.body.confirm !== 'yes') throw workspaceError(422, 'Confirm that you want to delete the theme version.');
+    await auditable(req, 'site.theme-version.deleted', async (session) => {
+      const removed = await ThemeVersion.findOneAndDelete({ _id: req.params.id }, { session }).lean();
+      if (!removed) throw missingEntry();
+      return req.params.id;
+    });
+    res.redirect(303, route + '?tab=theme&saved=theme-deleted#theme-versions');
   });
   for (const kind of ['logo', 'wordmark']) {
     const wordmark = kind === 'wordmark';

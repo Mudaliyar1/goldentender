@@ -36,6 +36,7 @@ export const permissionGroups = [
     feature('content', 'Public content', 'Edit and publish general website content and FAQ.', '/admin/content', { defaultRoles: administrators, section: 'Website & Content' }),
     feature('explore', 'Explore opportunities', 'Customize homepage Explore Opportunities heading, cards, and scrollable rows.', '/admin/sections?tab=explore', { section: 'Website & Content', navLabel: 'Website sections' }),
     feature('services', 'Services page', 'Edit, reorder and publish website service cards.', '/admin/sections?tab=services', { section: 'Website & Content', navLabel: 'Website sections' }),
+    feature('pricing', 'Pricing plans', 'Create, edit and publish Golden Tender packages and manual payment details.', '/admin/sections?tab=pricing', { section: 'Website & Content', navLabel: 'Website sections' }),
     feature('settings', 'Website settings', 'Manage branding, contact settings and maintenance.', '/admin/settings', { defaultRoles: administrators, section: 'Website & Content' }),
   ] },
   { title: 'System and storage', features: [

@@ -1,3 +1,6 @@
+<%
+  const order = Array.isArray(services.sectionOrder) && services.sectionOrder.length ? services.sectionOrder : ['cards', 'explore', 'callout'];
+%>
 <div class="services-page">
   <section class="shell services-hero" aria-labelledby="services-title">
     <div class="services-hero-content">
@@ -7,54 +10,52 @@
     <% if (services.cards.length) { %><a class="button services-hero-link" href="#service-cards">Explore services <span aria-hidden="true">&#8595;</span></a><% } %>
   </section>
 
-  <% if (services.cards.length) { %>
-  <section class="shell services-offerings" id="service-cards" aria-labelledby="service-cards-title">
-    <h2 id="service-cards-title"><%= services.cardsHeading %></h2>
-    <div class="services-grid">
-      <% for (const card of services.cards) { %>
-        <article class="service-card">
-          <div class="service-card-copy">
-            <h3><%= card.title %></h3>
-            <p><%= card.description %></p>
-          </div>
-          <% if (card.linkLabel && card.linkHref) { %><a class="service-card-link" href="<%= card.linkHref %>"><%= card.linkLabel %><span aria-hidden="true">&#8594;</span></a><% } %>
-        </article>
-      <% } %>
-    </div>
-  </section>
-  <% } %>
-
-  <% if (exploreCards?.length) { %>
-  <section class="shell services-explore" aria-labelledby="services-explore-heading">
-    <div class="home-section-heading">
-      <div>
-        <h2 id="services-explore-heading"><%= services.exploreHeading || 'Explore tender categories & regions' %></h2>
-        <% if (services.exploreIntro) { %><p><%= services.exploreIntro %></p><% } %>
-      </div>
-      <a href="/tenders" class="home-section-link">Search all tenders <span aria-hidden="true">&#8594;</span></a>
-    </div>
-    <div class="home-directory-grid">
-      <% for (const card of exploreCards) { %>
-        <div class="home-directory">
-          <div class="home-directory-heading"><h3><%= card.title %></h3></div>
-          <ul class="home-directory-list" data-auto-scroll>
-            <% for (const entry of card.items) { %>
-              <li><a href="<%= entry.href %>"><strong><%= entry.name %></strong><span class="home-directory-arrow" aria-hidden="true">&#8250;</span></a></li>
-            <% } %>
-          </ul>
+  <% for (const sectionKey of order) { %>
+    <% if (sectionKey === 'cards' && services.cards.length) { %>
+      <section class="shell services-offerings" id="service-cards" aria-labelledby="service-cards-title">
+        <h2 id="service-cards-title"><%= services.cardsHeading %></h2>
+        <div class="services-grid">
+          <% for (const card of services.cards) { %>
+            <article class="service-card">
+              <div class="service-card-copy">
+                <h3><%= card.title %></h3>
+                <p><%= card.description %></p>
+              </div>
+              <% if (card.linkLabel && card.linkHref) { %><a class="service-card-link" href="<%= card.linkHref %>"><%= card.linkLabel %><span aria-hidden="true">&#8594;</span></a><% } %>
+            </article>
+          <% } %>
         </div>
-      <% } %>
-    </div>
-  </section>
-  <% } %>
-
-  <% if (services.showCallout) { %>
-  <section class="shell services-contact" aria-labelledby="services-contact-title">
-    <div>
-      <h2 id="services-contact-title"><%= services.calloutHeading %></h2>
-      <p><%= services.calloutText %></p>
-    </div>
-    <a class="button" href="<%= services.calloutHref %>"><%= services.calloutLabel %> <span aria-hidden="true">&#8594;</span></a>
-  </section>
+      </section>
+    <% } else if (sectionKey === 'explore' && exploreCards?.length) { %>
+      <section class="shell services-explore" aria-labelledby="services-explore-heading">
+        <div class="home-section-heading">
+          <div>
+            <h2 id="services-explore-heading"><%= services.exploreHeading || 'Explore tender categories & regions' %></h2>
+            <% if (services.exploreIntro) { %><p><%= services.exploreIntro %></p><% } %>
+          </div>
+          <a href="/tenders" class="home-section-link">Search all tenders <span aria-hidden="true">&#8594;</span></a>
+        </div>
+        <div class="home-directory-grid">
+          <% for (const card of exploreCards) { %>
+            <div class="home-directory">
+              <div class="home-directory-heading"><h3><%= card.title %></h3></div>
+              <ul class="home-directory-list" data-auto-scroll>
+                <% for (const entry of card.items) { %>
+                  <li><a href="<%= entry.href %>"><strong><%= entry.name %></strong><span class="home-directory-arrow" aria-hidden="true">&#8250;</span></a></li>
+                <% } %>
+              </ul>
+            </div>
+          <% } %>
+        </div>
+      </section>
+    <% } else if (sectionKey === 'callout' && services.showCallout) { %>
+      <section class="shell services-contact" aria-labelledby="services-contact-title">
+        <div>
+          <h2 id="services-contact-title"><%= services.calloutHeading %></h2>
+          <p><%= services.calloutText %></p>
+        </div>
+        <a class="button" href="<%= services.calloutHref %>"><%= services.calloutLabel %> <span aria-hidden="true">&#8594;</span></a>
+      </section>
+    <% } %>
   <% } %>
 </div>

@@ -1,3 +1,7 @@
+<%
+  const defaultOrder = ['stats', 'closing', 'testimonials', 'howItWorks', 'explore', 'seoIntro', 'faq', 'support'];
+  const order = Array.isArray(explore?.sectionOrder) && explore.sectionOrder.length ? explore.sectionOrder : defaultOrder;
+%>
 <div class="home-page">
   <section class="shell home-hero" aria-labelledby="home-title">
     <div class="home-hero-inner">
@@ -20,126 +24,124 @@
     </div>
   </section>
 
-  <section class="shell home-tender-stats" aria-labelledby="tender-stats-heading" data-live-region="home-stats" data-live-signature="<%= [stats.active, stats.published, stats.valued, stats.valueMinor].join(':') %>">
-    <h2 id="tender-stats-heading" class="sr-only">Tender statistics</h2>
-    <dl class="home-stats-card">
-      <div class="home-stat">
-        <dt><span class="home-stat-live" aria-hidden="true"></span>Live tenders</dt>
-        <dd data-home-stat="active"><%= stats.active.toLocaleString('en-IN') %></dd>
-        <dd class="home-stat-note"><a href="/tenders?status=open">Open for bidding <span aria-hidden="true">&#8594;</span></a></dd>
-      </div>
-      <div class="home-stat">
-        <dt>Total published tenders</dt>
-        <dd data-home-stat="published"><%= stats.published.toLocaleString('en-IN') %></dd>
-        <dd class="home-stat-note">All published notices</dd>
-      </div>
-      <div class="home-stat home-stat-value">
-        <dt>Active tender value</dt>
-        <dd data-home-stat="value"><%= stats.active && !stats.valued ? 'Not disclosed' : formatMoney({ minor: stats.valueMinor, currency: 'INR' }) %></dd>
-        <dd class="home-stat-note"><%= stats.valued.toLocaleString('en-IN') %> of <%= stats.active.toLocaleString('en-IN') %> live tenders with a disclosed value</dd>
-      </div>
-    </dl>
-  </section>
-
-  <section class="shell home-recent home-section" aria-labelledby="recent-heading" data-live-region="home-closing" data-live-signature="<%= [site.closingSoonMs, pager?.page || 1, pager?.pages || 1, ...notices.map(n => `${n._id}:${n.status}:${n.closingDate || ''}:${n.value?.minor ?? ''}:${n.title}`)].join('|') %>">
-    <div class="home-section-heading">
-      <div><h2 id="recent-heading">Closing soon tenders</h2><p>Opportunities closing within the next <%= site.closingSoonLabel %>, ordered nearest deadline first.</p></div>
-      <a href="/tenders?closingSoon=1&sort=closing-soon" class="home-section-link">View all closing soon <span aria-hidden="true">&#8594;</span></a>
-    </div>
-    <%- include('../partials/tender-list', { items: notices, emptyText: pager ? 'No notices on this page.' : `No tenders are closing within the next ${site.closingSoonLabel}. View all tenders for upcoming notices.` }) %>
-    <% if (pager) { %><nav class="pagination home-pagination" aria-label="Home tender pages">
-      <% if (pager.previous) { %><a class="button secondary" href="<%= pager.previous %>">Previous</a><% } %>
-      <span class="muted tabular">Page <%= pager.page %> of <%= pager.pages %></span>
-      <% if (pager.next) { %><a class="button secondary" href="<%= pager.next %>">Next</a><% } %>
-    </nav><% } %>
-  </section>
-
-  <% if (testimonials.length) { %>
-  <section class="shell home-testimonials home-section" aria-labelledby="testimonials-heading">
-    <div class="home-section-heading"><h2 id="testimonials-heading"><%= testimonialTitle %></h2></div>
-    <div class="home-testimonial-grid"><% for (const item of testimonials) { %><figure class="home-testimonial"><blockquote><p><%= item.quote %></p></blockquote><figcaption><strong><%= item.name %></strong><span><%= item.company %></span></figcaption></figure><% } %></div>
-  </section>
-  <% } %>
-
-  <section class="shell home-how-it-works home-section" aria-labelledby="how-it-works-heading">
-    <div class="home-section-heading">
-      <div><h2 id="how-it-works-heading">How It Works</h2><p>Go from discovering relevant tenders to submitting a compliant bid in four steps.</p></div>
-      <a href="/services" class="home-section-link">Explore bid support <span aria-hidden="true">&#8594;</span></a>
-    </div>
-    <ol class="home-steps-grid">
-      <li class="home-step-card"><span class="home-step-num" aria-hidden="true">01</span><h3>Search</h3><p>Find tenders by state, category or department.</p></li>
-      <li class="home-step-card"><span class="home-step-num" aria-hidden="true">02</span><h3>Review</h3><p>Check value, deadline and documents.</p></li>
-      <li class="home-step-card"><span class="home-step-num" aria-hidden="true">03</span><h3>Shortlist</h3><p>Sign in to save tenders and get alerts.</p></li>
-      <li class="home-step-card"><span class="home-step-num" aria-hidden="true">04</span><h3>Bid with support</h3><p>Our team helps with documents, EMD/BG and bid preparation.</p></li>
-    </ol>
-  </section>
-
-  <% if (explore?.cards?.length) { %>
-  <section class="shell home-discovery home-section" aria-labelledby="discovery-heading" data-live-region="home-explore" data-live-signature="<%= [explore.heading, explore.intro, explore.ctaLabel, explore.ctaHref, ...explore.cards.map(c => `${c.title}:${c.items.map(i => `${i.name}=${i.href}`).join(',')}`)].join('|') %>">
-    <div class="home-section-heading">
-      <div><h2 id="discovery-heading"><%= explore.heading %></h2><p><%= explore.intro %></p></div>
-      <a href="<%= explore.ctaHref %>" class="home-section-link"><%= explore.ctaLabel %> <span aria-hidden="true">&#8594;</span></a>
-    </div>
-    <div class="home-directory-grid">
-      <% for (const card of explore.cards) { %>
-        <div class="home-directory">
-          <div class="home-directory-heading"><h3><%= card.title %></h3></div>
-          <ul class="home-directory-list" data-auto-scroll>
-            <% for (const entry of card.items) { %>
-              <li><a href="<%= entry.href %>"><strong><%= entry.name %></strong><span class="home-directory-arrow" aria-hidden="true">&#8250;</span></a></li>
-            <% } %>
-          </ul>
+  <% for (const sectionKey of order) { %>
+    <% if (sectionKey === 'stats') { %>
+      <section class="shell home-tender-stats" aria-labelledby="tender-stats-heading" data-live-region="home-stats" data-live-signature="<%= [stats.active, stats.published, stats.valued, stats.valueMinor].join(':') %>">
+        <h2 id="tender-stats-heading" class="sr-only">Tender statistics</h2>
+        <dl class="home-stats-card">
+          <div class="home-stat">
+            <dt><span class="home-stat-live" aria-hidden="true"></span>Live tenders</dt>
+            <dd data-home-stat="active"><%= stats.active.toLocaleString('en-IN') %></dd>
+            <dd class="home-stat-note"><a href="/tenders?status=open">Open for bidding <span aria-hidden="true">&#8594;</span></a></dd>
+          </div>
+          <div class="home-stat">
+            <dt>Total published tenders</dt>
+            <dd data-home-stat="published"><%= stats.published.toLocaleString('en-IN') %></dd>
+            <dd class="home-stat-note">All published notices</dd>
+          </div>
+          <div class="home-stat home-stat-value">
+            <dt>Active tender value</dt>
+            <dd data-home-stat="value"><%= stats.active && !stats.valued ? 'Not disclosed' : formatMoney({ minor: stats.valueMinor, currency: 'INR' }) %></dd>
+            <dd class="home-stat-note"><%= stats.valued.toLocaleString('en-IN') %> of <%= stats.active.toLocaleString('en-IN') %> live tenders with a disclosed value</dd>
+          </div>
+        </dl>
+      </section>
+    <% } else if (sectionKey === 'closing') { %>
+      <section class="shell home-recent home-section" aria-labelledby="recent-heading" data-live-region="home-closing" data-live-signature="<%= [site.closingSoonMs, pager?.page || 1, pager?.pages || 1, ...notices.map(n => `${n._id}:${n.status}:${n.closingDate || ''}:${n.value?.minor ?? ''}:${n.title}`)].join('|') %>">
+        <div class="home-section-heading">
+          <div><h2 id="recent-heading">Closing soon tenders</h2><p>Opportunities closing within the next <%= site.closingSoonLabel %>, ordered nearest deadline first.</p></div>
+          <a href="/tenders?closingSoon=1&sort=closing-soon" class="home-section-link">View all closing soon <span aria-hidden="true">&#8594;</span></a>
         </div>
-      <% } %>
-    </div>
-  </section>
-  <% } %>
-
-  <section class="shell home-seo-intro home-section" aria-labelledby="about-discovery-heading">
-    <div class="home-seo-surface">
-      <div class="home-seo-copy">
-        <h2 id="about-discovery-heading">Built for Indian businesses, contractors and suppliers</h2>
-        <p>Golden Tender helps businesses, contractors and suppliers discover tender opportunities across India. Search notices from government departments and other issuing authorities, filter by state, category and closing date, and keep a shortlist of the tenders that matter to you. If you need more than information, our Ahmedabad-based team can help with tender document checking, EMD and bank guarantee documentation, technical and commercial bid preparation and submission tracking, so your bid is complete and on time.</p>
-      </div>
-      <div class="home-seo-actions">
-        <a class="button" href="/tenders">Search tenders <span aria-hidden="true">&#8594;</span></a>
-        <a class="button secondary" href="/about">About Golden Tender</a>
-      </div>
-    </div>
-  </section>
-
-  <% if (faq?.items?.length) { %>
-  <section class="shell home-faq home-section" aria-labelledby="home-faq-heading">
-    <div class="home-faq-container">
-      <div class="home-faq-header">
-        <h2 id="home-faq-heading"><%= faq.heading %></h2>
-        <% if (faq.intro) { %><p><%= faq.intro %></p><% } %>
-      </div>
-      <div class="help-accordion">
-        <% for (const [index, guide] of faq.items.entries()) { %>
-          <details class="help-question" <%= index === 0 ? 'open' : '' %>>
-            <summary><span><%= guide.title %></span><span class="help-toggle" aria-hidden="true"></span></summary>
-            <div class="help-answer">
-              <p><%= guide.text %></p>
-              <% if (guide.href && guide.link) { %><a class="help-answer-link" href="<%= guide.href %>"><%= guide.link %> <span aria-hidden="true">&#8594;</span></a><% } %>
+        <%- include('../partials/tender-list', { items: notices, emptyText: pager ? 'No notices on this page.' : `No tenders are closing within the next ${site.closingSoonLabel}. View all tenders for upcoming notices.` }) %>
+        <% if (pager) { %><nav class="pagination home-pagination" aria-label="Home tender pages">
+          <% if (pager.previous) { %><a class="button secondary" href="<%= pager.previous %>">Previous</a><% } %>
+          <span class="muted tabular">Page <%= pager.page %> of <%= pager.pages %></span>
+          <% if (pager.next) { %><a class="button secondary" href="<%= pager.next %>">Next</a><% } %>
+        </nav><% } %>
+      </section>
+    <% } else if (sectionKey === 'testimonials' && testimonials.length) { %>
+      <section class="shell home-testimonials home-section" aria-labelledby="testimonials-heading">
+        <div class="home-section-heading"><h2 id="testimonials-heading"><%= testimonialTitle %></h2></div>
+        <div class="home-testimonial-grid"><% for (const item of testimonials) { %><figure class="home-testimonial"><blockquote><p><%= item.quote %></p></blockquote><figcaption><strong><%= item.name %></strong><span><%= item.company %></span></figcaption></figure><% } %></div>
+      </section>
+    <% } else if (sectionKey === 'howItWorks') { %>
+      <section class="shell home-how-it-works home-section" aria-labelledby="how-it-works-heading">
+        <div class="home-section-heading">
+          <div><h2 id="how-it-works-heading">How It Works</h2><p>Go from discovering relevant tenders to submitting a compliant bid in four steps.</p></div>
+          <a href="/services" class="home-section-link">Explore bid support <span aria-hidden="true">&#8594;</span></a>
+        </div>
+        <ol class="home-steps-grid">
+          <li class="home-step-card"><span class="home-step-num" aria-hidden="true">01</span><h3>Search</h3><p>Find tenders by state, category or department.</p></li>
+          <li class="home-step-card"><span class="home-step-num" aria-hidden="true">02</span><h3>Review</h3><p>Check value, deadline and documents.</p></li>
+          <li class="home-step-card"><span class="home-step-num" aria-hidden="true">03</span><h3>Shortlist</h3><p>Sign in to save tenders and get alerts.</p></li>
+          <li class="home-step-card"><span class="home-step-num" aria-hidden="true">04</span><h3>Bid with support</h3><p>Our team helps with documents, EMD/BG and bid preparation.</p></li>
+        </ol>
+      </section>
+    <% } else if (sectionKey === 'explore' && explore?.cards?.length) { %>
+      <section class="shell home-discovery home-section" aria-labelledby="discovery-heading" data-live-region="home-explore" data-live-signature="<%= [explore.heading, explore.intro, explore.ctaLabel, explore.ctaHref, ...explore.cards.map(c => `${c.title}:${c.items.map(i => `${i.name}=${i.href}`).join(',')}`)].join('|') %>">
+        <div class="home-section-heading">
+          <div><h2 id="discovery-heading"><%= explore.heading %></h2><p><%= explore.intro %></p></div>
+          <a href="<%= explore.ctaHref %>" class="home-section-link"><%= explore.ctaLabel %> <span aria-hidden="true">&#8594;</span></a>
+        </div>
+        <div class="home-directory-grid">
+          <% for (const card of explore.cards) { %>
+            <div class="home-directory">
+              <div class="home-directory-heading"><h3><%= card.title %></h3></div>
+              <ul class="home-directory-list" data-auto-scroll>
+                <% for (const entry of card.items) { %>
+                  <li><a href="<%= entry.href %>"><strong><%= entry.name %></strong><span class="home-directory-arrow" aria-hidden="true">&#8250;</span></a></li>
+                <% } %>
+              </ul>
             </div>
-          </details>
-        <% } %>
-      </div>
-      <div class="home-faq-footer">
-        <a href="/help" class="home-section-link">View Help &amp; FAQ <span aria-hidden="true">&#8594;</span></a>
-      </div>
-    </div>
-  </section>
+          <% } %>
+        </div>
+      </section>
+    <% } else if (sectionKey === 'seoIntro') { %>
+      <section class="shell home-seo-intro home-section" aria-labelledby="about-discovery-heading">
+        <div class="home-seo-surface">
+          <div class="home-seo-copy">
+            <h2 id="about-discovery-heading">Built for Indian businesses, contractors and suppliers</h2>
+            <p>Golden Tender helps businesses, contractors and suppliers discover tender opportunities across India. Search notices from government departments and other issuing authorities, filter by state, category and closing date, and keep a shortlist of the tenders that matter to you. If you need more than information, our Ahmedabad-based team can help with tender document checking, EMD and bank guarantee documentation, technical and commercial bid preparation and submission tracking, so your bid is complete and on time.</p>
+          </div>
+          <div class="home-seo-actions">
+            <a class="button" href="/tenders">Search tenders <span aria-hidden="true">&#8594;</span></a>
+            <a class="button secondary" href="/about">About Golden Tender</a>
+          </div>
+        </div>
+      </section>
+    <% } else if (sectionKey === 'faq' && faq?.items?.length) { %>
+      <section class="shell home-faq home-section" aria-labelledby="home-faq-heading">
+        <div class="home-faq-container">
+          <div class="home-faq-header">
+            <h2 id="home-faq-heading"><%= faq.heading %></h2>
+            <% if (faq.intro) { %><p><%= faq.intro %></p><% } %>
+          </div>
+          <div class="help-accordion">
+            <% for (const [index, guide] of faq.items.entries()) { %>
+              <details class="help-question" <%= index === 0 ? 'open' : '' %>>
+                <summary><span><%= guide.title %></span><span class="help-toggle" aria-hidden="true"></span></summary>
+                <div class="help-answer">
+                  <p><%= guide.text %></p>
+                  <% if (guide.href && guide.link) { %><a class="help-answer-link" href="<%= guide.href %>"><%= guide.link %> <span aria-hidden="true">&#8594;</span></a><% } %>
+                </div>
+              </details>
+            <% } %>
+          </div>
+          <div class="home-faq-footer">
+            <a href="/help" class="home-section-link">View Help &amp; FAQ <span aria-hidden="true">&#8594;</span></a>
+          </div>
+        </div>
+      </section>
+    <% } else if (sectionKey === 'support') { %>
+      <section class="shell home-support-section home-section" aria-labelledby="support-heading">
+        <div class="home-support">
+          <div><h2 id="support-heading">Ready to win your next tender?</h2><p>Talk to our team and find the right plan for your business.</p></div>
+          <div class="home-support-actions">
+            <a class="button" href="/callback">Request a free callback <span aria-hidden="true">&#8594;</span></a>
+            <a class="button secondary home-support-whatsapp" href="<%= site.whatsappUrl || '/contact' %>"<% if (site.whatsappUrl) { %> target="_blank" rel="noopener"<% } %>>Chat on WhatsApp</a>
+          </div>
+        </div>
+      </section>
+    <% } %>
   <% } %>
-
-  <section class="shell home-support-section home-section" aria-labelledby="support-heading">
-    <div class="home-support">
-      <div><h2 id="support-heading">Ready to win your next tender?</h2><p>Talk to our team and find the right plan for your business.</p></div>
-      <div class="home-support-actions">
-        <a class="button" href="/callback">Request a free callback <span aria-hidden="true">&#8594;</span></a>
-        <a class="button secondary home-support-whatsapp" href="<%= site.whatsappUrl || '/contact' %>"<% if (site.whatsappUrl) { %> target="_blank" rel="noopener"<% } %>>Chat on WhatsApp</a>
-      </div>
-    </div>
-  </section>
 </div>

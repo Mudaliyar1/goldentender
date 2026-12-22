@@ -2,8 +2,8 @@ import { Router } from 'express';
 import mongoose from 'mongoose';
 import { AccessLock, Attachment, AttendanceHoliday, AttendancePolicy, AttendanceSession, AttendanceShift, AttendanceShiftAssignment,
   Audit, BrandingVersion, ClientRequest, Content, Directory, Enquiry, ImportRun, Job, MediaAsset, SavedSearch, SavedTender, SiteSettings, Tender,
-  TrafficCounter, User } from './db.js';
-import { discardAttachments, purgeTenderData, removeAttachmentData } from './attachments.js';
+  ThemeVersion, TrafficCounter, User } from './db.js';
+import { discardAttachments, purgeContentMediaFiles, purgeTenderData, removeAttachmentData } from './attachments.js';
 import { canDeleteAccount } from './staff-access.js';
 import { objectId, permit, requireUser, verifyPassword } from './security.js';
 import { guard } from './traffic.js';
@@ -63,6 +63,7 @@ for (const [name, label, hint, group] of [
   [MediaAsset.collection.name, 'Cloudinary media references', 'Lightweight links to tender files and logos hosted on Cloudinary'],
   ['sessions', 'Sign-in sessions', 'Active browser login sessions'],
   [SiteSettings.collection.name, 'Website settings and active branding', 'Company contact info, maintenance mode, and active logo'],
+  [ThemeVersion.collection.name, 'Saved theme versions', 'Saved website font and color theme snapshots'],
   [Content.collection.name, 'Public website content', 'About, Help, Privacy, Terms, and DPDP policy pages'],
   [Audit.collection.name, 'Audit history', 'Automatic log of staff and administrator actions'],
   [AccessLock.collection.name, 'Sequence counters and locks', 'Internal numbering counters (tender and employee IDs)'],
@@ -447,6 +448,12 @@ export function storageRouter() {
             removedCount += 1;
           }
         }
+      } else if (key === 'requests') {
+        const proofs = await group.model.find({ ...group.filter, _id: { $in: ids }, paymentProof: { $exists: true } }, 'paymentProof').session(session).lean();
+        files = proofs.map(item => item.paymentProof).filter(Boolean);
+        await purgeContentMediaFiles(files, session);
+        const result = await group.model.deleteMany({ ...group.filter, _id: { $in: ids } }, { session });
+        removedCount = result.deletedCount || 0;
       } else {
         const result = await group.model.deleteMany({ ...group.filter, _id: { $in: ids } }, { session });
         removedCount = result.deletedCount || 0;
@@ -501,6 +508,13 @@ export function storageRouter() {
         const removed = await removeBrandingVersion(record._id, session);
         if (!removed) throw missingEntry();
         files = [removed.logoMedia, removed.wordmarkMedia].filter(Boolean).map(mediaAsset => ({ mediaAsset }));
+      } else if (key === 'requests') {
+        const removed = await group.model.findOneAndDelete(filter, { session }).select('paymentProof').lean();
+        if (!removed) throw missingEntry();
+        if (removed.paymentProof) {
+          files = [removed.paymentProof];
+          await purgeContentMediaFiles(files, session);
+        }
       } else {
         const removed = await group.model.deleteOne(filter, { session });
         if (!removed.deletedCount) throw missingEntry();

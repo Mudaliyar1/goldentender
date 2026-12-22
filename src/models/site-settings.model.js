@@ -14,4 +14,7 @@ export const SiteSettings = model('SiteSettings', {
   showSiteName: Boolean, logoWidth: Number, logoHeight: Number, logoMobileWidth: Number, logoMobileHeight: Number,
   siteNameSize: Number, siteNameMobileSize: Number, brandOffsetX: Number, brandOffsetY: Number,
   brandMobileOffsetX: Number, brandMobileOffsetY: Number, logoPlacement: String, brandAlignment: String, brandVerticalAlignment: String,
+  themeFontFamily: String, themeGoogleFont: Boolean, themeFontUrl: String,
+  themeBgColor: String, themeTextColor: String, themeCardColor: String,
+  themeBtnBgColor: String, themeBtnTextColor: String, themeBtnColor: String,
 });

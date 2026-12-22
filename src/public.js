@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { Attachment, Content, Directory, Enquiry, Tender } from './db.js';
 import { contentTitles, parseTestimonials, reservedContentSlugs } from './admin.js';
 import { readServices } from './services.js';
+import { readPricing } from './pricing.js';
 import { readExploreConfig, resolveExploreCards } from './explore.js';
 import { readFaq } from './faq.js';
 import { emailField, nameField } from './auth.js';
@@ -311,6 +312,39 @@ export function publicRouter(config) {
     res.page('services', { title: 'Services', description: services.intro.replace(/\s+/g, ' ').slice(0, 160),
       canonical: '/services', index: indexed(req), section: 'services', services, exploreCards,
       breadcrumbs: [homeCrumb, { href: '/services', name: 'Services' }] });
+  });
+
+  router.get('/pricing', async (req, res) => {
+    const pricing = await readPricing();
+    const activePlans = (pricing.plans || []).filter((plan) => plan.active !== false);
+    res.page('pricing', {
+      title: 'Pricing plans',
+      description: pricing.intro.replace(/\s+/g, ' ').slice(0, 160),
+      canonical: '/pricing',
+      index: indexed(req),
+      section: 'pricing',
+      workspaceMode: false,
+      pricing,
+      selectedPlan: null,
+      values: {},
+      error: '',
+      submitted: false,
+      formAction: '',
+      submitLabel: '',
+      breadcrumbs: [homeCrumb, { href: '/pricing', name: 'Pricing' }],
+      jsonLd: {
+        '@type': 'OfferCatalog',
+        name: pricing.heading,
+        description: pricing.intro,
+        itemListElement: activePlans.map((plan) => ({
+          '@type': 'Offer',
+          name: plan.name,
+          description: plan.description || plan.features.join(', '),
+          priceCurrency: 'INR',
+          price: (plan.priceMinor / 100).toFixed(2),
+        })),
+      },
+    });
   });
   for (const [slug, defaultTitle] of Object.entries(contentTitles)) {
     router.get(`/${slug}`, async (req, res) => {

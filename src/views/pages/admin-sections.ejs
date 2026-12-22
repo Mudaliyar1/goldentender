@@ -43,6 +43,26 @@
         <p class="muted" data-service-empty <%= values.cards.length ? 'hidden' : '' %>>No explore cards. Add a card to display on the homepage.</p>
         <template data-service-template><%- include('../partials/explore-card-fields', { card: { title: '', source: 'manual', limit: 20, itemsText: '' }, number: '' }) %></template>
       </section>
+      <section class="workspace-panel settings-block" data-order-editor>
+        <div><h2>Homepage section order</h2><p class="muted">Move sections up or down to change their top-to-bottom order on the Homepage below the hero search.</p></div>
+        <div class="section-order-list" data-order-list>
+          <% for (const [i, sectionKey] of (values.sectionOrder || []).entries()) {
+            const meta = homeSectionMeta[sectionKey] || { title: sectionKey, desc: '' };
+          %>
+            <div class="section-order-row" data-order-item>
+              <input type="hidden" name="sectionOrder" value="<%= sectionKey %>">
+              <div class="section-order-meta">
+                <span class="section-order-num" data-order-number><%= i + 1 %></span>
+                <div><strong><%= meta.title %></strong><% if (meta.desc) { %><small class="muted"><%= meta.desc %></small><% } %></div>
+              </div>
+              <div class="service-card-editor-actions">
+                <button class="button secondary button-sm" type="button" data-order-move="up">Move up</button>
+                <button class="button secondary button-sm" type="button" data-order-move="down">Move down</button>
+              </div>
+            </div>
+          <% } %>
+        </div>
+      </section>
       <div class="publication-actions">
         <button class="button secondary" type="submit" name="action" value="save">Save draft</button>
         <button class="button" type="submit" name="action" value="publish">Publish to homepage</button>
@@ -96,6 +116,26 @@
           <label><span>Button link</span><input name="calloutHref" maxlength="500" value="<%= values.calloutHref %>" placeholder="/callback or https://..."></label>
         </div>
       </section>
+      <section class="workspace-panel settings-block" data-order-editor>
+        <div><h2>Services page section order</h2><p class="muted">Move sections up or down to reorder them below the Services page hero (for example, move "How we can help" below directory cards).</p></div>
+        <div class="section-order-list" data-order-list>
+          <% for (const [i, sectionKey] of (values.sectionOrder || []).entries()) {
+            const meta = serviceSectionMeta[sectionKey] || { title: sectionKey, desc: '' };
+          %>
+            <div class="section-order-row" data-order-item>
+              <input type="hidden" name="sectionOrder" value="<%= sectionKey %>">
+              <div class="section-order-meta">
+                <span class="section-order-num" data-order-number><%= i + 1 %></span>
+                <div><strong><%= meta.title %></strong><% if (meta.desc) { %><small class="muted"><%= meta.desc %></small><% } %></div>
+              </div>
+              <div class="service-card-editor-actions">
+                <button class="button secondary button-sm" type="button" data-order-move="up">Move up</button>
+                <button class="button secondary button-sm" type="button" data-order-move="down">Move down</button>
+              </div>
+            </div>
+          <% } %>
+        </div>
+      </section>
       <div class="publication-actions">
         <button class="button secondary" type="submit" name="action" value="save">Save draft</button>
         <button class="button" type="submit" name="action" value="publish">Publish services page</button>
@@ -128,6 +168,37 @@
       <div class="publication-actions">
         <button class="button secondary" type="submit" name="action" value="save">Save draft</button>
         <button class="button" type="submit" name="action" value="publish">Publish FAQ section</button>
+      </div>
+    </form>
+
+  <% } else if (tab === 'pricing') { %>
+    <form class="site-settings-form service-page-editor" method="post" action="<%= actionUrl %>" data-card-editor data-focus-name="cardTitle">
+      <%- include('../partials/csrf') %>
+      <input type="hidden" name="tab" value="pricing">
+      <input type="hidden" name="revision" value="<%= revision %>">
+      <section class="workspace-panel settings-block">
+        <div class="service-editor-heading">
+          <div><h2>Pricing section copy &amp; payment instructions</h2><p class="muted"><%= publishedAt ? 'Custom pricing plans published' : 'Default starter packages active' %></p></div>
+          <a class="button secondary" href="/pricing" target="_blank" rel="noopener">Preview public page ↗</a>
+        </div>
+        <label><span>Page heading</span><input name="heading" required maxlength="120" value="<%= values.heading %>"></label>
+        <label><span>Introduction</span><textarea name="intro" required rows="3" maxlength="500"><%= values.intro %></textarea></label>
+        <label><span>Manual payment instructions (UPI / bank account shown after package selection)</span><textarea name="paymentInstructions" rows="3" maxlength="800" placeholder="UPI ID, bank account, or payment instructions shown to clients and staff before uploading payment proof."><%= values.paymentInstructions %></textarea></label>
+      </section>
+      <section class="workspace-panel settings-block">
+        <div class="service-editor-heading">
+          <div><h2>Pricing packages</h2><p class="muted"><span data-service-count><%= values.cards.length %></span> package(s)</p></div>
+          <button class="button secondary" type="button" data-service-add>Add pricing package</button>
+        </div>
+        <div class="service-editor-list" data-service-list>
+          <% for (const [i, card] of values.cards.entries()) { %><%- include('../partials/pricing-card-fields', { card, number: i + 1 }) %><% } %>
+        </div>
+        <p class="muted" data-service-empty <%= values.cards.length ? 'hidden' : '' %>>No pricing packages added yet. Add a package to display plans on the pricing pages.</p>
+        <template data-service-template><%- include('../partials/pricing-card-fields', { card: { id: '', title: '', price: '', duration: '', badge: '', active: true, description: '', featuresText: '' }, number: '' }) %></template>
+      </section>
+      <div class="publication-actions">
+        <button class="button secondary" type="submit" name="action" value="save">Save draft</button>
+        <button class="button" type="submit" name="action" value="publish">Publish pricing packages</button>
       </div>
     </form>
   <% } %>

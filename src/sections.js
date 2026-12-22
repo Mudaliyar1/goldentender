@@ -1,8 +1,9 @@
 import { can, permit } from './security.js';
 import { guard } from './traffic.js';
-import { exploreSources, loadExploreState, saveExploreState } from './explore.js';
-import { loadServicesState, saveServicesState } from './services.js';
+import { exploreSources, homeSectionMeta, loadExploreState, saveExploreState } from './explore.js';
+import { loadServicesState, saveServicesState, serviceSectionMeta } from './services.js';
 import { loadFaqState, saveFaqState } from './faq.js';
+import { loadPricingState, savePricingState } from './pricing.js';
 
 const sectionConfigs = [
   {
@@ -33,9 +34,20 @@ const sectionConfigs = [
     permission: 'content',
     load: loadFaqState,
     save: saveFaqState,
+      savedMessages: {
+        published: 'FAQ section updated on Homepage and Help page.',
+        draft: 'FAQ draft saved.',
+      },
+  },
+  {
+    key: 'pricing',
+    label: 'Pricing plans',
+    permission: 'pricing',
+    load: loadPricingState,
+    save: savePricingState,
     savedMessages: {
-      published: 'FAQ section updated on Homepage and Help page.',
-      draft: 'FAQ draft saved.',
+      published: 'Pricing packages published on website and staff dashboards.',
+      draft: 'Pricing packages draft saved.',
     },
   },
 ];
@@ -62,6 +74,8 @@ export function registerSectionRoutes(router) {
       sectionError: error,
       saved,
       exploreSources,
+      homeSectionMeta: Object.fromEntries(homeSectionMeta.map(([k, title, desc]) => [k, { title, desc }])),
+      serviceSectionMeta: Object.fromEntries(serviceSectionMeta.map(([k, title, desc]) => [k, { title, desc }])),
     });
   }
 
@@ -103,7 +117,7 @@ export function registerSectionRoutes(router) {
   });
 
   // Backwards-compatible aliases that render the unified tabbed Website sections editor.
-  for (const key of ['explore', 'services']) {
+  for (const key of ['explore', 'services', 'pricing']) {
     const cfg = sectionConfigs.find((item) => item.key === key);
     const access = permit(cfg.permission);
     router.get(`/${key}`, access, async (req, res) => {

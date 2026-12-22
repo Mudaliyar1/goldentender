@@ -739,6 +739,104 @@ test('super admin storage overview and password confirmation fit desktop and mob
     assert.equal(await storageMenu.count(), 0);
     await adminPage.goto(origin + '/admin');
     await adminPage.getByRole('heading', { name: 'Admin dashboard', exact: true }).waitFor();
+
+    // Verify Pricing page: public /pricing shows packages only (no client details/proof form), while salesman /staff/pricing submits package + proof image.
+    const pngBuffer = await sharp({ create: { width: 24, height: 24, channels: 3, background: { r: 245, g: 160, b: 0 } } }).png().toBuffer();
+    const publicPricing = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    const pubPage = await publicPricing.newPage();
+    await pubPage.goto(origin + '/pricing');
+    await pubPage.getByRole('heading', { name: 'Tender plans built for Indian bidders' }).waitFor();
+    assert.equal(await pubPage.locator('#pricing-request-form').count(), 0);
+    assert.equal(await pubPage.locator('input[name="paymentProof"]').count(), 0);
+    for (const width of [1280, 320]) {
+      await pubPage.setViewportSize({ width, height: 900 });
+      assert.equal(await pubPage.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false, `public /pricing overflow at ${width}px`);
+      await pubPage.screenshot({ path: `var/screens/pricing-public-${width}.png` });
+    }
+    await publicPricing.close();
+
+    const salesmanUser = await testUser('browser-pricing-salesman@example.org', 'salesman');
+    const salesCtx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    const salesLogin = await salesCtx.request.get(origin + '/login');
+    assert.equal((await salesCtx.request.post(origin + '/login', { maxRedirects: 0, form: { email: salesmanUser.email, password, _csrf: csrfToken(await salesLogin.text()) } })).status(), 303);
+    const salesPage = await salesCtx.newPage();
+    await salesPage.goto(origin + '/staff/pricing');
+    await salesPage.getByRole('heading', { name: 'Tender plans built for Indian bidders' }).waitFor();
+    assert.equal(await salesPage.locator('input[name="called"]').count(), 0);
+    await salesPage.locator('[data-select-plan="msme-bid-support"]').click();
+    assert.equal(await salesPage.locator('[data-pricing-select]').inputValue(), 'msme-bid-support');
+    assert.match(await salesPage.locator('[data-summary-name]').textContent(), /MSME Bid Support/);
+    for (const width of [1280, 320]) {
+      await salesPage.setViewportSize({ width, height: 900 });
+      assert.equal(await salesPage.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false, `/staff/pricing overflow at ${width}px`);
+      await salesPage.screenshot({ path: `var/screens/pricing-staff-${width}.png` });
+    }
+    await salesPage.setViewportSize({ width: 1280, height: 900 });
+    await salesPage.fill('input[name="firstName"]', 'Rohan');
+    await salesPage.fill('input[name="lastName"]', 'Mehta');
+    await salesPage.fill('input[name="businessName"]', 'Mehta Builders');
+    await salesPage.fill('input[name="email"]', 'rohan-browser-pricing@example.org');
+    await salesPage.fill('input[name="phone"]', '+91 9825011111');
+    await salesPage.fill('input[name="state"]', 'Gujarat');
+    await salesPage.fill('input[name="city"]', 'Surat');
+    await salesPage.fill('input[name="paymentNote"]', 'UPI Ref 998877');
+    await salesPage.locator('input[name="paymentProof"]').setInputFiles({ name: 'upi-proof.png', mimeType: 'image/png', buffer: pngBuffer });
+    assert.match(await salesPage.locator('[data-proof-status]').textContent(), /upi-proof\.png/);
+    await salesPage.getByRole('button', { name: 'Submit client & payment proof' }).click();
+    await salesPage.waitForURL(/\/salesman\?submitted=1$/);
+    await salesPage.getByText('Mehta Builders').waitFor();
+    await salesCtx.close();
+
+    await page.goto(origin + '/admin/sections?tab=pricing');
+    await page.getByRole('heading', { name: 'Website sections' }).waitFor();
+    await page.getByRole('heading', { name: 'Pricing packages' }).waitFor();
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false);
+    await page.goto(origin + '/admin/client-requests');
+    await page.getByRole('row').filter({ hasText: 'rohan-browser-pricing@example.org' }).getByRole('link', { name: 'Review' }).click();
+    await page.getByText('MSME Bid Support').waitFor();
+    const proofImg = page.locator('img.client-proof-preview');
+    await proofImg.waitFor();
+    assert.ok(await proofImg.evaluate((img) => img.complete && img.naturalWidth > 0));
+
+    // Verify movable section order in /admin/sections?tab=services and Theme & fonts tab in /admin/settings?tab=theme.
+    await page.goto(origin + '/admin/sections?tab=services');
+    await page.getByRole('heading', { name: 'Services page section order' }).waitFor();
+    await page.locator('[data-order-item]').first().getByRole('button', { name: 'Move down' }).click();
+    await page.getByRole('button', { name: 'Publish services page' }).click();
+    await page.getByText('Services page published.').waitFor();
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false);
+
+    await page.goto(origin + '/admin/settings?tab=theme');
+    await page.getByRole('heading', { name: 'Website font & colors' }).waitFor();
+    await page.waitForFunction(() => /Google Fonts shown/.test(document.querySelector('[data-font-count]')?.textContent || '') && document.querySelectorAll('[data-font-directory] option').length > 1000);
+    await page.fill('[data-font-search]', 'Outfit');
+    await page.locator('[data-font-directory]').selectOption('Outfit');
+    assert.equal(await page.locator('input[name="themeFontFamily"]').inputValue(), 'Outfit');
+    await page.fill('input[name="themeFontFamily"]', 'Poppins');
+    await page.fill('input[name="themeBtnBgColor"]', '#0F766E');
+    await page.fill('input[name="themeBtnTextColor"]', '#FFFFFF');
+    await page.getByRole('button', { name: 'Save & apply theme' }).click();
+    await page.getByText('Website font and colors saved.').waitFor();
+    await page.fill('input[name="versionName"]', 'Browser Emerald');
+    await page.getByRole('button', { name: 'Save theme version' }).click();
+    await page.getByRole('heading', { name: 'Browser Emerald' }).waitFor();
+    for (const width of [1280, 320]) {
+      await page.setViewportSize({ width, height: 900 });
+      const overflowInfo = await page.evaluate(() => {
+        if (document.documentElement.scrollWidth <= window.innerWidth) return '';
+        return [...document.querySelectorAll('*')]
+          .filter(el => el.getBoundingClientRect().right > window.innerWidth + 1)
+          .map(el => `${el.tagName}.${el.className}(${Math.round(el.getBoundingClientRect().right)}/${window.innerWidth}):"${(el.textContent || '').trim().slice(0, 35)}"`)
+          .slice(0, 6)
+          .join(', ');
+      });
+      assert.equal(overflowInfo, '', `theme settings overflow at ${width}px: ${overflowInfo}`);
+      await page.screenshot({ path: `var/screens/theme-settings-${width}.png` });
+    }
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.getByRole('button', { name: 'Restore default theme' }).click();
+    await page.getByText('Website theme and font restored to defaults.').waitFor();
+    assert.equal(await page.locator('input[name="themeBtnBgColor"]').inputValue(), '#F5A000');
   } finally {
     await browser?.close();
     if (server) await new Promise(resolve => server.close(resolve));

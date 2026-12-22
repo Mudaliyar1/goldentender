@@ -13,7 +13,7 @@ import mongoose from 'mongoose';
 import multer from 'multer';
 import sharp from 'sharp';
 import yauzl from 'yauzl';
-import { Attachment, Audit, Content, Job, SavedTender, SiteSettings, Tender } from './db.js';
+import { Attachment, Audit, ClientRequest, Content, Job, SavedTender, SiteSettings, Tender } from './db.js';
 import { csrf, objectId, permit } from './security.js';
 import { guard } from './traffic.js';
 const clean = (value, limit = 120) => typeof value === 'string' ? value.trim().slice(0, limit) : '';
@@ -70,6 +70,7 @@ function parseUpload(field, multiple, { fieldSize = 6000 } = {}) {
 }
 export const tenderUploads = (req, res, next) => req.is('multipart/form-data') ? parseUpload('files', true)(req, res, next) : next();
 export const contentUploads = (req, res, next) => req.is('multipart/form-data') ? parseUpload('files', true, { fieldSize: 65_536 })(req, res, next) : next();
+export const paymentProofUpload = (req, res, next) => req.is('multipart/form-data') ? parseUpload('paymentProof', false, { fieldSize: 16_384 })(req, res, next) : next();
 export const attachmentFields = 'label filename mediaType size scan released';
 export function formatAttachmentSize(size) {
   if (!Number.isFinite(size)) return '';
@@ -149,7 +150,7 @@ export async function discardAttachments(files = []) {
   for (const { storageId } of files) {
     if (!storageId) continue;
     try {
-      if (await Attachment.exists({ storageId }) || await Content.exists({ 'media.storageId': storageId })) continue;
+      if (await Attachment.exists({ storageId }) || await Content.exists({ 'media.storageId': storageId }) || await ClientRequest.exists({ 'paymentProof.storageId': storageId })) continue;
       // Delete chunks even when an interrupted GridFS upload never created its files document.
       await mongoose.connection.collection(bucketName + '.chunks').deleteMany({ files_id: storageId });
       await mongoose.connection.collection(bucketName + '.files').deleteOne({ _id: storageId });
@@ -222,6 +223,17 @@ export async function commitContentMediaStaging(files = [], session) {
   await retainCloudMedia(files.map(file => file.mediaAsset), session);
   const stagedIds = files.map(file => file.storageId).filter(Boolean);
   if (stagedIds.length) await staging().deleteMany({ _id: { $in: stagedIds } }, { session });
+}
+
+export async function preparePaymentImage(file) {
+  if (!file) return null;
+  const prepared = await prepareAttachments([file], 'Payment proof', { purpose: 'payments' });
+  const item = prepared[0];
+  if (!item?.mediaType?.startsWith('image/')) {
+    await discardAttachments(prepared);
+    throw uploadError('Upload a valid payment screenshot or camera photo (JPG, PNG or WebP).');
+  }
+  return item;
 }
 
 export async function purgeContentMediaFiles(mediaItems = [], session) {

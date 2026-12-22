@@ -5,7 +5,7 @@
   </header>
   <section class="workspace-panel">
     <% if (error) { %><p class="form-error" role="alert"><%= error %></p><% } %>
-    <form class="stack-form edit-grid" method="post" action="<%= action %>">
+    <form class="stack-form edit-grid" method="post" action="<%= action %>"<% if (paymentProofOption) { %> enctype="multipart/form-data"<% } %>>
       <%- include('../partials/csrf') %>
       <% if (roles.length) { %>
         <label class="full-row"><span id="account-role-label">Role</span>
@@ -13,6 +13,16 @@
             <% for (const role of roles) { %><option value="<%= role %>" <%= values.role === role ? 'selected' : '' %>><%= roleLabel(role) %></option><% } %>
           </select>
           <small id="account-role-help">Customers receive a sign-in email. Staff, Admins and Super Admins use an activation link. Salesmen require a phone number, state and city.</small>
+        </label>
+      <% } %>
+      <% if (plans?.length) { %>
+        <label class="full-row"><span>Package (optional)</span>
+          <select name="planId">
+            <option value="">No specific package selected</option>
+            <% for (const plan of plans) { %>
+              <option value="<%= plan.id %>" <%= values.planId === plan.id ? 'selected' : '' %>><%= plan.name %> — <%= formatInrPrice(plan.priceMinor) %> (<%= plan.duration %>)</option>
+            <% } %>
+          </select>
         </label>
       <% } %>
       <% for (const [name, label, type = 'text', max = 100, required = true] of fields) { %>
@@ -25,8 +35,12 @@
           <% } %>
         </label>
       <% } %>
-      <% if (callLog) { %>
-        <label class="checkbox"><input type="checkbox" name="called" value="yes" <% if (values.called === 'yes') { %>checked<% } %>> I called this client</label>
+      <% if (paymentProofOption) { %>
+        <label><span>Payment reference / note (optional)</span><input name="paymentNote" maxlength="500" value="<%= clean(values.paymentNote, 500) %>"></label>
+        <label class="full-row pricing-proof-field"><span>Payment proof image — camera photo or screenshot (optional)</span>
+          <input type="file" name="paymentProof" accept="image/jpeg,image/png,image/webp" capture="environment" data-proof-input>
+          <small class="muted" data-proof-status>Capture with device camera or choose a JPG, PNG or WebP image (up to <%= site.attachmentSizeLabel %>).</small>
+        </label>
       <% } %>
       <button class="button" type="submit"><%= submit %></button>
     </form>

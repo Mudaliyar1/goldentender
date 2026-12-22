@@ -1,8 +1,22 @@
-import { model, ref } from './helpers.js';
+import { Schema, model, ref } from './helpers.js';
+
+const paymentProofSchema = new Schema({
+  filename: String,
+  mediaType: String,
+  size: Number,
+  checksum: String,
+  storageId: Schema.Types.ObjectId,
+  mediaAsset: Schema.Types.ObjectId,
+  uploadedAt: Date,
+}, { _id: false });
 
 export const ClientRequest = model('ClientRequest', {
-  submittedBy: ref('User'), reviewedBy: ref('User', false), client: ref('User', false),
+  submittedBy: ref('User', false), reviewedBy: ref('User', false), client: ref('User', false),
+  source: { type: String, enum: ['staff', 'website'], default: 'staff' },
   firstName: String, lastName: String, email: String, phone: String, state: String, city: String, businessName: String,
+  plan: { planId: String, name: String, priceMinor: Number, duration: String },
+  paymentNote: String,
+  paymentProof: paymentProofSchema,
   status: { type: String, enum: ['pending', 'approved', 'rejected'], default: 'pending' },
   calledAt: Date, reviewedAt: Date, rejectionReason: String,
 });

@@ -5,7 +5,7 @@ import { setInterval, clearInterval } from 'node:timers';
 import { setTimeout as delay } from 'node:timers/promises';
 import cloudinary from 'cloudinary';
 import mongoose from 'mongoose';
-import { Attachment, BrandingVersion, Content, MediaAsset, SiteSettings } from './db.js';
+import { Attachment, BrandingVersion, ClientRequest, Content, MediaAsset, SiteSettings } from './db.js';
 import { workspaceError } from './workspace-data.js';
 
 const stageLifetime = 24 * 60 * 60_000;
@@ -193,7 +193,8 @@ async function referenced(id, session) {
   return await Attachment.exists({ mediaAsset: id }).session(session)
     || await SiteSettings.exists(images).session(session)
     || await BrandingVersion.exists(images).session(session)
-    || await Content.exists({ 'media.mediaAsset': id }).session(session);
+    || await Content.exists({ 'media.mediaAsset': id }).session(session)
+    || await ClientRequest.exists({ 'paymentProof.mediaAsset': id }).session(session);
 }
 
 // Claimed assets cannot acquire new references. Failed remote deletions remain in the cleanup queue.

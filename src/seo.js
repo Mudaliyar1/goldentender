@@ -173,7 +173,7 @@ export function buildJsonLd({ origin, canonical, title, description, site, bread
 }
 
 async function sitemapPages(contentSlugs) {
-  const staticPaths = ['/', '/tenders', '/services', '/about', '/help', '/dpdp-policy'];
+  const staticPaths = ['/', '/tenders', '/services', '/pricing', '/about', '/help', '/dpdp-policy'];
   const builtInSlugs = contentSlugs.filter((slug) => !['about', 'help', 'dpdp-policy'].includes(slug));
   const content = await Content.find(
     {

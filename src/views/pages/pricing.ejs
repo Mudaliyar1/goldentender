@@ -1,0 +1,139 @@
+<%
+  const activePlans = (pricing.plans || []).filter((plan) => plan.active !== false);
+  const selectedId = selectedPlan?.id || activePlans[0]?.id || '';
+  const currentPlan = activePlans.find((plan) => plan.id === selectedId) || activePlans[0] || null;
+  const fieldVal = (name) => typeof values?.[name] === 'string' ? values[name] : '';
+%>
+<% if (workspaceMode) { %>
+<div class="workspace-page pricing-workspace">
+  <header class="workspace-header">
+    <div>
+      <h1><%= pricing.heading %></h1>
+      <p class="muted"><%= pricing.intro %></p>
+    </div>
+    <div class="workspace-actions">
+      <% if (can('client-submit')) { %><a class="button secondary" href="/staff/clients">Submitted clients</a><% } %>
+      <% if (can('pricing')) { %><a class="button secondary" href="/admin/sections?tab=pricing">Manage pricing plans</a><% } %>
+    </div>
+  </header>
+  <% if (submitted) { %>
+    <p class="notice" role="status">Client onboarding request submitted successfully with selected package details.</p>
+  <% } %>
+<% } else { %>
+<div class="pricing-page">
+  <section class="shell pricing-hero" aria-labelledby="pricing-title">
+    <div class="pricing-hero-copy">
+      <h1 id="pricing-title"><%= pricing.heading %></h1>
+      <p><%= pricing.intro %></p>
+    </div>
+  </section>
+<% } %>
+
+  <section class="<%= workspaceMode ? 'workspace-panel pricing-packages-panel' : 'shell pricing-packages' %>" aria-label="Available pricing packages">
+    <% if (!activePlans.length) { %>
+      <p class="prose-copy">No pricing packages are currently active. Contact our team for current membership plans.</p>
+    <% } else { %>
+      <div class="pricing-grid">
+        <% for (const plan of activePlans) {
+          const isSelected = workspaceMode && currentPlan && plan.id === currentPlan.id;
+        %>
+          <article class="pricing-card<%= isSelected ? ' is-selected' : '' %>" data-pricing-card="<%= plan.id %>">
+            <div class="pricing-card-head">
+              <% if (plan.badge) { %><span class="pricing-badge"><%= plan.badge %></span><% } %>
+              <h2 class="pricing-card-title"><%= plan.name %></h2>
+              <div class="pricing-price-row">
+                <strong class="pricing-price tabular"><%= plan.priceLabel %></strong>
+                <span class="pricing-duration">/ <%= plan.duration %></span>
+              </div>
+              <% if (plan.description) { %><p class="pricing-card-desc"><%= plan.description %></p><% } %>
+            </div>
+            <% if (plan.features?.length) { %>
+              <ul class="pricing-features">
+                <% for (const feat of plan.features) { %>
+                  <li><span aria-hidden="true">&#10003;</span> <span><%= feat %></span></li>
+                <% } %>
+              </ul>
+            <% } %>
+            <div class="pricing-card-action">
+              <% if (workspaceMode) { %>
+                <button
+                  type="button"
+                  class="button<%= isSelected ? '' : ' secondary' %> pricing-select-btn"
+                  data-select-plan="<%= plan.id %>"
+                ><%= isSelected ? 'Selected package' : 'Select package' %></button>
+              <% } else { %>
+                <a class="button<%= plan.badge ? '' : ' secondary' %> pricing-select-btn" href="/callback">Request callback <span aria-hidden="true">&#8594;</span></a>
+              <% } %>
+            </div>
+          </article>
+        <% } %>
+      </div>
+    <% } %>
+  </section>
+
+  <% if (workspaceMode && activePlans.length) { %>
+  <section class="workspace-panel pricing-form-panel" id="pricing-request-form" aria-labelledby="pricing-form-title">
+    <div class="pricing-form-header">
+      <h2 id="pricing-form-title">Submit client request &amp; payment proof</h2>
+      <p class="muted">Select a package above, fill in client business details, and attach a camera photo or payment screenshot for approval.</p>
+    </div>
+
+    <% if (pricing.paymentInstructions) { %>
+      <div class="payment-instructions-box">
+        <strong>Payment &amp; verification note</strong>
+        <p><%= pricing.paymentInstructions %></p>
+      </div>
+    <% } %>
+
+    <% if (error) { %><p class="form-error" role="alert"><%= error %></p><% } %>
+
+    <form class="stack-form pricing-request-form" method="post" action="<%= formAction %>" enctype="multipart/form-data">
+      <%- include('../partials/csrf') %>
+
+      <div class="pricing-selected-summary" data-pricing-summary>
+        <span class="pricing-summary-label">Selected package:</span>
+        <strong data-summary-name><%= currentPlan ? currentPlan.name : '' %></strong>
+        <span class="pricing-summary-meta" data-summary-meta><%= currentPlan ? `${currentPlan.priceLabel} · ${currentPlan.duration}` : '' %></span>
+      </div>
+
+      <div class="pricing-form-grid">
+        <label class="pricing-field-wide">
+          <span>Package</span>
+          <select name="planId" required data-pricing-select>
+            <% for (const plan of activePlans) { %>
+              <option
+                value="<%= plan.id %>"
+                data-plan-name="<%= plan.name %>"
+                data-plan-price="<%= plan.priceLabel %>"
+                data-plan-duration="<%= plan.duration %>"
+                <%= currentPlan && plan.id === currentPlan.id ? 'selected' : '' %>
+              ><%= plan.name %> — <%= plan.priceLabel %> (<%= plan.duration %>)</option>
+            <% } %>
+          </select>
+        </label>
+
+        <label><span>First name</span><input name="firstName" required maxlength="100" autocomplete="given-name" value="<%= fieldVal('firstName') %>"></label>
+        <label><span>Last name</span><input name="lastName" required maxlength="100" autocomplete="family-name" value="<%= fieldVal('lastName') %>"></label>
+        <label><span>Business / Company name</span><input name="businessName" required maxlength="100" autocomplete="organization" value="<%= fieldVal('businessName') %>"></label>
+        <label><span>Email address</span><input name="email" type="email" required maxlength="254" autocomplete="email" value="<%= fieldVal('email') %>"></label>
+        <label><span>Phone / WhatsApp number</span><input name="phone" type="tel" required maxlength="25" autocomplete="tel" value="<%= fieldVal('phone') %>"></label>
+        <label><span>State</span><input name="state" required maxlength="100" value="<%= fieldVal('state') %>"></label>
+        <label><span>City</span><input name="city" required maxlength="100" value="<%= fieldVal('city') %>"></label>
+        <label><span>Payment reference / UTR / note (optional)</span><input name="paymentNote" maxlength="500" placeholder="UTR number, transaction note, or payment date" value="<%= fieldVal('paymentNote') %>"></label>
+
+        <div class="pricing-proof-box pricing-field-wide">
+          <label class="pricing-proof-field">
+            <span>Payment proof image — take photo with camera or upload screenshot (optional)</span>
+            <input type="file" name="paymentProof" accept="image/jpeg,image/png,image/webp" capture="environment" data-proof-input>
+            <small class="muted" data-proof-status>Capture with device camera or choose a JPG, PNG or WebP image (up to <%= site.attachmentSizeLabel %>).</small>
+          </label>
+        </div>
+      </div>
+
+      <div class="pricing-form-actions">
+        <button class="button" type="submit"><%= submitLabel %></button>
+      </div>
+    </form>
+  </section>
+  <% } %>
+</div>

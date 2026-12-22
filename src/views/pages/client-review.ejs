@@ -7,11 +7,24 @@
     <dl class="facts">
       <% for (const [label, value] of [
         ['Client', row.firstName + ' ' + row.lastName], ['Business', row.businessName], ['Email', row.email],
-        ['Phone', row.phone], ['Location', row.city + ', ' + row.state], ['Submitted by', row.submittedBy?.name || 'Former staff'],
+        ['Phone', row.phone], ['Location', row.city + ', ' + row.state],
+        ['Source', row.source === 'website' ? 'Public website (/pricing)' : 'Staff / Salesman'],
+        ['Submitted by', row.submittedBy?.name || (row.source === 'website' ? 'Public website visitor' : 'Former staff')],
+        ['Package', row.plan?.name ? `${row.plan.name} (${formatInrPrice(row.plan.priceMinor)} · ${row.plan.duration})` : ''],
+        ['Payment note', row.paymentNote],
         ['Call', row.calledAt ? 'Called' : 'Not logged'], ['Status', row.status], ['Account email', delivery?.status],
         ['Rejection reason', row.rejectionReason],
       ]) { if (value) { %><div><dt><%= label %></dt><dd><%= value %></dd></div><% } } %>
     </dl>
+    <% if (row.paymentProof?.filename) { %>
+      <div class="client-proof-review">
+        <div class="client-proof-review-head">
+          <h2>Uploaded payment proof</h2>
+          <a class="button secondary button-sm" href="/admin/client-requests/<%= row._id %>/proof" target="_blank" rel="noopener">Open full image ↗</a>
+        </div>
+        <img class="client-proof-preview" src="/admin/client-requests/<%= row._id %>/proof" alt="Payment proof uploaded for <%= row.firstName %> <%= row.lastName %>">
+      </div>
+    <% } %>
     <% if (error) { %><p class="form-error" role="alert"><%= error %></p><% } %>
     <% if (row.status === 'pending') { %>
       <div class="workspace-panels">

@@ -24,11 +24,41 @@ const sourceFields = {
   auto_city: 'city',
 };
 
+export const homeSectionMeta = [
+  ['stats', 'Live tender statistics', 'Summary metrics bar below hero search'],
+  ['closing', 'Closing soon tenders', 'Countdown tender cards closing soon'],
+  ['testimonials', 'Customer testimonials', 'Client quotes and company testimonials'],
+  ['howItWorks', 'How It Works', 'Four-step discovery and bid support guide'],
+  ['explore', 'Explore opportunities', 'Scrollable directory cards (categories, states, manual tracks)'],
+  ['seoIntro', 'Built for Indian businesses & suppliers', 'Overview copy and action links'],
+  ['faq', 'Frequently asked questions', 'Expandable tender & EMD FAQ accordion'],
+  ['support', 'Ready to win your next tender? (CTA)', 'Final callback and WhatsApp callout'],
+];
+export const defaultHomeSectionOrder = homeSectionMeta.map(([key]) => key);
+
+export function normalizeSectionOrder(raw, defaults = defaultHomeSectionOrder) {
+  const valid = new Set(defaults);
+  const items = Array.isArray(raw) ? raw : typeof raw === 'string' ? [raw] : [];
+  const seen = new Set();
+  const ordered = [];
+  for (const key of items) {
+    if (typeof key === 'string' && valid.has(key) && !seen.has(key)) {
+      seen.add(key);
+      ordered.push(key);
+    }
+  }
+  for (const key of defaults) {
+    if (!seen.has(key)) ordered.push(key);
+  }
+  return ordered;
+}
+
 export const exploreDefaults = {
   heading: 'Explore opportunities',
   intro: 'Find published tenders in the sectors and regions that matter to you.',
   ctaLabel: 'Search all tenders',
   ctaHref: '/tenders',
+  sectionOrder: defaultHomeSectionOrder,
   cards: [
     { title: 'By category', source: 'auto_category', limit: 20, itemsText: '' },
     { title: 'By state', source: 'auto_state', limit: 20, itemsText: '' },
@@ -70,6 +100,7 @@ const exploreSchema = z.object({
   intro: text('a section description', 400, true),
   ctaLabel: text('a button label', 70, true),
   ctaHref: link.refine(Boolean, 'Enter a section button link.'),
+  sectionOrder: z.array(z.string()).default(defaultHomeSectionOrder),
   cards: z.array(exploreCardSchema).min(1, 'Add at least one Explore card.'),
 });
 
@@ -115,6 +146,7 @@ function pageInput(body) {
     intro: stringValue(body.intro),
     ctaLabel: stringValue(body.ctaLabel),
     ctaHref: stringValue(body.ctaHref),
+    sectionOrder: normalizeSectionOrder(body.sectionOrder, defaultHomeSectionOrder),
     cards,
   };
   return { values, malformed };
@@ -122,7 +154,8 @@ function pageInput(body) {
 
 export async function readExploreConfig() {
   const record = await Content.findOne({ slug: exploreSlug, publishedAt: { $ne: null } }, 'servicePublished').lean();
-  return record?.servicePublished || exploreDefaults;
+  const stored = record?.servicePublished ? { ...exploreDefaults, ...record.servicePublished } : exploreDefaults;
+  return { ...stored, sectionOrder: normalizeSectionOrder(stored.sectionOrder, defaultHomeSectionOrder) };
 }
 
 export async function resolveExploreCards(config, visibility) {
@@ -149,9 +182,11 @@ export async function resolveExploreCards(config, visibility) {
 
 export async function loadExploreState() {
   const record = await Content.findOne({ slug: exploreSlug }, 'serviceDraft servicePublished serviceRevision publishedAt').lean();
+  const stored = record?.serviceDraft || record?.servicePublished;
+  const values = stored ? { ...exploreDefaults, ...stored } : exploreDefaults;
   return {
     record,
-    values: record?.serviceDraft || record?.servicePublished || exploreDefaults,
+    values: { ...values, sectionOrder: normalizeSectionOrder(values.sectionOrder, defaultHomeSectionOrder) },
     revision: record?.serviceRevision || 0,
     publishedAt: record?.publishedAt,
   };

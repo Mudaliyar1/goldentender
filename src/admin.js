@@ -21,7 +21,7 @@ export const contentTitles = { about: 'About', help: 'Help and FAQ', privacy: 'P
   'refund-policy': 'Refund policy', 'dpdp-policy': 'DPDP Act policy' };
 const editableContentTitles = { ...contentTitles, 'homepage-testimonials': 'Homepage testimonials' };
 export const reservedContentSlugs = new Set([
-  ...Object.keys(editableContentTitles), 'homepage-explore', 'homepage-faq', 'services', 'tenders', 'browse', 'contact', 'callback',
+  ...Object.keys(editableContentTitles), 'homepage-explore', 'homepage-faq', 'services', 'pricing', 'website-pricing', 'tenders', 'browse', 'contact', 'callback',
   'login', 'register', 'logout', 'recover', 'resend', 'reset', 'verify', 'verify-code',
   'unsubscribe', 'account', 'admin', 'super-admin', 'salesman', 'staff', 'staff-auth', 'staff-invite',
   'api', 'auth', 'assets', 'sitemaps', 'page-media', 'healthz', 'robots.txt', 'sitemap.xml', 'sitemap.txt',

@@ -2,10 +2,14 @@
   <header class="workspace-header">
     <h1><%= title %></h1>
     <div class="workspace-actions">
+      <a class="button secondary" href="/staff/pricing">Pricing &amp; packages</a>
       <% if (can('client-submit') && !person) { %><a class="button" href="/staff/clients/new">Add client request</a><% } %>
       <% if (person) { %><a class="button secondary" href="/admin/salesmen">Back to salesmen</a><% } %>
     </div>
   </header>
+  <% if (typeof submitted !== 'undefined' && submitted) { %>
+    <p class="notice" role="status">Client request submitted successfully.</p>
+  <% } %>
   <% if (person) { %>
     <p class="prose-copy">Employee <%= person.employeeId %> · <%= person.email %> · <%= person.phone %> · <%= person.city %>, <%= person.state %></p>
   <% } %>
@@ -26,11 +30,23 @@
     </form>
     <% if (!records.length) { %><p class="prose-copy">No client requests match.</p><% } else { %>
       <div class="table-wrap"><table>
-        <thead><tr><th scope="col">Client</th><th scope="col">Location</th><th scope="col">Submitted</th><th scope="col">Call</th><th scope="col">Status</th><th scope="col">Action</th></tr></thead>
+        <thead><tr><th scope="col">Client</th><th scope="col">Package</th><th scope="col">Location</th><th scope="col">Submitted</th><th scope="col">Call</th><th scope="col">Status</th><th scope="col">Action</th></tr></thead>
         <tbody>
           <% for (const row of records) { %><tr>
             <td><strong><%= row.firstName %> <%= row.lastName %></strong><br><%= row.businessName %><br><%= row.email %>
-              <br><a href="tel:<%= row.phone.replace(/[^+0-9]/g, '') %>"><%= row.phone %></a></td>
+              <br><a href="tel:<%= row.phone.replace(/[^+0-9]/g, '') %>"><%= row.phone %></a>
+              <% if (review) { %><br><small class="muted"><%= row.source === 'website' ? 'Via website' : 'Via staff' %></small><% } %>
+            </td>
+            <td>
+              <% if (row.plan?.name) { %>
+                <strong><%= row.plan.name %></strong><br><small class="muted"><%= formatInrPrice(row.plan.priceMinor) %> · <%= row.plan.duration %></small>
+              <% } else { %>
+                <span class="muted">—</span>
+              <% } %>
+              <% if (row.paymentProof?.filename) { %>
+                <br><a href="<%= review ? '/admin/client-requests/' + row._id + '/proof' : '/staff/clients/' + row._id + '/proof' %>" target="_blank" rel="noopener">Proof image ↗</a>
+              <% } %>
+            </td>
             <td><%= row.city %>, <%= row.state %></td>
             <td><%= new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeZone: 'Asia/Kolkata' }).format(row.createdAt) %></td>
             <td><%= row.calledAt ? 'Called' : 'Not logged' %></td>

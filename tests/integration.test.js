@@ -11,7 +11,7 @@ import { MemoryStore } from 'express-session';
 import { Secret, TOTP } from 'otpauth';
 import { createApp } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
-import { Attachment, AttendanceHoliday, AttendancePolicy, AttendanceSession, AttendanceShift, AttendanceShiftAssignment, Audit, BrandingVersion, ClientRequest, Content, Directory, Enquiry, ImportRun, Job, MediaAsset, migrateAccountRoles, migrateMfaPreferences, SavedSearch, SavedTender, SiteSettings, Tender, TrafficCounter, User } from '../src/db.js';
+import { Attachment, AttendanceHoliday, AttendancePolicy, AttendanceSession, AttendanceShift, AttendanceShiftAssignment, Audit, BrandingVersion, ClientRequest, Content, Directory, Enquiry, ImportRun, Job, MediaAsset, migrateAccountRoles, migrateMfaPreferences, SavedSearch, SavedTender, SiteSettings, Tender, ThemeVersion, TrafficCounter, User } from '../src/db.js';
 import { observeAttendance } from '../src/attendance-records.js';
 import { findAlertMatches, processMail, queueVerificationCode } from '../src/mail.js';
 import { readImport } from '../src/imports.js';
@@ -2827,4 +2827,299 @@ test('tender details display clear field labels and super admin manages dynamic 
   });
   await request(app).get('/').expect(200).expect(/Bidder FAQ/).expect(/Is GST registration needed\?/);
   await request(app).get('/help').expect(200).expect(/Is GST registration needed\?/);
+});
+
+test('pricing plans configuration, public and staff submissions with payment proof images, and admin review', async (t) => {
+  const app = createApp({ ...runtime.config, indexing: true, sitemapCacheMs: 0 }, { store: new MemoryStore() });
+  const rootUser = await testUser('pricing-root@example.org', 'superadmin');
+  const staffUser = await testUser('pricing-staff@example.org', 'staff');
+  const salesmanUser = await testUser('pricing-sales@example.org', 'salesman');
+  const adminUser = await testUser('pricing-admin@example.org', 'admin');
+  const root = request.agent(app);
+  const staff = request.agent(app);
+  const salesman = request.agent(app);
+  const admin = request.agent(app);
+  for (const [agent, user] of [[root, rootUser], [staff, staffUser], [salesman, salesmanUser], [admin, adminUser]]) {
+    assert.equal((await login(agent, user.email)).status, 303);
+  }
+
+  t.after(async () => {
+    const createdReqs = await ClientRequest.find({
+      email: { $in: ['pub-buyer@example.org', 'sales-buyer@example.org', 'newclient-buyer@example.org'] },
+    }).lean();
+    for (const row of createdReqs) {
+      if (row.client) await User.deleteOne({ _id: row.client });
+    }
+    await ClientRequest.deleteMany({ _id: { $in: createdReqs.map((r) => r._id) } });
+    await Job.deleteMany({ user: { $in: createdReqs.map((r) => r.client).filter(Boolean) } });
+    await Content.deleteOne({ slug: 'website-pricing' });
+  });
+
+  // Super admin configures packages in Website sections -> Pricing plans.
+  await staff.get('/admin/sections?tab=pricing').expect(403);
+  await root.get('/admin/sections?tab=pricing').expect(200).expect(/Pricing packages/);
+  await post(root, '/admin/sections?tab=pricing', '/admin/sections', {
+    tab: 'pricing',
+    revision: '0',
+    heading: 'Flexible tender packages',
+    intro: 'Pick a package and upload your payment screenshot.',
+    paymentInstructions: 'UPI: goldentender@upi | Send receipt below.',
+    cardId: ['growth-bid', 'hidden-tier'],
+    cardTitle: ['Growth Bid Plan', 'Hidden Legacy Tier'],
+    cardPrice: ['4999', '9999'],
+    cardDuration: ['6 Months', '1 Year'],
+    cardBadge: ['Most popular', 'Archived'],
+    cardActive: ['1', '0'],
+    cardDescription: ['Full search & bid review', 'Old plan not shown publicly'],
+    cardFeaturesText: ['Tender search\nDocument checklist', 'Legacy support'],
+    action: 'publish',
+  });
+
+  // Public pricing page lists active packages only (showcase only, no client onboarding/payment proof form).
+  const pubPage = await request(app).get('/pricing').expect(200);
+  assert.match(pubPage.text, /Flexible tender packages/);
+  assert.match(pubPage.text, /Growth Bid Plan/);
+  assert.match(pubPage.text, /6 Months/);
+  assert.match(pubPage.text, /4,999/);
+  assert.doesNotMatch(pubPage.text, /Hidden Legacy Tier/);
+  assert.doesNotMatch(pubPage.text, /pricing-request-form|name="paymentProof"/);
+  assert.match(pubPage.text, /OfferCatalog/);
+  await request(app).get('/sitemap.xml').expect(200).expect(/\/pricing<\/loc>/);
+
+  // All dashboards (salesman, staff, admin, superadmin) have access to /staff/pricing without the called checkbox.
+  for (const agent of [salesman, staff, admin, root]) {
+    const dashPricing = await agent.get('/staff/pricing').expect(200).expect(/Growth Bid Plan/).expect(/href="\/staff\/pricing"/);
+    assert.doesNotMatch(dashPricing.text, /I called this client/);
+  }
+  await salesman.get('/salesman').expect(200).expect(/href="\/staff\/pricing"/);
+  await salesman.get('/staff/clients/new').expect(200).expect((res) => assert.doesNotMatch(res.text, /I called this client/));
+
+  // Reject non-image payment proof upload on /staff/pricing with 422.
+  const salesPricing = await salesman.get('/staff/pricing').expect(200);
+  const badRes = await salesman.post('/staff/pricing')
+    .field('_csrf', csrfToken(salesPricing.text))
+    .field('planId', 'growth-bid')
+    .field('firstName', 'Bad')
+    .field('lastName', 'Proof')
+    .field('businessName', 'Bad Co')
+    .field('email', 'bad-proof@example.org')
+    .field('phone', '+91 9876543210')
+    .field('state', 'Gujarat')
+    .field('city', 'Ahmedabad')
+    .attach('paymentProof', Buffer.from('not-an-image'), 'receipt.txt')
+    .expect(422);
+  assert.match(badRes.text, /JPG, PNG or WebP/i);
+
+  // Staff/Admin submits a client + PNG payment proof from /staff/pricing without ticking any call checkbox.
+  const pngBuffer = await sharp({ create: { width: 24, height: 24, channels: 3, background: { r: 245, g: 160, b: 0 } } }).png().toBuffer();
+  const staffPricing = await staff.get('/staff/pricing').expect(200);
+  const staffSubmit = await staff.post('/staff/pricing')
+    .field('_csrf', csrfToken(staffPricing.text))
+    .field('planId', 'growth-bid')
+    .field('firstName', 'Aarav')
+    .field('lastName', 'Patel')
+    .field('businessName', 'Patel Infra Pvt Ltd')
+    .field('email', 'pub-buyer@example.org')
+    .field('phone', '+91 9825012345')
+    .field('state', 'Gujarat')
+    .field('city', 'Ahmedabad')
+    .field('paymentNote', 'UTR123456789')
+    .attach('paymentProof', pngBuffer, 'upi-receipt.png')
+    .expect(303);
+  assert.equal(staffSubmit.headers.location, '/staff/clients?submitted=1');
+
+  const staffRecord = await ClientRequest.findOne({ email: 'pub-buyer@example.org' }).lean();
+  assert.ok(staffRecord);
+  assert.equal(staffRecord.source, 'staff');
+  assert.equal(String(staffRecord.submittedBy), String(staffUser._id));
+  assert.equal(staffRecord.plan.name, 'Growth Bid Plan');
+  assert.equal(staffRecord.plan.priceMinor, 499900);
+  assert.equal(staffRecord.plan.duration, '6 Months');
+  assert.equal(staffRecord.paymentNote, 'UTR123456789');
+  assert.equal(staffRecord.paymentProof.mediaType, 'image/png');
+
+  // Salesman submits a client + JPG payment proof directly from /staff/pricing.
+  const jpgBuffer = await sharp({ create: { width: 20, height: 20, channels: 3, background: { r: 37, g: 37, b: 37 } } }).jpeg().toBuffer();
+  const salesSubmit = await salesman.post('/staff/pricing')
+    .field('_csrf', csrfToken(salesPricing.text))
+    .field('planId', 'growth-bid')
+    .field('firstName', 'Meera')
+    .field('lastName', 'Shah')
+    .field('businessName', 'Shah Electricals')
+    .field('email', 'sales-buyer@example.org')
+    .field('phone', '+91 9825098765')
+    .field('state', 'Maharashtra')
+    .field('city', 'Pune')
+    .field('paymentNote', 'Cash / UPI camera snap')
+    .attach('paymentProof', jpgBuffer, 'camera-photo.jpg')
+    .expect(303);
+  assert.equal(salesSubmit.headers.location, '/salesman?submitted=1');
+
+  const salesRecord = await ClientRequest.findOne({ email: 'sales-buyer@example.org' }).lean();
+  assert.ok(salesRecord);
+  assert.equal(salesRecord.source, 'staff');
+  assert.equal(String(salesRecord.submittedBy), String(salesmanUser._id));
+  assert.equal(salesRecord.plan.planId, 'growth-bid');
+  assert.equal(salesRecord.calledAt, null);
+  await salesman.get(`/staff/clients/${salesRecord._id}/proof`).expect(200).expect('Content-Type', /image\/jpeg/);
+  await staff.get(`/staff/clients/${salesRecord._id}/proof`).expect(404);
+
+  // Admin reviews submitted request and previews uploaded payment proof image.
+  const reviewPage = await admin.get(`/admin/client-requests/${staffRecord._id}`).expect(200);
+  assert.match(reviewPage.text, /Growth Bid Plan/);
+  assert.match(reviewPage.text, /UTR123456789/);
+  assert.match(reviewPage.text, new RegExp(`/admin/client-requests/${staffRecord._id}/proof`));
+  await admin.get(`/admin/client-requests/${staffRecord._id}/proof`).expect(200).expect('Content-Type', /image\/png/);
+
+  // Admin approves client request.
+  await post(admin, `/admin/client-requests/${staffRecord._id}`, `/admin/client-requests/${staffRecord._id}`, {
+    action: 'approve',
+    password: 'ClientPass123',
+  });
+  const approvedUser = await User.findOne({ email: 'pub-buyer@example.org' }).lean();
+  assert.ok(approvedUser);
+  assert.equal(approvedUser.role, 'user');
+});
+
+test('home and services section order editing and website theme, fonts, versions and default reset', async (t) => {
+  const app = createApp(runtime.config, { store: new MemoryStore() });
+  const rootUser = await testUser('theme-root@example.org', 'superadmin');
+  const root = request.agent(app);
+  assert.equal((await login(root, rootUser.email)).status, 303);
+
+  t.after(async () => {
+    await Content.deleteMany({ slug: { $in: ['homepage-explore', 'services'] } });
+    await ThemeVersion.deleteMany({ actor: rootUser._id });
+    await SiteSettings.updateOne({ _id: 'site' }, {
+      $unset: {
+        themeFontFamily: '', themeGoogleFont: '', themeFontUrl: '',
+        themeBgColor: '', themeTextColor: '', themeCardColor: '',
+        themeBtnBgColor: '', themeBtnTextColor: '', themeBtnColor: '',
+      },
+    });
+  });
+
+  // 1. Reorder Services page sections so scrollable directory cards appear ABOVE "How we can help".
+  await post(root, '/admin/sections?tab=services', '/admin/sections', {
+    tab: 'services',
+    revision: '0',
+    heading: 'Reordered Services',
+    intro: 'Custom ordered sections.',
+    sectionOrder: ['explore', 'cards', 'callout'],
+    cardsHeading: 'How we can help',
+    cardTitle: ['Bid Consulting'],
+    cardDescription: ['Complete documentation support.'],
+    cardLabel: ['View'],
+    cardHref: ['/tenders'],
+    exploreHeading: 'Service Directory First',
+    exploreIntro: 'Scrollable directory.',
+    exploreCardTitle: ['Custom Sector'],
+    exploreCardSource: ['manual'],
+    exploreCardLimit: ['10'],
+    exploreCardItemsText: ['Roads & Highways | /tenders?q=Roads'],
+    calloutHeading: 'Contact us',
+    calloutText: 'Talk to our team.',
+    calloutLabel: 'Callback',
+    calloutHref: '/callback',
+    action: 'publish',
+  });
+  const servicesRes = await request(app).get('/services').expect(200);
+  assert.ok(servicesRes.text.indexOf('Service Directory First') < servicesRes.text.indexOf('How we can help'));
+
+  // 2. Reorder Homepage sections so "Ready to win your next tender?" CTA appears before "How It Works".
+  await post(root, '/admin/sections?tab=explore', '/admin/sections', {
+    tab: 'explore',
+    revision: '0',
+    heading: 'Explore opportunities',
+    intro: 'Live tenders.',
+    ctaLabel: 'Search all tenders',
+    ctaHref: '/tenders',
+    sectionOrder: ['stats', 'support', 'explore', 'howItWorks', 'closing', 'testimonials', 'seoIntro', 'faq'],
+    cardTitle: ['Manual Track'],
+    cardSource: ['manual'],
+    cardLimit: ['10'],
+    cardItemsText: ['Solar | /tenders?q=Solar'],
+    action: 'publish',
+  });
+  const homeRes = await request(app).get('/').expect(200);
+  assert.ok(homeRes.text.indexOf('Ready to win your next tender?') < homeRes.text.indexOf('How It Works'));
+
+  // 3. Configure website font + colors, save named theme version, switch palettes, restore version, and reset to defaults.
+  await root.get('/admin/settings?tab=theme').expect(200).expect(/Website font &amp; colors/).expect(/Restore default theme/);
+  const currentRev = String((await SiteSettings.findById('site').lean())?.revision || 0);
+  await post(root, '/admin/settings?tab=theme', '/admin/settings/theme', {
+    revision: currentRev,
+    themeFontFamily: 'Poppins',
+    themeGoogleFont: 'on',
+    themeFontUrl: '',
+    themeBgColor: '#F7F8FC',
+    themeTextColor: '#111827',
+    themeCardColor: '#E5E7EB',
+    themeBtnBgColor: '#0F766E',
+    themeBtnTextColor: '#FFFFFF',
+    themeBtnColor: '#0D9488',
+  });
+  const cssOne = await request(app).get('/assets/site-brand.css').expect(200);
+  assert.match(cssOne.text, /--color-paper:#F7F8FC/);
+  assert.match(cssOne.text, /--color-ink:#111827/);
+  assert.match(cssOne.text, /--color-card:#E5E7EB/);
+  assert.match(cssOne.text, /--color-btn-bg:#0F766E/);
+  assert.match(cssOne.text, /--color-btn-text:#FFFFFF/);
+  assert.match(cssOne.text, /--color-btn-border:#0D9488/);
+  assert.match(cssOne.text, /--font-sans:"Poppins"/);
+  await request(app).get('/').expect(200).expect(/https:\/\/fonts\.googleapis\.com\/css2\?family=Poppins:wght@400;500;600;700&amp;display=swap/);
+
+  const rev2 = String((await SiteSettings.findById('site').lean())?.revision || 0);
+  await post(root, '/admin/settings?tab=theme', '/admin/settings/theme/versions', {
+    revision: rev2,
+    versionName: 'Ocean Teal',
+    themeFontFamily: 'Poppins',
+    themeGoogleFont: 'on',
+    themeFontUrl: '',
+    themeBgColor: '#F7F8FC',
+    themeTextColor: '#111827',
+    themeCardColor: '#E5E7EB',
+    themeBtnBgColor: '#0F766E',
+    themeBtnTextColor: '#FFFFFF',
+    themeBtnColor: '#0D9488',
+  });
+  const savedTheme = await ThemeVersion.findOne({ name: 'Ocean Teal' }).lean();
+  assert.ok(savedTheme);
+
+  // Switch active theme to another color & font.
+  await post(root, '/admin/settings?tab=theme', '/admin/settings/theme', {
+    revision: rev2,
+    themeFontFamily: 'Roboto',
+    themeGoogleFont: 'on',
+    themeFontUrl: '',
+    themeBgColor: '#FFFDF7',
+    themeTextColor: '#1E293B',
+    themeCardColor: '#F1F5F9',
+    themeBtnBgColor: '#1D4ED8',
+    themeBtnTextColor: '#FFFFFF',
+    themeBtnColor: '#1E40AF',
+  });
+  await request(app).get('/assets/site-brand.css').expect(200).expect(/--color-btn-bg:#1D4ED8/).expect(/--font-sans:"Roboto"/);
+
+  // Switch back to saved version "Ocean Teal".
+  const rev3 = String((await SiteSettings.findById('site').lean())?.revision || 0);
+  await post(root, '/admin/settings?tab=theme', `/admin/settings/theme/versions/${savedTheme._id}/restore`, { revision: rev3 });
+  await request(app).get('/assets/site-brand.css').expect(200).expect(/--color-btn-bg:#0F766E/).expect(/--font-sans:"Poppins"/);
+
+  // Restore to default theme.
+  const rev4 = String((await SiteSettings.findById('site').lean())?.revision || 0);
+  await post(root, '/admin/settings?tab=theme', '/admin/settings/theme/reset', { revision: rev4 });
+  const cssReset = await request(app).get('/assets/site-brand.css').expect(200);
+  assert.match(cssReset.text, /--color-paper:#FFFFFF/);
+  assert.match(cssReset.text, /--color-ink:#252525/);
+  assert.match(cssReset.text, /--color-card:#F2F3F5/);
+  assert.match(cssReset.text, /--color-btn-bg:#F5A000/);
+  assert.match(cssReset.text, /--color-btn-text:#252525/);
+  assert.match(cssReset.text, /--font-sans:"Inter"/);
+  const resetHome = await request(app).get('/').expect(200);
+  assert.doesNotMatch(resetHome.text, /fonts\.googleapis\.com/);
+
+  // Delete saved theme version.
+  await post(root, '/admin/settings?tab=theme', `/admin/settings/theme/versions/${savedTheme._id}/delete`, { confirm: 'yes' });
+  assert.equal(await ThemeVersion.exists({ _id: savedTheme._id }), null);
 });

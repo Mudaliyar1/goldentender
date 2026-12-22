@@ -1,14 +1,22 @@
 import { z } from 'zod';
 import { Content } from './db.js';
-import { exploreCardSchema, parseExploreCards } from './explore.js';
+import { exploreCardSchema, normalizeSectionOrder, parseExploreCards } from './explore.js';
 import { urlSafe } from './tenders.js';
 import { auditable, workspaceError } from './workspace-data.js';
 
 const slug = 'services';
 
+export const serviceSectionMeta = [
+  ['cards', 'Service cards ("How we can help")', 'Main service cards grid and action links'],
+  ['explore', 'Scrollable directory cards', 'Auto/manual scrolling directory tables'],
+  ['callout', 'Contact section', 'Bottom callout heading and CTA button'],
+];
+export const defaultServiceSectionOrder = serviceSectionMeta.map(([key]) => key);
+
 export const serviceDefaults = {
   heading: 'Tender discovery and support.',
   intro: 'Explore the tools and services that help your business discover relevant procurement opportunities, review tender information and stay organized.',
+  sectionOrder: defaultServiceSectionOrder,
   cardsHeading: 'How we can help',
   cards: [
     { title: 'Tender discovery', description: 'Find published procurement notices using keyword and reference search, with filters for departments, categories, locations and closing dates.', linkLabel: 'Explore tenders', linkHref: '/tenders' },
@@ -43,6 +51,7 @@ const cardSchema = z.object({
 const serviceSchema = z.object({
   heading: text('a page heading', 120, true),
   intro: text('an introduction', 600, true),
+  sectionOrder: z.array(z.string()).default(defaultServiceSectionOrder),
   cardsHeading: text('a services section heading', 100, true),
   cards: z.array(cardSchema),
   exploreHeading: text('a directory section heading', 120),
@@ -71,7 +80,9 @@ function pageInput(body) {
   }));
   const parsedExplore = parseExploreCards(body, 'exploreCard');
   const values = {
-    heading: stringValue(body.heading), intro: stringValue(body.intro), cardsHeading: stringValue(body.cardsHeading), cards,
+    heading: stringValue(body.heading), intro: stringValue(body.intro),
+    sectionOrder: normalizeSectionOrder(body.sectionOrder, defaultServiceSectionOrder),
+    cardsHeading: stringValue(body.cardsHeading), cards,
     exploreHeading: stringValue(body.exploreHeading),
     exploreIntro: stringValue(body.exploreIntro),
     exploreCards: parsedExplore.cards,
@@ -85,15 +96,17 @@ function pageInput(body) {
 
 export async function readServices() {
   const record = await Content.findOne({ slug, publishedAt: { $ne: null } }, 'servicePublished').lean();
-  return record?.servicePublished ? { ...serviceDefaults, ...record.servicePublished } : serviceDefaults;
+  const stored = record?.servicePublished ? { ...serviceDefaults, ...record.servicePublished } : serviceDefaults;
+  return { ...stored, sectionOrder: normalizeSectionOrder(stored.sectionOrder, defaultServiceSectionOrder) };
 }
 
 export async function loadServicesState() {
   const record = await Content.findOne({ slug }, 'serviceDraft servicePublished serviceRevision publishedAt').lean();
   const stored = record?.serviceDraft || record?.servicePublished;
+  const values = stored ? { ...serviceDefaults, ...stored } : serviceDefaults;
   return {
     record,
-    values: stored ? { ...serviceDefaults, ...stored } : serviceDefaults,
+    values: { ...values, sectionOrder: normalizeSectionOrder(values.sectionOrder, defaultServiceSectionOrder) },
     revision: record?.serviceRevision || 0,
     publishedAt: record?.publishedAt,
   };

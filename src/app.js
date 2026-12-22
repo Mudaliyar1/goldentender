@@ -66,7 +66,9 @@ export function createApp(config, options = {}) {
     next();
   });
   app.use(helmet({
-    contentSecurityPolicy: { directives: { defaultSrc: ["'self'"], scriptSrc: ["'self'"], styleSrc: ["'self'"],
+    contentSecurityPolicy: { directives: { defaultSrc: ["'self'"], scriptSrc: ["'self'"],
+      styleSrc: ["'self'", 'https://fonts.googleapis.com'],
+      fontSrc: ["'self'", 'https://fonts.gstatic.com'],
       imgSrc: ["'self'"], objectSrc: ["'none'"],
       formAction: config.googleClientId ? ["'self'", 'https://accounts.google.com'] : ["'self'"],
       frameAncestors: ["'none'"],
@@ -151,7 +153,7 @@ export function createApp(config, options = {}) {
     return browserPage ? pageLimit(req, res, next) : next();
   });
   app.use((req, res, next) => {
-    const richForm = req.method === 'POST' && /^\/admin\/(?:explore|services|sections)\/?$/i.test(req.path);
+    const richForm = req.method === 'POST' && /^\/admin\/(?:explore|services|sections|pricing)\/?$/i.test(req.path);
     return express.urlencoded({ extended: false, limit: richForm ? '512kb' : '48kb', parameterLimit: richForm ? 5000 : 150 })(req, res, next);
   });
   const store = options.store || MongoStore.create({ client: mongoose.connection.getClient(), dbName: config.database,
@@ -185,7 +187,7 @@ export function createApp(config, options = {}) {
   });
   app.use(unsubscribeRouter(config));
   app.use((req, res, next) => {
-    const staffUpload = /^\/admin\/(?:imports|settings\/(?:logo|wordmark)|content\/(?:create|[a-z0-9-]+\/media)|tenders\/(?:new|[a-f0-9]{24}(?:\/documents)?))\/?$/i.test(req.path);
+    const staffUpload = /^\/(?:staff\/(?:pricing|clients\/new)|admin\/(?:imports|settings\/(?:logo|wordmark)|content\/(?:create|[a-z0-9-]+\/media)|tenders\/(?:new|[a-f0-9]{24}(?:\/documents)?)))\/?$/i.test(req.path);
     if (req.method === 'POST' && staffUpload && req.is('multipart/form-data')) return next();
     csrf(req, res, next);
   });

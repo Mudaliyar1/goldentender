@@ -685,3 +685,205 @@ if (!reducedMotion.matches && document.querySelector('[data-auto-scroll]')) {
   };
   window.requestAnimationFrame(stepAutoScroll);
 }
+
+// Package selection cards & payment proof file feedback on public and workspace pricing pages.
+const planSelect = document.querySelector('[data-pricing-select]');
+const planButtons = [...document.querySelectorAll('[data-select-plan]')];
+const planCards = [...document.querySelectorAll('[data-pricing-card]')];
+if (planSelect && planCards.length) {
+  const summaryName = document.querySelector('[data-summary-name]');
+  const summaryMeta = document.querySelector('[data-summary-meta]');
+  const requestSection = document.getElementById('pricing-request-form');
+  const syncSelectedPlan = (planId, { scroll = false } = {}) => {
+    if (!planId) return;
+    planSelect.value = planId;
+    for (const card of planCards) {
+      const active = card.dataset.pricingCard === planId;
+      card.classList.toggle('is-selected', active);
+      const btn = card.querySelector('[data-select-plan]');
+      if (btn) {
+        btn.textContent = active ? 'Selected package' : 'Select package';
+        btn.classList.toggle('secondary', !active);
+      }
+    }
+    const option = planSelect.options[planSelect.selectedIndex];
+    if (option && summaryName && summaryMeta) {
+      summaryName.textContent = option.dataset.planName || option.textContent;
+      summaryMeta.textContent = [option.dataset.planPrice, option.dataset.planDuration].filter(Boolean).join(' · ');
+    }
+    if (scroll && requestSection) {
+      requestSection.scrollIntoView({ behavior: reducedMotion.matches ? 'auto' : 'smooth', block: 'start' });
+      const firstInput = requestSection.querySelector('input[name="firstName"]');
+      if (firstInput) window.setTimeout(() => firstInput.focus({ preventScroll: true }), 180);
+    }
+  };
+  for (const button of planButtons) {
+    button.addEventListener('click', () => syncSelectedPlan(button.dataset.selectPlan, { scroll: true }));
+  }
+  planSelect.addEventListener('change', () => syncSelectedPlan(planSelect.value));
+  syncSelectedPlan(planSelect.value);
+}
+
+for (const proofInput of document.querySelectorAll('[data-proof-input]')) {
+  const statusEl = proofInput.closest('label')?.querySelector('[data-proof-status]');
+  if (!statusEl) continue;
+  const defaultHint = statusEl.textContent;
+  proofInput.addEventListener('change', () => {
+    const file = proofInput.files?.[0];
+    if (!file) {
+      statusEl.textContent = defaultHint;
+      return;
+    }
+    const sizeKb = Math.max(1, Math.round(file.size / 1024));
+    const sizeLabel = sizeKb >= 1024 ? `${(sizeKb / 1024).toFixed(1)} MB` : `${sizeKb} KB`;
+    statusEl.textContent = `Selected image: ${file.name} (${sizeLabel})`;
+  });
+}
+
+// Reorder Homepage & Services page sections up or down cleanly.
+for (const orderEditor of document.querySelectorAll('[data-order-editor]')) {
+  const list = orderEditor.querySelector('[data-order-list]');
+  if (!list) continue;
+  const syncOrder = () => {
+    const rows = [...list.querySelectorAll('[data-order-item]')];
+    rows.forEach((row, index) => {
+      const num = row.querySelector('[data-order-number]');
+      if (num) num.textContent = String(index + 1);
+      const up = row.querySelector('[data-order-move="up"]');
+      const down = row.querySelector('[data-order-move="down"]');
+      if (up) up.disabled = index === 0;
+      if (down) down.disabled = index === rows.length - 1;
+    });
+  };
+  list.addEventListener('click', (event) => {
+    const btn = event.target.closest('button[data-order-move]');
+    if (!btn) return;
+    const row = btn.closest('[data-order-item]');
+    if (!row) return;
+    if (btn.dataset.orderMove === 'up' && row.previousElementSibling) row.previousElementSibling.before(row);
+    else if (btn.dataset.orderMove === 'down' && row.nextElementSibling) row.nextElementSibling.after(row);
+    syncOrder();
+  });
+  syncOrder();
+}
+
+// Website theme editor: sync color pickers with hex inputs and live-update theme preview.
+const themeEditor = document.querySelector('[data-theme-editor]');
+if (themeEditor) {
+  const preview = themeEditor.querySelector('[data-theme-preview]');
+  const card = themeEditor.querySelector('[data-theme-preview-card]');
+  const heading = themeEditor.querySelector('[data-theme-preview-heading]');
+  const text = themeEditor.querySelector('[data-theme-preview-text]');
+  const btn = themeEditor.querySelector('[data-theme-preview-btn]');
+  const fontInput = themeEditor.querySelector('[data-theme-font]');
+  const hexValue = (key, fallback) => {
+    const raw = themeEditor.querySelector(`[data-color-hex="${key}"]`)?.value?.trim() || '';
+    return /^#[0-9A-Fa-f]{6}$/.test(raw) ? raw.toUpperCase() : fallback;
+  };
+  const syncThemePreview = () => {
+    const bg = hexValue('themeBgColor', '#FFFFFF');
+    const ink = hexValue('themeTextColor', '#252525');
+    const cardBg = hexValue('themeCardColor', '#F2F3F5');
+    const btnBg = hexValue('themeBtnBgColor', '#F5A000');
+    const btnText = hexValue('themeBtnTextColor', '#252525');
+    const btnBorder = hexValue('themeBtnColor', '#F5A000');
+    const fontName = fontInput?.value?.trim().replace(/[^A-Za-z0-9 ,'"-]/g, '') || 'Inter';
+    if (preview) {
+      preview.style.backgroundColor = bg;
+      preview.style.fontFamily = `"${fontName}", "Inter", system-ui, sans-serif`;
+    }
+    if (card) card.style.backgroundColor = cardBg;
+    if (heading) heading.style.color = ink;
+    if (text) text.style.color = ink;
+    if (btn) {
+      btn.style.backgroundColor = btnBg;
+      btn.style.color = btnText;
+      btn.style.borderColor = btnBorder;
+    }
+  };
+  for (const picker of themeEditor.querySelectorAll('[data-color-picker]')) {
+    const key = picker.dataset.colorPicker;
+    const hex = themeEditor.querySelector(`[data-color-hex="${key}"]`);
+    if (!hex) continue;
+    picker.addEventListener('input', () => {
+      hex.value = picker.value.toUpperCase();
+      syncThemePreview();
+    });
+    hex.addEventListener('input', () => {
+      if (/^#[0-9A-Fa-f]{6}$/.test(hex.value.trim())) picker.value = hex.value.trim();
+      syncThemePreview();
+    });
+  }
+  fontInput?.addEventListener('input', syncThemePreview);
+  syncThemePreview();
+
+  const browser = themeEditor.querySelector('[data-google-fonts-browser]');
+  if (browser && fontInput) {
+    const searchInput = browser.querySelector('[data-font-search]');
+    const categorySelect = browser.querySelector('[data-font-category]');
+    const fontSelect = browser.querySelector('[data-font-directory]');
+    const countEl = browser.querySelector('[data-font-count]');
+    const googleToggle = themeEditor.querySelector('[data-theme-google-toggle]');
+    const datalist = document.getElementById('theme-font-suggestions');
+    let catalog = [...fontSelect.options].map((option) => ({ f: option.value, c: '' }));
+
+    const loadPreviewFontStylesheet = (fontName) => {
+      const clean = (fontName || '').trim();
+      if (!clean || ['inter', 'system ui', 'system-ui', 'arial', 'georgia'].includes(clean.toLowerCase())) return;
+      let link = document.querySelector('link[data-theme-preview-font]');
+      if (!link) {
+        link = document.createElement('link');
+        link.rel = 'stylesheet';
+        link.dataset.themePreviewFont = '1';
+        document.head.appendChild(link);
+      }
+      link.href = `https://fonts.googleapis.com/css2?family=${encodeURIComponent(clean)}:wght@400;500;600;700&display=swap`;
+    };
+
+    const renderFontsList = () => {
+      const q = (searchInput?.value || '').trim().toLowerCase();
+      const cat = categorySelect?.value || '';
+      const filtered = catalog.filter((item) => (!cat || item.c === cat) && (!q || item.f.toLowerCase().includes(q)));
+      const frag = document.createDocumentFragment();
+      const current = fontInput.value.trim().toLowerCase();
+      for (const item of filtered) {
+        const opt = document.createElement('option');
+        opt.value = item.f;
+        opt.textContent = item.c ? `${item.f} (${item.c})` : item.f;
+        if (item.f.toLowerCase() === current) opt.selected = true;
+        frag.appendChild(opt);
+      }
+      fontSelect.replaceChildren(frag);
+      if (countEl) countEl.textContent = `${filtered.length.toLocaleString('en-IN')} Google Fonts shown`;
+    };
+
+    fontSelect.addEventListener('change', () => {
+      const picked = fontSelect.value;
+      if (!picked) return;
+      fontInput.value = picked;
+      if (googleToggle) googleToggle.checked = !['inter', 'system ui', 'system-ui'].includes(picked.toLowerCase());
+      loadPreviewFontStylesheet(picked);
+      syncThemePreview();
+    });
+    searchInput?.addEventListener('input', renderFontsList);
+    categorySelect?.addEventListener('change', renderFontsList);
+
+    window.fetch('/assets/google-fonts.json', { cache: 'force-cache' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((fonts) => {
+        if (!Array.isArray(fonts) || !fonts.length) return;
+        catalog = fonts;
+        renderFontsList();
+        if (datalist) {
+          const dataFrag = document.createDocumentFragment();
+          for (const item of fonts) {
+            const opt = document.createElement('option');
+            opt.value = item.f;
+            dataFrag.appendChild(opt);
+          }
+          datalist.replaceChildren(dataFrag);
+        }
+      })
+      .catch(() => { /* Keep built-in curated font suggestions when offline. */ });
+  }
+}
