@@ -1,22 +1,22 @@
 import { Router } from 'express';
 import multer from 'multer';
-import { accountRoles, Attachment, Content, Directory, Enquiry, ImportRun, Tender, User } from './db.js';
+import { accountRoles, Attachment, Content, Enquiry, ImportRun, Tender, User } from './db.js';
 import { buildExportFile, buildTemplateFile, commitImport, importColumns, maxUpload, previewImport } from './imports.js';
 import { can, csrf, objectId, permit, requireUser } from './security.js';
 import { guard, runImport } from './traffic.js';
 import { staffAccessRouter } from './staff-access.js';
-import { activeWindow, clean, cleanupExpiredTenders, directoryKinds, formatDateTimeInput, localDay, oldWindow, parseTender, slugify, tenderInputs, urlSafe } from './tenders.js';
+import { activeWindow, clean, cleanupExpiredTenders, formatDateTimeInput, localDay, oldWindow, parseTender, slugify, tenderInputs } from './tenders.js';
 import { attachmentFields, attachmentRouter, commitContentMediaStaging, contentUploads, discardAttachments, formatAttachmentSize, prepareAttachments, purgeContentMediaFiles, purgeTenderData, saveAttachments, tenderUploads } from './attachments.js';
 import { invalidateSeoCache } from './seo.js';
 import { registerCategoryRoutes, tenderCategorySuggestions } from './categories.js';
-import { deptCatalog, deptErrors, deptKind, ensureDepts, registerDeptRoutes } from './depts.js';
+import { deptCatalog, deptErrors, ensureDepts, registerDeptRoutes } from './depts.js';
 import { auditable, registerDeleteRoutes, taxonomyLock } from './workspace-data.js';
 import { registerSiteSettings } from './site-settings.js';
 import { registerSectionRoutes } from './sections.js';
 import { registerSubscriberRoutes } from './subscribers.js';
 import { allocateTenderReference, createPublicSlug, previewTenderReference, refreshTenderReference } from './tender-references.js';
 import { registerAuditRoutes } from './audit.js';
-import { accountControls, buildTenderControls, byName, byTime, contentControls, directoryControls, enquiryControls,
+import { accountControls, buildTenderControls, byName, byTime, contentControls, enquiryControls,
   importControls, importRowControls, listPage, workspaceFilter } from './workspace-filters.js';
 
 export const contentTitles = { help: 'Help and FAQ', privacy: 'Privacy', terms: 'Terms', disclaimer: 'Disclaimer',
@@ -45,8 +45,6 @@ export function parseTestimonials(body) {
 
 const enquiriesStates = ['new', 'in-progress', 'resolved'];
 const tendersStates = { publish: 'published', unpublish: 'draft', archive: 'archived' };
-const directoryTypes = Object.keys(directoryKinds).filter((kind) => ![deptKind, 'category', 'subcategory'].includes(kind));
-const directoryOnly = { kind: { $in: directoryTypes } };
 const enquiryStaff = { role: { $in: ['staff', 'admin', 'superadmin'] }, $or: [
   { role: 'superadmin' }, { featurePermissions: 'enquiries' },
   { featurePermissions: { $exists: false }, staffDuty: { $ne: 'tenders' } },
@@ -59,7 +57,6 @@ export function adminRouter(config) {
   const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: maxUpload, files: 1, fields: 1, parts: 3 } });
   const tenderAccess = permit('tenders');
   const importAccess = permit('imports');
-  const directoryAccess = permit('directory');
   const enquiryAccess = permit('enquiries');
   const accountAccess = permit('accounts');
   const contentAccess = permit('content');
@@ -80,8 +77,6 @@ export function adminRouter(config) {
       return () => discardAttachments(removedAttachments);
     },
   });
-  registerDeleteRoutes(router, { path: '/directory', model: Directory, permission: directoryAccess, name: 'directory entry',
-    action: 'directory', base: directoryOnly });
   registerDeleteRoutes(router, { path: '/enquiries', model: Enquiry, permission: enquiryAccess, name: 'enquiry', action: 'enquiry' });
   router.get('/tenders', tenderAccess, async (req, res) => {
     await cleanupExpiredTenders();
@@ -325,36 +320,6 @@ export function adminRouter(config) {
     if (!run) return missing(res);
     res.redirect(303, `/admin/imports/${req.params.id}`);
   }));
-
-  router.get('/directory', directoryAccess, async (req, res) => {
-    const { panel, filter, values } = workspaceFilter(req.query, '/admin/directory', directoryControls(directoryTypes), directoryOnly);
-    const results = await listPage({ model: Directory, filter, fields: 'kind name parent url',
-      sort: !values.sort || values.sort === 'name' ? { kind: 1, ...byName('name') } : byTime('updatedAt', values.sort), query: req.query, panel });
-    res.page('admin-directory', { title: 'Tender directory',
-      ...results, workspaceFilters: panel, kinds: directoryTypes });
-  });
-  router.post('/directory', directoryAccess, async (req, res) => {
-    const kind = clean(req.body.kind);
-    const name = clean(req.body.name);
-    const parent = clean(req.body.parent);
-    const url = clean(req.body.url, 1000);
-    const id = req.body.id;
-    const slug = slugify(name);
-    if ((id && !objectId(id)) || !directoryTypes.includes(kind) || !slug || (url && !urlSafe(url))) return invalid(res, 'Enter a valid type, name and URL.');
-    try {
-      const target = await auditable(req, 'directory.saved', async (session) => {
-        const data = { kind, name, slug, parent, url };
-        const filter = id ? { ...directoryOnly, _id: id } : { kind, slug };
-        const record = await Directory.findOneAndUpdate(filter, { $set: data }, { upsert: !id, returnDocument: 'after', session });
-        return record?._id;
-      });
-      if (!target) return missing(res);
-    } catch (error) {
-      if (error.code !== 11000) throw error;
-      return invalid(res, 'This directory name already exists for the selected type.');
-    }
-    res.redirect(303, '/admin/directory');
-  });
 
   router.get('/enquiries', enquiryAccess, async (req, res) => {
     const collator = new Intl.Collator('en-IN', { sensitivity: 'base', numeric: true });

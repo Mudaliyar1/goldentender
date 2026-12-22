@@ -2,7 +2,7 @@
   <header class="workspace-header">
     <h1><%= title %></h1>
     <div class="workspace-actions">
-      <a class="button secondary" href="/staff/pricing">Pricing &amp; packages</a>
+      <% if (can('pricing-packages')) { %><a class="button secondary" href="/staff/pricing">Pricing &amp; packages</a><% } %>
       <% if (can('client-submit') && !person) { %><a class="button" href="/staff/clients/new">Add client request</a><% } %>
       <% if (person) { %><a class="button secondary" href="/admin/salesmen">Back to salesmen</a><% } %>
     </div>
@@ -22,115 +22,127 @@
 
   <%- include('../partials/workspace-filters', { filterTitle: 'Filter client requests' }) %>
 
-  <section class="workspace-panel">
-    <% if (!records.length) { %><p class="prose-copy">No client requests match.</p><% } else {
-      const hasDeletable = records.some((row) => row.status !== 'pending');
-    %>
-      <% if (hasDeletable && (!review || can('client-review'))) { %>
-        <form id="bulk-client-delete" method="post" action="<%= deleteAction %>" class="bulk-toolbar">
-          <%- include('../partials/csrf') %>
-          <% if (typeof returnTo === 'string' && returnTo) { %><input type="hidden" name="returnTo" value="<%= returnTo %>"><% } %>
-          <button type="submit" class="button secondary button-sm danger-text" data-bulk-submit="client-bulk">Delete selected</button>
-          <span class="muted" data-bulk-count="client-bulk"></span>
-          <small class="muted">Only approved or rejected requests can be deleted.</small>
-        </form>
-      <% } %>
-      <div class="table-wrap"><table>
-        <thead>
-          <tr>
-            <th scope="col" class="check-col">
-              <% if (hasDeletable && (!review || can('client-review'))) { %>
-                <input type="checkbox" aria-label="Select all deletable requests" data-select-all="client-bulk">
-              <% } %>
-            </th>
-            <th scope="col">Client</th>
-            <th scope="col">Package</th>
-            <% if (review && !person) { %><th scope="col">Submitted by</th><% } %>
-            <th scope="col">Location</th>
-            <th scope="col">Submitted</th>
-            <th scope="col">Call</th>
-            <th scope="col">Status</th>
-            <th scope="col">Action</th>
-          </tr>
-        </thead>
-        <tbody>
-          <% for (const row of records) {
-            const deletable = row.status === 'approved' || row.status === 'rejected';
-            const submitter = row.submittedByInfo;
-          %><tr>
-            <td class="check-col">
-              <% if (deletable && (!review || can('client-review'))) { %>
-                <input type="checkbox" form="bulk-client-delete" name="ids" value="<%= row._id %>" aria-label="Select <%= row.firstName %> <%= row.lastName %>" data-bulk-item="client-bulk">
-              <% } else { %>
-                <span class="muted" title="Pending requests cannot be deleted">—</span>
-              <% } %>
-            </td>
-            <td><strong><%= row.firstName %> <%= row.lastName %></strong><br><%= row.businessName %><br><%= row.email %>
-              <br><a href="tel:<%= row.phone.replace(/[^+0-9]/g, '') %>"><%= row.phone %></a>
-            </td>
-            <td>
-              <% if (row.plan?.name) { %>
-                <strong><%= row.plan.name %></strong><br><small class="muted"><%= formatInrPrice(row.plan.priceMinor) %> · <%= row.plan.duration %></small>
-              <% } else { %>
-                <span class="muted">—</span>
-              <% } %>
-              <% if (row.paymentProof?.filename) { %>
-                <br><a href="<%= review ? '/admin/client-requests/' + row._id + '/proof' : '/staff/clients/' + row._id + '/proof' %>" target="_blank" rel="noopener">Proof image ↗</a>
-              <% } %>
-            </td>
-            <% if (review && !person) { %>
-              <td>
-                <% if (submitter) { %>
-                  <strong><%= submitter.name %></strong><br><small class="muted"><%= submitter.email %></small><% if (submitter.employeeId) { %><small class="muted">ID: <%= submitter.employeeId %></small><% } %>
-                <% } else if (row.source === 'website') { %>
-                  <span class="muted">Public website</span>
+  <% if (!records.length) { %>
+    <p class="empty">No client requests match.</p>
+  <% } else {
+    const hasDeletable = records.some((row) => row.status !== 'pending');
+  %>
+    <% if (hasDeletable && (!review || can('client-review'))) { %>
+      <form id="bulk-client-delete" method="post" action="<%= deleteAction %>" class="bulk-toolbar">
+        <%- include('../partials/csrf') %>
+        <% if (typeof returnTo === 'string' && returnTo) { %><input type="hidden" name="returnTo" value="<%= returnTo %>"><% } %>
+        <button type="submit" class="button secondary button-sm danger-text" data-bulk-submit="client-bulk">Delete selected</button>
+        <span class="muted" data-bulk-count="client-bulk"></span>
+        <small class="muted">Only approved or rejected requests can be deleted.</small>
+      </form>
+    <% } %>
+    <div class="table-card">
+      <div class="table-wrap" tabindex="0" role="region" aria-label="<%= title %> table">
+        <table class="slim-table">
+          <thead>
+            <tr>
+              <th scope="col" class="check-col">
+                <% if (hasDeletable && (!review || can('client-review'))) { %>
+                  <input type="checkbox" aria-label="Select all deletable requests" data-select-all="client-bulk">
+                <% } %>
+              </th>
+              <th scope="col">Client</th>
+              <th scope="col">Package &amp; payment</th>
+              <% if (review && !person) { %><th scope="col">Submitted by</th><% } %>
+              <th scope="col">Location</th>
+              <th scope="col">Submitted (IST)</th>
+              <th scope="col">Call</th>
+              <th scope="col">Status</th>
+              <th scope="col">Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            <% for (const row of records) {
+              const deletable = row.status === 'approved' || row.status === 'rejected';
+              const submitter = row.submittedByInfo;
+            %><tr>
+              <td class="check-col">
+                <% if (deletable && (!review || can('client-review'))) { %>
+                  <input type="checkbox" form="bulk-client-delete" name="ids" value="<%= row._id %>" aria-label="Select <%= row.firstName %> <%= row.lastName %>" data-bulk-item="client-bulk">
                 <% } else { %>
-                  <span class="muted">Former staff</span>
+                  <span class="muted" title="Pending requests cannot be deleted">—</span>
                 <% } %>
               </td>
-            <% } %>
-            <td><%= row.city %>, <%= row.state %></td>
-            <td class="tabular"><%= new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata' }).format(row.createdAt) %> IST</td>
-            <td><%= row.calledAt ? 'Called' : 'Not logged' %></td>
-            <td><span class="badge badge-<%= row.status === 'pending' ? 'new' : row.status === 'approved' ? 'published' : 'rejected' %>"><%= row.status %></span></td>
-            <td>
-              <div class="workspace-row-actions">
-                <% if (review && can('client-review')) { %>
-                  <a class="button secondary button-sm" href="/admin/client-requests/<%= row._id %>"><%= row.status === 'pending' ? 'Review' : 'View' %></a>
-                  <% if (deletable) { %>
-                    <form method="post" action="/admin/client-requests/<%= row._id %>/delete">
-                      <%- include('../partials/csrf') %>
-                      <button class="button secondary button-sm danger-text" type="submit">Delete</button>
-                    </form>
+              <td>
+                <div class="cell-stack">
+                  <strong class="cell-title"><%= row.firstName %> <%= row.lastName %></strong>
+                  <span class="cell-sub"><%= row.businessName %><% if (row.gstNumber) { %> · <span class="mono">GST: <%= row.gstNumber %></span><% } %></span>
+                  <span class="cell-sub"><%= row.email %> · <a href="tel:<%= row.phone.replace(/[^+0-9]/g, '') %>"><%= row.phone %></a></span>
+                </div>
+              </td>
+              <td>
+                <div class="cell-stack">
+                  <% if (row.plan?.name) { %>
+                    <strong class="cell-title"><%= row.plan.name %> <span class="muted fw-normal">(<%= formatInrPrice(row.plan.priceMinor) %> · <%= row.plan.duration %>)</span></strong>
+                  <% } else { %>
+                    <span class="muted">No package</span>
                   <% } %>
-                <% } else if (!review) { %>
-                  <% if (!row.calledAt) { %>
-                    <form method="post" action="/staff/clients/<%= row._id %>/called">
-                      <%- include('../partials/csrf') %>
-                      <% if (typeof returnTo === 'string' && returnTo) { %><input type="hidden" name="returnTo" value="<%= returnTo %>"><% } %>
-                      <button class="button secondary button-sm" type="submit">Mark called</button>
-                    </form>
+                  <% if (row.paymentNote) { %><span class="cell-sub">Ref: <%= row.paymentNote %></span><% } %>
+                  <% if (row.paymentProof?.filename) { %><a class="cell-link" href="<%= review ? '/admin/client-requests/' + row._id + '/proof' : '/staff/clients/' + row._id + '/proof' %>" target="_blank" rel="noopener">Proof image ↗</a><% } %>
+                </div>
+              </td>
+              <% if (review && !person) { %>
+                <td>
+                  <div class="cell-stack">
+                    <% if (submitter) { %>
+                      <strong class="cell-title"><%= submitter.name %></strong>
+                      <span class="cell-sub"><%= submitter.email %><% if (submitter.employeeId) { %> · ID: <%= submitter.employeeId %><% } %></span>
+                    <% } else if (row.source === 'website') { %>
+                      <span class="muted">Public website</span>
+                    <% } else { %>
+                      <span class="muted">Former staff</span>
+                    <% } %>
+                  </div>
+                </td>
+              <% } %>
+              <td><%= row.city %>, <%= row.state %></td>
+              <td class="tabular nowrap"><%= new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata' }).format(row.createdAt) %> IST</td>
+              <td class="nowrap"><%= row.calledAt ? 'Called' : 'Not logged' %></td>
+              <td><span class="badge badge-<%= row.status === 'pending' ? 'new' : row.status === 'approved' ? 'published' : 'rejected' %>"><%= row.status %></span></td>
+              <td>
+                <div class="table-actions">
+                  <% if (review && can('client-review')) { %>
+                    <a class="button secondary button-sm" href="/admin/client-requests/<%= row._id %>"><%= row.status === 'pending' ? 'Review' : 'View' %></a>
+                    <% if (deletable) { %>
+                      <form method="post" action="/admin/client-requests/<%= row._id %>/delete" class="inline-form">
+                        <%- include('../partials/csrf') %>
+                        <button class="button secondary button-sm danger-text" type="submit">Delete</button>
+                      </form>
+                    <% } %>
+                  <% } else if (!review) { %>
+                    <% if (!row.calledAt) { %>
+                      <form method="post" action="/staff/clients/<%= row._id %>/called" class="inline-form">
+                        <%- include('../partials/csrf') %>
+                        <% if (typeof returnTo === 'string' && returnTo) { %><input type="hidden" name="returnTo" value="<%= returnTo %>"><% } %>
+                        <button class="button secondary button-sm" type="submit">Mark called</button>
+                      </form>
+                    <% } %>
+                    <% if (row.status === 'pending') { %>
+                      <form method="post" action="/staff/clients/<%= row._id %>/revoke" class="inline-form">
+                        <%- include('../partials/csrf') %>
+                        <% if (typeof returnTo === 'string' && returnTo) { %><input type="hidden" name="returnTo" value="<%= returnTo %>"><% } %>
+                        <button class="button secondary button-sm danger-text" type="submit">Revoke</button>
+                      </form>
+                    <% } else if (deletable) { %>
+                      <form method="post" action="/staff/clients/<%= row._id %>/delete" class="inline-form">
+                        <%- include('../partials/csrf') %>
+                        <% if (typeof returnTo === 'string' && returnTo) { %><input type="hidden" name="returnTo" value="<%= returnTo %>"><% } %>
+                        <button class="button secondary button-sm danger-text" type="submit">Delete</button>
+                      </form>
+                    <% } %>
                   <% } %>
-                  <% if (row.status === 'pending') { %>
-                    <form method="post" action="/staff/clients/<%= row._id %>/revoke">
-                      <%- include('../partials/csrf') %>
-                      <% if (typeof returnTo === 'string' && returnTo) { %><input type="hidden" name="returnTo" value="<%= returnTo %>"><% } %>
-                      <button class="button secondary button-sm danger-text" type="submit">Revoke</button>
-                    </form>
-                  <% } else if (deletable) { %>
-                    <form method="post" action="/staff/clients/<%= row._id %>/delete">
-                      <%- include('../partials/csrf') %>
-                      <% if (typeof returnTo === 'string' && returnTo) { %><input type="hidden" name="returnTo" value="<%= returnTo %>"><% } %>
-                      <button class="button secondary button-sm danger-text" type="submit">Delete</button>
-                    </form>
-                  <% } %>
-                <% } %>
-              </div>
-            </td>
-          </tr><% } %>
-        </tbody>
-      </table></div>
-    <% } %>
-    <%- include('../partials/workspace-pagination') %>
-  </section>
+                </div>
+              </td>
+            </tr><% } %>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  <% } %>
+  <%- include('../partials/workspace-pagination') %>
 </div>

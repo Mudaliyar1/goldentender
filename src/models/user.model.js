@@ -11,7 +11,7 @@ export const User = model('User', {
   staffDuty: { type: String, enum: ['enquiries', 'tenders'] },
   featurePermissions: { type: [String], default: undefined },
   employeeId: String, phone: String, state: String, city: String,
-  firstName: String, lastName: String, businessName: String,
+  firstName: String, lastName: String, businessName: String, gstNumber: String,
   verifiedAt: Date, suspendedAt: Date, sessionVersion: { type: Number, default: 0 },
   alerts: { type: Boolean, default: false }, alertsConsentAt: Date,
   verification: { hash: String, expiresAt: Date, issuedAt: Date },

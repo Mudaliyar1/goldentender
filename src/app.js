@@ -50,6 +50,7 @@ export function createApp(config, options = {}) {
   app.locals.staffProfile = staffProfile;
   app.locals.effectivePermissions = effectivePermissions;
   app.locals.workspaceNavigation = workspaceNavigation;
+  app.locals.callbackActionLabel = label => /^request\s+(?:a\s+)?(?:free\s+)?callback$/i.test(String(label || '').trim()) ? 'Request free callback' : label;
   app.locals.formatAttachmentSize = formatAttachmentSize;
   app.locals.roleLabel = roleLabel;
   app.locals.accountStatus = accountStatus;
@@ -71,6 +72,7 @@ export function createApp(config, options = {}) {
       fontSrc: ["'self'", 'https://fonts.gstatic.com'],
       imgSrc: ["'self'"], objectSrc: ["'none'"],
       formAction: config.googleClientId ? ["'self'", 'https://accounts.google.com'] : ["'self'"],
+      frameSrc: ["'self'", 'https://www.google.com', 'https://maps.google.com'],
       frameAncestors: ["'none'"],
       upgradeInsecureRequests: config.production ? [] : null } },
     referrerPolicy: { policy: 'no-referrer' },

@@ -43,12 +43,12 @@
       <section class="guide-section">
         <h2><%= guide.title %></h2>
         <p><%= guide.text %></p>
-        <% if (guide.href) { %><p><a href="<%= guide.href %>"><%= guide.link %></a></p><% } %>
+        <% if (guide.href) { %><p><a href="<%= guide.href %>"><%= callbackActionLabel(guide.link) %></a></p><% } %>
       </section>
     <% } %>
     <div class="content-help-box">
       <a href="/contact" class="button secondary">Contact us</a>
-      <a href="/callback" class="button secondary">Request a callback</a>
+      <a href="/callback" class="button secondary">Request free callback</a>
     </div>
   </div>
 </div>

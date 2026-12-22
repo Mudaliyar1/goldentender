@@ -12,7 +12,7 @@
           <select name="role" required data-account-role aria-labelledby="account-role-label" aria-describedby="account-role-help">
             <% for (const role of roles) { %><option value="<%= role %>" <%= values.role === role ? 'selected' : '' %>><%= roleLabel(role) %></option><% } %>
           </select>
-          <small id="account-role-help">Customers receive a sign-in email. Staff, Admins and Super Admins use an activation link. Salesmen require a phone number, state and city.</small>
+          <small id="account-role-help">Clients receive a sign-in email. Staff, Admins and Super Admins use an activation link. Salesmen require a phone number, state and city.</small>
         </label>
       <% } %>
       <% if (plans?.length) { %>
@@ -31,12 +31,12 @@
             <input name="<%= name %>" type="password" <%= roles.length ? '' : 'required' %> minlength="8" maxlength="<%= max %>" autocomplete="new-password" pattern="<%= passwordPattern %>" aria-labelledby="onboarding-label-<%= name %>" aria-describedby="onboarding-password">
             <small id="onboarding-password"><%= passwordHint %></small>
           <% } else { %>
-            <input name="<%= name %>" type="<%= type %>" maxlength="<%= max %>" value="<%= clean(values[name], max) %>" <%= required ? 'required' : '' %><% if (type === 'tel') { %> inputmode="tel" minlength="7" pattern="<%= phonePatternHtml %>" title="Enter 7 to 15 digits using numbers, spaces, parentheses, hyphens, or leading + (no letters or emojis)."<% } %>>
+            <input name="<%= name %>" type="<%= type %>" maxlength="<%= max %>" value="<%= clean(values[name], max) %>" <%= required ? 'required' : '' %><% if (type === 'tel') { %> inputmode="tel" minlength="7" pattern="<%= phonePatternHtml %>" title="Enter 7 to 15 digits using numbers, spaces, parentheses, hyphens, or leading + (no letters or emojis)."<% } %><% if (name === 'gstNumber') { %> pattern="<%= gstPatternHtml %>" title="Enter a valid 15-character GST number (e.g. 24ABCDE1234F1Z5)" placeholder="e.g. 24ABCDE1234F1Z5" style="text-transform:uppercase"<% } %>>
           <% } %>
         </label>
       <% } %>
       <% if (paymentProofOption) { %>
-        <label><span>Payment reference / note (optional)</span><input name="paymentNote" maxlength="500" value="<%= clean(values.paymentNote, 500) %>"></label>
+        <label><span>Payment reference / UTR / note</span><input name="paymentNote" required maxlength="500" placeholder="UTR number, transaction note, or payment date" value="<%= clean(values.paymentNote, 500) %>"></label>
         <label class="full-row pricing-proof-field"><span>Payment proof image — camera photo or screenshot (optional)</span>
           <input type="file" name="paymentProof" accept="image/jpeg,image/png,image/webp" capture="environment" data-proof-input>
           <small class="muted" data-proof-status>Capture with device camera or choose a JPG, PNG or WebP image (up to <%= site.attachmentSizeLabel %>).</small>

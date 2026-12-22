@@ -34,7 +34,7 @@ async function adminDashboard(req, res) {
       { label: 'Published notices', value: published, href: '/admin/tenders' },
       { label: 'Old tenders (1 mo)', value: oldCount, href: '/admin/tenders?lifecycle=old' },
       { label: 'New enquiries', value: newEnquiries, href: '/admin/enquiries' },
-      { label: 'Enabled customer accounts', value: accounts, href: '/admin/accounts' },
+      { label: 'Enabled client accounts', value: accounts, href: '/admin/accounts' },
     ].filter(metric => metric.value !== null),
     notices,
     enquiries,

@@ -13,7 +13,7 @@ const paymentProofSchema = new Schema({
 export const ClientRequest = model('ClientRequest', {
   submittedBy: ref('User', false), reviewedBy: ref('User', false), client: ref('User', false),
   source: { type: String, enum: ['staff', 'website'], default: 'staff' },
-  firstName: String, lastName: String, email: String, phone: String, state: String, city: String, businessName: String,
+  firstName: String, lastName: String, email: String, phone: String, state: String, city: String, businessName: String, gstNumber: String,
   plan: { planId: String, name: String, priceMinor: Number, duration: String },
   paymentNote: String,
   paymentProof: paymentProofSchema,

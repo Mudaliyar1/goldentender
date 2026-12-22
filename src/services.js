@@ -30,7 +30,7 @@ export const serviceDefaults = {
   showCallout: true,
   calloutHeading: 'Need help finding an opportunity?',
   calloutText: 'Tell us about your business and the tenders you are looking for.',
-  calloutLabel: 'Request a callback',
+  calloutLabel: 'Request free callback',
   calloutHref: '/callback',
 };
 

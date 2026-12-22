@@ -15,19 +15,19 @@ export const permissionGroups = [
   { title: 'Tender operations', features: [
     feature('tenders', 'Tender register', 'View, create, edit, publish and manage tender documents.', '/admin/tenders', { defaultRoles: operations, section: 'Tenders & Catalog', navLabel: 'Tenders', extraLinks: [{ label: 'Old tenders', href: '/admin/tenders?lifecycle=old', variant: 'old' }] }),
     feature('imports', 'Imports and exports', 'Import tender files and export tender records.', '/admin/imports', { defaultRoles: operations, section: 'Tenders & Catalog', navLabel: 'Imports' }),
-    feature('directory', 'Directory', 'Manage directory entries.', '/admin/directory', { defaultRoles: operations, section: 'Tenders & Catalog' }),
     feature('depts', 'Departments', 'Manage tender departments added across tenders.', '/admin/depts', { defaultRoles: operations, section: 'Tenders & Catalog', navLabel: 'Depts' }),
     feature('categories', 'Categories', 'Manage tender categories and subcategories.', '/admin/categories', { defaultRoles: operations, section: 'Tenders & Catalog' }),
   ] },
-  { title: 'Customer and sales operations', features: [
+  { title: 'Client and sales operations', features: [
     feature('enquiries', 'Enquiries', 'View, assign, update and manage contact and callback requests.', '/admin/enquiries', { defaultRoles: operations, section: 'Sales & Clients' }),
     feature('subscribers', 'Subscribers', 'View, filter, export, and email website tender update subscribers.', '/admin/subscribers', { defaultRoles: administrators, section: 'Sales & Clients' }),
     feature('client-submit', 'Manage clients', 'Submit and manage their own client onboarding requests.', '/staff/clients', { defaultRoles: [...operations, 'salesman'], section: 'Sales & Clients' }),
+    feature('pricing-packages', 'Pricing & packages', 'View packages, select a plan and submit client details and payment proof from the workspace.', '/staff/pricing', { defaultRoles: [...operations, 'salesman'], section: 'Sales & Clients', navLabel: 'Pricing plans' }),
     feature('client-review', 'Client requests', 'Review and approve or reject client onboarding requests.', '/admin/client-requests', { defaultRoles: administrators, section: 'Sales & Clients' }),
     feature('salesmen', 'Salesmen', 'Create salesmen and view their activity.', '/admin/salesmen', { defaultRoles: administrators, section: 'Sales & Clients' }),
   ] },
   { title: 'Team and attendance', features: [
-    feature('accounts', 'Accounts', 'View and manage customer accounts.', '/admin/accounts', { defaultRoles: administrators, section: 'Team & Attendance' }),
+    feature('accounts', 'Accounts', 'View and manage client accounts.', '/admin/accounts', { defaultRoles: administrators, section: 'Team & Attendance' }),
     feature('team', 'Staff access', 'Manage eligible staff accounts within the role hierarchy.', '/admin/team', { defaultRoles: administrators, section: 'Team & Attendance' }),
     feature('attendance', 'Attendance management', 'View company attendance and employee work-hour records.', '/admin/attendance', { defaultRoles: administrators, section: 'Team & Attendance', navLabel: 'Employee attendance' }),
     feature('attendance-shifts', 'Shifts and lunch breaks', 'Create, edit and assign employee shifts and scheduled lunch breaks.', '/admin/attendance/shifts', { section: 'Team & Attendance' }),
@@ -52,7 +52,7 @@ export function defaultFeaturePermissions(user) {
   const defaults = workspaceFeatures.filter(feature => user?.role === 'superadmin' || feature.defaultRoles.includes(user?.role)).map(feature => feature.key);
   if (user?.role !== 'staff' || !user.staffDuty) return defaults;
   return defaults.filter(permission => user.staffDuty === 'enquiries'
-    ? !['tenders', 'imports', 'directory'].includes(permission) : permission !== 'enquiries');
+    ? !['tenders', 'imports'].includes(permission) : permission !== 'enquiries');
 }
 
 export function effectivePermissions(user) {
@@ -103,7 +103,7 @@ export function workspaceNavigation(user, path = '', oldView = false) {
 }
 export const isStaff = (user) => can(user, 'staff');
 export const staffProfile = (user) => isStaff(user) ? staffProfiles[user.role] : undefined;
-export const roleLabel = (role) => staffProfiles[role]?.role || 'Customer';
+export const roleLabel = (role) => staffProfiles[role]?.role || 'Client';
 export const requiresMfa = (user, site) => Boolean(site?.mfaRequired || user?.mfaPersonalEnabled);
 export const mfaUserFields = 'name email role employeeId verifiedAt suspendedAt sessionVersion mfaPersonalEnabled mfaStep +mfaSecret';
 

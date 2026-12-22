@@ -19,7 +19,7 @@
       </div>
       <div class="home-hero-cta">
         <span class="home-hero-cta-note">Need help shortlisting or preparing a bid?</span>
-        <a class="button secondary home-hero-callback" href="/callback">Request a callback <span aria-hidden="true">&#8594;</span></a>
+        <a class="button secondary home-hero-callback" href="/callback">Request free callback <span aria-hidden="true">&#8594;</span></a>
       </div>
     </div>
   </section>
@@ -81,7 +81,7 @@
       <section class="shell home-discovery home-section" aria-labelledby="discovery-heading" data-live-region="home-explore" data-live-signature="<%= [explore.heading, explore.intro, explore.ctaLabel, explore.ctaHref, ...explore.cards.map(c => `${c.title}:${c.items.map(i => `${i.name}=${i.href}`).join(',')}`)].join('|') %>">
         <div class="home-section-heading">
           <div><h2 id="discovery-heading"><%= explore.heading %></h2><p><%= explore.intro %></p></div>
-          <a href="<%= explore.ctaHref %>" class="home-section-link"><%= explore.ctaLabel %> <span aria-hidden="true">&#8594;</span></a>
+          <a href="<%= explore.ctaHref %>" class="home-section-link"><%= callbackActionLabel(explore.ctaLabel) %> <span aria-hidden="true">&#8594;</span></a>
         </div>
         <div class="home-directory-grid">
           <% for (const card of explore.cards) { %>
@@ -122,7 +122,7 @@
                 <summary><span><%= guide.title %></span><span class="help-toggle" aria-hidden="true"></span></summary>
                 <div class="help-answer">
                   <p><%= guide.text %></p>
-                  <% if (guide.href && guide.link) { %><a class="help-answer-link" href="<%= guide.href %>"><%= guide.link %> <span aria-hidden="true">&#8594;</span></a><% } %>
+                  <% if (guide.href && guide.link) { %><a class="help-answer-link" href="<%= guide.href %>"><%= callbackActionLabel(guide.link) %> <span aria-hidden="true">&#8594;</span></a><% } %>
                 </div>
               </details>
             <% } %>
@@ -137,7 +137,7 @@
         <div class="home-support">
           <div><h2 id="support-heading">Ready to win your next tender?</h2><p>Talk to our team and find the right plan for your business.</p></div>
           <div class="home-support-actions">
-            <a class="button" href="/callback">Request a free callback <span aria-hidden="true">&#8594;</span></a>
+            <a class="button" href="/callback">Request free callback <span aria-hidden="true">&#8594;</span></a>
             <a class="button secondary home-support-whatsapp" href="<%= site.whatsappUrl || '/contact' %>"<% if (site.whatsappUrl) { %> target="_blank" rel="noopener noreferrer"<% } %>><%- include('../partials/social-icon', { name: 'whatsapp' }) %><span>Chat on WhatsApp</span></a>
           </div>
         </div>

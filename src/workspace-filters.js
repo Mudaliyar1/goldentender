@@ -131,10 +131,6 @@ export function accountControls(roles, staffOnly = false) {
   ];
 }
 
-export const directoryControls = (types) => [
-  keyword(['name', 'parent']), choice('kind', 'Entry type', types), exact('parent', 'Parent name'),
-  ...dates('updatedAt', 'Last updated'), sortControl({ name: 'Name A–Z', ...sortModes }),
-];
 export const deptControls = [
   textFilter('q', 'Dept name', () => null),
   sortControl({ count: 'Most used', name: 'Name A–Z' }),

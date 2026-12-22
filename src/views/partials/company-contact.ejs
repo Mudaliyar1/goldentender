@@ -1,4 +1,4 @@
-<% if (site.legalName || site.address || site.phone || site.contactEmail || site.gstin || site.supportHours || site.mapUrl) { %>
+<% if (site.legalName || site.address || site.phone || site.contactEmail || site.gstin || site.supportHours) { %>
   <div class="company-contact">
     <% if (site.legalName && site.legalName !== site.siteName) { %><strong><%= site.legalName %></strong><% } %>
     <% if (site.address) { %><address class="preserve"><%= site.address %></address><% } %>
@@ -6,7 +6,6 @@
     <% if (site.contactEmail) { %><a href="mailto:<%= site.contactEmail %>"><%= site.contactEmail %></a><% } %>
     <% if (site.supportHours) { %><span>Support hours · <%= site.supportHours %></span><% } %>
     <% if (site.gstin) { %><span>GSTIN · <%= site.gstin %></span><% } %>
-    <% if (site.mapUrl) { %><a href="<%= site.mapUrl %>" rel="noopener noreferrer">Directions</a><% } %>
   </div>
 <% } %>
 <% if (site.whatsapp || site.profiles.length) { %>

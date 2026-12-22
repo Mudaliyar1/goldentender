@@ -100,7 +100,7 @@
   <% if (record._id) { %>
     <section class="workspace-panel section-space" id="documents">
       <h2>Uploaded documents and photos</h2>
-      <p class="prose-copy">Validated photos are available immediately. PDF and Word files are automatically released after a clean scanner result. Customers can download released files on published public tenders.</p>
+      <p class="prose-copy">Validated photos are available immediately. PDF and Word files are automatically released after a clean scanner result. Clients can download released files on published public tenders.</p>
       <% if (!config.attachmentScannerEnabled) { %><p class="muted">Document scanning is currently unavailable. PDF and Word uploads will stay private until a scanner is available.</p>
       <% } else { %><p class="muted">Document scanner <strong><%= config.attachmentScannerName %></strong>. Pending documents are scanned automatically. Use Scan and release to scan a file now.</p><% } %>
       <form method="post" action="/admin/tenders/<%= record._id %>/documents" enctype="multipart/form-data" class="stack-form reading">

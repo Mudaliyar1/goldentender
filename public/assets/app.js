@@ -986,3 +986,42 @@ for (const form of document.querySelectorAll('form[data-filter-relations]')) {
   syncPair('state', 'city', relations.location);
   syncPair('category', 'subcategory', relations.taxonomy);
 }
+
+const EYE_ICON = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>';
+const EYE_OFF_ICON = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.58 10.58a2 2 0 1 0 2.84 2.84"/><path d="M9.88 5.09A10.4 10.4 0 0 1 12 5c6.5 0 10 7 10 7a17.6 17.6 0 0 1-2.16 3.19"/><path d="M6.61 6.61A17.7 17.7 0 0 0 2 12s3.5 7 10 7a10.4 10.4 0 0 0 5.39-1.61"/><line x1="2" y1="2" x2="22" y2="22"/></svg>';
+
+for (const input of document.querySelectorAll('input[type="password"]')) {
+  if (input.closest('.password-field')) continue;
+  const wrapper = document.createElement('span');
+  wrapper.className = 'password-field';
+  input.parentNode.insertBefore(wrapper, input);
+  wrapper.appendChild(input);
+
+  const toggle = document.createElement('button');
+  toggle.type = 'button';
+  toggle.className = 'password-toggle';
+  toggle.setAttribute('aria-label', 'Show password');
+  toggle.setAttribute('aria-pressed', 'false');
+  toggle.setAttribute('title', 'Show password');
+  toggle.innerHTML = EYE_ICON;
+  if (input.id) toggle.setAttribute('aria-controls', input.id);
+
+  const setVisible = (visible) => {
+    input.type = visible ? 'text' : 'password';
+    const label = visible ? 'Hide password' : 'Show password';
+    toggle.setAttribute('aria-label', label);
+    toggle.setAttribute('aria-pressed', visible ? 'true' : 'false');
+    toggle.setAttribute('title', label);
+    toggle.innerHTML = visible ? EYE_OFF_ICON : EYE_ICON;
+  };
+
+  toggle.addEventListener('click', () => {
+    setVisible(input.type === 'password');
+    input.focus({ preventScroll: true });
+  });
+
+  if (input.form) {
+    input.form.addEventListener('submit', () => setVisible(false));
+  }
+  wrapper.appendChild(toggle);
+}

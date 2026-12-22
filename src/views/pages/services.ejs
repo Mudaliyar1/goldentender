@@ -21,7 +21,7 @@
                 <h3><%= card.title %></h3>
                 <p><%= card.description %></p>
               </div>
-              <% if (card.linkLabel && card.linkHref) { %><a class="service-card-link" href="<%= card.linkHref %>"><%= card.linkLabel %><span aria-hidden="true">&#8594;</span></a><% } %>
+              <% if (card.linkLabel && card.linkHref) { %><a class="service-card-link" href="<%= card.linkHref %>"><%= callbackActionLabel(card.linkLabel) %><span aria-hidden="true">&#8594;</span></a><% } %>
             </article>
           <% } %>
         </div>
@@ -54,7 +54,7 @@
           <h2 id="services-contact-title"><%= services.calloutHeading %></h2>
           <p><%= services.calloutText %></p>
         </div>
-        <a class="button" href="<%= services.calloutHref %>"><%= services.calloutLabel %> <span aria-hidden="true">&#8594;</span></a>
+        <a class="button" href="<%= services.calloutHref %>"><%= callbackActionLabel(services.calloutLabel) %> <span aria-hidden="true">&#8594;</span></a>
       </section>
     <% } %>
   <% } %>

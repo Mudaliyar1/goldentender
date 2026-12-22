@@ -224,6 +224,37 @@ export function validateSiteSettings(body) {
   return { values, errors };
 }
 
+function buildGoogleMapEmbedUrl(mapUrl, address) {
+  const raw = typeof mapUrl === 'string' ? mapUrl.trim() : '';
+  const addr = typeof address === 'string' ? address.replace(/\s+/g, ' ').trim() : '';
+  const embedQuery = (query) => `https://maps.google.com/maps?q=${encodeURIComponent(query)}&z=15&output=embed`;
+
+  if (raw) {
+    try {
+      const parsed = new URL(raw);
+      const host = parsed.hostname.toLowerCase();
+      if (parsed.protocol === 'https:') {
+        if ((host === 'www.google.com' || host === 'google.com' || host === 'maps.google.com')
+          && (parsed.pathname.startsWith('/maps/embed') || parsed.searchParams.get('output') === 'embed')) {
+          return parsed.href;
+        }
+        const coordMatch = parsed.href.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/);
+        if (coordMatch) return embedQuery(`${coordMatch[1]},${coordMatch[2]}`);
+        const q = parsed.searchParams.get('q') || parsed.searchParams.get('query') || parsed.searchParams.get('ll') || parsed.searchParams.get('destination');
+        if (q && q.trim()) return embedQuery(q.trim());
+        const placeMatch = parsed.pathname.match(/\/maps\/place\/([^/]+)/i);
+        if (placeMatch) {
+          const decoded = decodeURIComponent(placeMatch[1].replace(/\+/g, ' ')).trim();
+          if (decoded) return embedQuery(decoded);
+        }
+      }
+    } catch {
+      // Fall back to address if Directions URL cannot be parsed.
+    }
+  }
+  return addr ? embedQuery(addr) : '';
+}
+
 export async function readSite() {
   const record = await SiteSettings.findById(id, Object.keys(siteDefaults).join(' ')).lean();
   const settings = { ...siteDefaults, ...record };
@@ -249,6 +280,7 @@ export async function readSite() {
       || settings.supportHours || settings.mapUrl || settings.whatsapp || Object.keys(socialSites).some((key) => settings[key])),
     logoUrl: settings.logoVersion ? `/assets/site-logo/${settings.logoVersion}.webp` : '',
     wordmarkUrl: settings.wordmarkVersion ? `/assets/site-wordmark/${settings.wordmarkVersion}.webp` : '',
+    mapEmbedUrl: buildGoogleMapEmbedUrl(settings.mapUrl, settings.address),
     phoneUrl: settings.phone ? 'tel:' + phoneLink(settings.phone) : '',
     whatsappUrl: (() => {
       const digits = settings.whatsapp ? settings.whatsapp.replace(/\D/g, '') : '';

@@ -1,8 +1,9 @@
 <div class="sitemap-page">
   <section class="shell contact-hero" aria-labelledby="sitemap-title">
     <%- include('../partials/breadcrumbs') %>
-    <h1 id="sitemap-title">Site map</h1>
-    <p>All public pages, tender browse filters, support guides, policies, and active tender notices available on <%= site.siteName %>.</p>
+      <h1 id="sitemap-title">Site map</h1>
+      <p>All public pages, tender browse filters, support guides, policies, and active tender notices available on <%=
+          site.siteName %>.</p>
   </section>
 
   <div class="shell sitemap-grid">
@@ -24,8 +25,8 @@
         <li><a href="/about">About us</a></li>
         <li><a href="/help">Help &amp; FAQ</a></li>
         <li><a href="/contact">Contact us</a></li>
-        <li><a href="/callback">Request a callback</a></li>
-        <li><a href="/login">Customer sign in</a></li>
+        <li><a href="/callback">Request free callback</a></li>
+        <li><a href="/login">Client sign in</a></li>
         <li><a href="/register">Create an account</a></li>
       </ul>
     </section>
@@ -39,8 +40,10 @@
         <li><a href="/refund-policy">Refund policy</a></li>
         <li><a href="/dpdp-policy">DPDP Act policy</a></li>
         <% for (const page of customPages) { %>
-          <li><a href="<%= page.href %>"><%= page.title %></a></li>
-        <% } %>
+          <li><a href="<%= page.href %>">
+              <%= page.title %>
+            </a></li>
+          <% } %>
       </ul>
     </section>
 
@@ -49,47 +52,58 @@
         <h2 id="sitemap-states">Tenders by state</h2>
         <ul class="sitemap-links">
           <% for (const item of states) { %>
-            <li><a href="<%= item.href %>"><%= item.name %></a> <span class="muted tabular">(<%= item.count %>)</span></li>
-          <% } %>
+            <li><a href="<%= item.href %>">
+                <%= item.name %>
+              </a> <span class="muted tabular">(<%= item.count %>)</span></li>
+            <% } %>
         </ul>
       </section>
-    <% } %>
+      <% } %>
 
-    <% if (categories.length) { %>
-      <section class="sitemap-card" aria-labelledby="sitemap-categories">
-        <h2 id="sitemap-categories">Tenders by category</h2>
-        <ul class="sitemap-links">
-          <% for (const item of categories) { %>
-            <li><a href="<%= item.href %>"><%= item.name %></a> <span class="muted tabular">(<%= item.count %>)</span></li>
+        <% if (categories.length) { %>
+          <section class="sitemap-card" aria-labelledby="sitemap-categories">
+            <h2 id="sitemap-categories">Tenders by category</h2>
+            <ul class="sitemap-links">
+              <% for (const item of categories) { %>
+                <li><a href="<%= item.href %>">
+                    <%= item.name %>
+                  </a> <span class="muted tabular">(<%= item.count %>)</span></li>
+                <% } %>
+            </ul>
+          </section>
           <% } %>
-        </ul>
-      </section>
-    <% } %>
 
-    <% if (departments.length) { %>
-      <section class="sitemap-card" aria-labelledby="sitemap-depts">
-        <h2 id="sitemap-depts">Tenders by department</h2>
-        <ul class="sitemap-links">
-          <% for (const item of departments) { %>
-            <li><a href="<%= item.href %>"><%= item.name %></a> <span class="muted tabular">(<%= item.count %>)</span></li>
-          <% } %>
-        </ul>
-      </section>
-    <% } %>
+            <% if (departments.length) { %>
+              <section class="sitemap-card" aria-labelledby="sitemap-depts">
+                <h2 id="sitemap-depts">Tenders by department</h2>
+                <ul class="sitemap-links">
+                  <% for (const item of departments) { %>
+                    <li><a href="<%= item.href %>">
+                        <%= item.name %>
+                      </a> <span class="muted tabular">(<%= item.count %>)</span></li>
+                    <% } %>
+                </ul>
+              </section>
+              <% } %>
 
-    <section class="sitemap-card sitemap-card-wide" aria-labelledby="sitemap-notices">
-      <div class="sitemap-card-header">
-        <h2 id="sitemap-notices">Latest published tenders</h2>
-        <a href="/tenders" class="section-link">Browse all tenders <span aria-hidden="true">&#8594;</span></a>
-      </div>
-      <% if (!notices.length) { %>
-        <p class="muted">No published tender notices are currently active.</p>
-      <% } else { %>
-        <ul class="sitemap-notice-list">
-          <% for (const notice of notices) { %>
-            <li>
-              <a href="/tenders/<%= notice.slug %>"><%= notice.title %></a>
-              <span class="muted"><%= [notice.publicReference, notice.authority, [notice.city, notice.state].filter(Boolean).join(', ')].filter(Boolean).join(' · ') %></span>
+                <section class="sitemap-card sitemap-card-wide" aria-labelledby="sitemap-notices">
+                  <div class="sitemap-card-header">
+                    <h2 id="sitemap-notices">Latest published tenders</h2>
+                    <a href="/tenders" class="section-link">Browse all tenders <span
+                        aria-hidden="true">&#8594;</span></a>
+                  </div>
+                  <% if (!notices.length) { %>
+                    <p class="muted">No published tender notices are currently active.</p>
+                    <% } else { %>
+                      <ul class="sitemap-notice-list">
+                        <% for (const notice of notices) { %>
+                          <li>
+                            <a href="/tenders/<%= notice.slug %>">
+                              <%= notice.title %>
+                            </a>
+                            <span class="muted">
+                              <%= [notice.publicReference, notice.authority, [notice.city,
+                                notice.state].filter(Boolean).join(', ')].filter(Boolean).join(' · ') %></span>
             </li>
           <% } %>
         </ul>

@@ -6,7 +6,7 @@
       <p class="preserve about-hero-lead"><%= about.heroBody %></p>
       <% if (about.ctaLabel && about.ctaHref) { %>
         <div class="about-hero-actions">
-          <a class="button" href="<%= about.ctaHref %>"><%= about.ctaLabel %> <span aria-hidden="true">&#8594;</span></a>
+          <a class="button" href="<%= about.ctaHref %>"><%= callbackActionLabel(about.ctaLabel) %> <span aria-hidden="true">&#8594;</span></a>
         </div>
       <% } %>
     </div>
@@ -55,7 +55,7 @@
                   <p class="preserve"><%= card.description %></p>
                 </div>
                 <% if (card.linkLabel && card.linkHref) { %>
-                  <a class="service-card-link" href="<%= card.linkHref %>"><%= card.linkLabel %> <span aria-hidden="true">&#8594;</span></a>
+                  <a class="service-card-link" href="<%= card.linkHref %>"><%= callbackActionLabel(card.linkLabel) %> <span aria-hidden="true">&#8594;</span></a>
                 <% } %>
               </article>
             <% } %>
@@ -89,7 +89,7 @@
                 </div>
                 <% if (member.bio) { %><p class="about-team-bio preserve"><%= member.bio %></p><% } %>
                 <% if (member.linkLabel && member.linkHref) { %>
-                  <a class="service-card-link" href="<%= member.linkHref %>"<% if (member.linkHref.startsWith('https://')) { %> target="_blank" rel="noopener noreferrer"<% } %>><%= member.linkLabel %> <span aria-hidden="true">&#8594;</span></a>
+                  <a class="service-card-link" href="<%= member.linkHref %>"<% if (member.linkHref.startsWith('https://')) { %> target="_blank" rel="noopener noreferrer"<% } %>><%= callbackActionLabel(member.linkLabel) %> <span aria-hidden="true">&#8594;</span></a>
                 <% } %>
               </article>
             <% } %>

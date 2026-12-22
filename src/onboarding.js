@@ -1,29 +1,38 @@
 import { rm } from 'node:fs/promises';
 import { Router } from 'express';
 import { z } from 'zod';
-import { emailField, locationField, nameField, phoneField, phonePatternHtml } from './auth.js';
-import { AccessLock, ClientRequest, Job, User } from './db.js';
+import { emailField, hasEmojiOrControl, locationField, nameField, phoneField, phonePatternHtml } from './auth.js';
+import { ClientRequest, Job, User } from './db.js';
 import { commitContentMediaStaging, discardAttachments, paymentProofUpload, preparePaymentImage, purgeContentMediaFiles, sendContentMedia } from './attachments.js';
 import { dayInIndia, queueClientWelcome } from './mail.js';
 import { findActivePlan, formatInrPrice, readPricing } from './pricing.js';
-import { can, csrf, hashPassword, objectId, permit, requireUser, staffProfile } from './security.js';
+import { can, csrf, hashPassword, objectId, permit, requireUser } from './security.js';
 import { guard } from './traffic.js';
-import { createStaffInvitation, staffGrants } from './staff-access.js';
+import { createStaffInvitation, nextEmployeeId, staffGrants } from './staff-access.js';
 import { auditable, missingEntry, workspaceError } from './workspace-data.js';
 import { byTime, clientRequestControls, listPage, workspaceFilter } from './workspace-filters.js';
 
 const passwordPattern = '(?=.*[A-Z])(?=.*[a-z])(?=.*[0-9]).{8,128}';
 const password = z.string().regex(new RegExp(`^${passwordPattern}(?![\\s\\S])`, 'u'));
 const passwordHint = 'Use 8 to 128 characters, including an uppercase letter, a lowercase letter and a number.';
+const gstPattern = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
+const gstPatternHtml = '[0-9]{2}[A-Za-z]{5}[0-9]{4}[A-Za-z][1-9A-Za-z][Zz][0-9A-Za-z]';
 const contact = { email: emailField, phone: phoneField, state: locationField, city: locationField };
 const optional = (field) => z.preprocess((value) => typeof value === 'string' && !value.trim() ? undefined : value, field.optional());
-const clientInput = z.object({ ...contact, firstName: nameField, lastName: nameField, businessName: nameField, paymentNote: optional(z.string().trim().max(500)) });
+const gstField = optional(
+  z.string().trim().transform((value) => value.toUpperCase())
+    .refine((value) => gstPattern.test(value), 'Enter a valid 15-character GST number (e.g. 24ABCDE1234F1Z5).'),
+);
+const paymentNoteField = z.string().trim().min(1, 'Enter a payment reference, UTR number, or transaction note.').max(500)
+  .refine((value) => !hasEmojiOrControl(value), 'Enter a valid payment reference / UTR / note without emojis.');
+const clientInput = z.object({ ...contact, firstName: nameField, lastName: nameField, businessName: nameField, gstNumber: gstField, paymentNote: paymentNoteField });
 const salesmanInput = z.object({ ...contact, name: nameField, password });
 const accountInput = clientInput.extend({
-  businessName: optional(nameField), phone: optional(phoneField), state: optional(locationField), city: optional(locationField),
+  businessName: optional(nameField), gstNumber: gstField, paymentNote: optional(z.string().trim().max(500)),
+  phone: optional(phoneField), state: optional(locationField), city: optional(locationField),
 });
 const contactFields = [['email', 'Email address', 'email', 254], ['phone', 'Phone number', 'tel', 24], ['state', 'State'], ['city', 'City']];
-const clientFields = [['firstName', 'First name'], ['lastName', 'Last name'], ['businessName', 'Business name'], ...contactFields];
+const clientFields = [['firstName', 'First name'], ['lastName', 'Last name'], ['businessName', 'Business name'], ['gstNumber', 'GST number', 'text', 15, false], ...contactFields];
 const salesmanFields = [['name', 'Full name'], ...contactFields, ['password', 'Password', 'password', 128]];
 const requiredAccountFields = ['firstName', 'lastName', 'email'];
 const accountFields = [
@@ -35,13 +44,13 @@ const requestsPath = '/admin/client-requests';
 const salesPath = '/admin/salesmen';
 const ownPath = '/staff/clients';
 const submitAccess = [requireUser, permit('client-submit')];
-const staffPricingAccess = [requireUser, (req, res, next) => staffProfile(req.user) ? next()
-  : res.status(403).page('message', { title: 'Access unavailable', message: 'Pricing plans are only available inside staff and salesman dashboards.' })];
+const staffPricingAccess = [requireUser, permit('pricing-packages')];
+const ownProofAccess = [requireUser, (req, res, next) => permit(can(req.user, 'client-submit') ? 'client-submit' : 'pricing-packages')(req, res, next)];
 const reviewAccess = [requireUser, permit('client-review')];
 const salesAccess = [requireUser, permit('salesmen')];
 const accountAccess = [requireUser, permit('accounts')];
 const write = guard('STAFF_WRITE');
-const clientFieldsProjection = 'firstName lastName businessName email phone city state status source plan paymentNote paymentProof calledAt submittedBy createdAt';
+const clientFieldsProjection = 'firstName lastName businessName gstNumber email phone city state status source plan paymentNote paymentProof calledAt submittedBy createdAt';
 const formActions = {
   [ownPath + '/new']: { returnPath: ownPath, submit: 'Send for approval', callLog: true },
   [salesPath + '/new']: { returnPath: salesPath, submit: 'Create salesman' },
@@ -57,13 +66,9 @@ async function createClientAccount(profile, passwordHash, session, role = 'user'
 }
 
 async function saveSalesman(req, profile, passwordHash) {
-  const counterId = 'salesman-employee-id';
-  await AccessLock.updateOne({ _id: counterId }, { $setOnInsert: { revision: 0 } }, { upsert: true })
-    .catch((error) => { if (error.code !== 11000) throw error; });
   return auditable(req, 'salesman.created', async (session) => {
-    const counter = await AccessLock.findOneAndUpdate({ _id: counterId }, { $inc: { revision: 1 } },
-      { session, returnDocument: 'after' }).lean();
-    const [account] = await User.create([{ ...profile, employeeId: String(counter.revision).padStart(3, '0'),
+    const employeeId = await nextEmployeeId(session, 'salesman');
+    const [account] = await User.create([{ ...profile, employeeId,
       passwordHash, role: 'salesman', verifiedAt: new Date() }], { session });
     return account._id;
   });
@@ -138,7 +143,7 @@ function selectedRequestIds(body) {
 function showForm(res, title, action, fields, values = {}, error = '', status = 200, roles = [], extra = {}) {
   const safeValues = { ...values };
   delete safeValues.password;
-  return res.status(status).page('onboarding-form', { title, action, fields, values: safeValues, error, passwordPattern, passwordHint, phonePatternHtml, callLog: false,
+  return res.status(status).page('onboarding-form', { title, action, fields, values: safeValues, error, passwordPattern, passwordHint, phonePatternHtml, gstPatternHtml, callLog: false,
     roles, plans: [], paymentProofOption: false, formatInrPrice, ...extra, ...formActions[action] });
 }
 
@@ -225,7 +230,7 @@ export function onboardingRouter(config) {
         pricing,
         selectedPlan,
         values: req.body || {},
-        error: !selectedPlan ? 'Select an active pricing package first.' : 'Enter all client details with a valid email address and phone number.',
+        error: !selectedPlan ? 'Select an active pricing package first.' : 'Enter all required client details, a valid email, phone number, payment reference / UTR / note, and a valid 15-character GST number (if provided).',
         status: 422,
       });
     }
@@ -298,7 +303,7 @@ export function onboardingRouter(config) {
     if ((planId && !selectedPlan) || !parsed.success) {
       if (req.file?.path) await rm(req.file.path, { force: true }).catch(() => {});
       return showForm(res, 'Submit a client request', ownPath + '/new', clientFields, req.body,
-        planId && !selectedPlan ? 'Choose a valid active pricing package.' : 'Enter all client details and a valid email and phone number.',
+        planId && !selectedPlan ? 'Choose a valid active pricing package.' : 'Enter all required client details, a valid email, phone number, payment reference / UTR / note, and a valid 15-character GST number (if provided).',
         422, [], { plans, paymentProofOption: true });
     }
     let proofFile = null;
@@ -345,7 +350,7 @@ export function onboardingRouter(config) {
     }
     return res.redirect(303, ownPath + '?submitted=1');
   });
-  router.get(ownPath + '/:id/proof', ...staffPricingAccess, async (req, res) => {
+  router.get(ownPath + '/:id/proof', ...ownProofAccess, async (req, res) => {
     const row = await ClientRequest.findOne({ _id: entryId(req), submittedBy: req.user._id }, 'paymentProof').lean();
     if (!row?.paymentProof?.filename) throw missingEntry();
     return sendContentMedia(res, row.paymentProof, { inline: true });
@@ -485,8 +490,8 @@ export function onboardingRouter(config) {
           { session, returnDocument: 'after' }).lean();
         if (!row) throw workspaceError(409, 'This request has already been reviewed.');
         if (approved) {
-          const { firstName, lastName, businessName, email, phone, city, state } = row;
-          const client = await createClientAccount({ firstName, lastName, businessName, email, phone, city, state }, hash, session);
+          const { firstName, lastName, businessName, gstNumber, email, phone, city, state } = row;
+          const client = await createClientAccount({ firstName, lastName, businessName, gstNumber, email, phone, city, state }, hash, session);
           await ClientRequest.updateOne({ _id: id }, { $set: { client: client._id } }, { session });
           await queueClientWelcome(client, req.body.password, config, session);
         }

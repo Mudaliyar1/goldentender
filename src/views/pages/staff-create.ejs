@@ -18,8 +18,8 @@
       <button type="submit" class="button">Create activation link</button>
     </form>
     <dl class="facts">
-      <div><dt>Staff</dt><dd>Manage tenders, imports, directory entries and enquiries.</dd></div>
-      <% if (roles.includes('admin')) { %><div><dt>Administrator</dt><dd>Manage operations, customer accounts and employee access.</dd></div><% } %>
+      <div><dt>Staff</dt><dd>Manage tenders, imports and enquiries.</dd></div>
+      <% if (roles.includes('admin')) { %><div><dt>Administrator</dt><dd>Manage operations, client accounts and employee access.</dd></div><% } %>
       <% if (roles.includes('superadmin')) { %><div><dt>Super administrator</dt><dd>Manage administrators, super administrators and employee access.</dd></div><% } %>
     </dl>
   </section>

@@ -1,107 +1,111 @@
-<div class="workspace-header">
-  <div>
-    <h1>Audit history</h1>
-    <p class="muted">Track sign-ins, sign-outs, tender changes, imports, client approvals, and administrative activity in IST.</p>
-  </div>
-  <div class="workspace-actions">
-    <a class="button secondary button-sm" href="<%= excelExportUrl %>">Export Excel (.xlsx)</a>
-    <a class="button secondary button-sm" href="<%= pdfExportUrl %>">Export PDF (.pdf)</a>
-  </div>
-</div>
-
-<section class="table-card export-range-card">
-  <form method="get" action="/admin/audit/export.xlsx" class="export-range-form">
-    <% if (filters.q) { %><input type="hidden" name="q" value="<%= filters.q %>"><% } %>
-    <% if (filters.email) { %><input type="hidden" name="email" value="<%= filters.email %>"><% } %>
-    <% if (filters.role) { %><input type="hidden" name="role" value="<%= filters.role %>"><% } %>
-    <% if (filters.event) { %><input type="hidden" name="event" value="<%= filters.event %>"><% } %>
-    <% if (filters.action) { %><input type="hidden" name="action" value="<%= filters.action %>"><% } %>
-    <% if (filters.target) { %><input type="hidden" name="target" value="<%= filters.target %>"><% } %>
-    <% if (filters.actor) { %><input type="hidden" name="actor" value="<%= filters.actor %>"><% } %>
-    <% if (filters.sort) { %><input type="hidden" name="sort" value="<%= filters.sort %>"><% } %>
-    <div class="export-range-copy">
-      <strong>Export date range (IST)</strong>
-      <span class="muted">Choose a date window and download matching audit records (keeps active filters). Up to <%= xlsxLimit.toLocaleString('en-IN') %> rows in Excel or <%= pdfLimit.toLocaleString('en-IN') %> in PDF.</span>
+<div class="workspace-page">
+  <header class="workspace-header">
+    <div>
+      <h1>Audit history</h1>
+      <p class="muted">Track sign-ins, sign-outs, tender changes, imports, client approvals, and administrative activity in IST.</p>
     </div>
-    <div class="export-range-controls">
-      <label><span>From date</span><input type="date" name="from" value="<%= filters.from || '' %>"></label>
-      <label><span>To date</span><input type="date" name="to" value="<%= filters.to || '' %>"></label>
-      <div class="export-range-buttons">
-        <button type="submit" class="button button-sm">Download Excel</button>
-        <button type="submit" class="button secondary button-sm" formaction="/admin/audit/export.pdf">Download PDF</button>
+    <div class="workspace-actions">
+      <a class="button secondary button-sm" href="<%= excelExportUrl %>">Export Excel (.xlsx)</a>
+      <a class="button secondary button-sm" href="<%= pdfExportUrl %>">Export PDF (.pdf)</a>
+    </div>
+  </header>
+
+  <% if (typeof noticeMessage === 'string' && noticeMessage) { %>
+    <p class="settings-feedback" role="status"><%= noticeMessage %></p>
+  <% } %>
+
+  <section class="workspace-panel export-range-card">
+    <form method="get" action="/admin/audit/export.xlsx" class="export-range-form">
+      <% if (filters.q) { %><input type="hidden" name="q" value="<%= filters.q %>"><% } %>
+      <% if (filters.email) { %><input type="hidden" name="email" value="<%= filters.email %>"><% } %>
+      <% if (filters.role) { %><input type="hidden" name="role" value="<%= filters.role %>"><% } %>
+      <% if (filters.event) { %><input type="hidden" name="event" value="<%= filters.event %>"><% } %>
+      <% if (filters.action) { %><input type="hidden" name="action" value="<%= filters.action %>"><% } %>
+      <% if (filters.target) { %><input type="hidden" name="target" value="<%= filters.target %>"><% } %>
+      <% if (filters.actor) { %><input type="hidden" name="actor" value="<%= filters.actor %>"><% } %>
+      <% if (filters.sort) { %><input type="hidden" name="sort" value="<%= filters.sort %>"><% } %>
+      <div class="export-range-copy">
+        <strong>Export date range (IST)</strong>
+        <span class="muted">Choose a date window and download matching audit records (keeps active filters). Up to <%= xlsxLimit.toLocaleString('en-IN') %> rows in Excel or <%= pdfLimit.toLocaleString('en-IN') %> in PDF.</span>
       </div>
-    </div>
-  </form>
-</section>
+      <div class="export-range-controls">
+        <label><span>From date</span><input type="date" name="from" value="<%= filters.from || '' %>"></label>
+        <label><span>To date</span><input type="date" name="to" value="<%= filters.to || '' %>"></label>
+        <div class="export-range-buttons">
+          <button type="submit" class="button button-sm">Download Excel</button>
+          <button type="submit" class="button secondary button-sm" formaction="/admin/audit/export.pdf">Download PDF</button>
+        </div>
+      </div>
+    </form>
+  </section>
 
-<%- include('../partials/workspace-filters', { workspaceFilters, filtersOpen: Boolean(workspaceFilters?.count) }) %>
+  <%- include('../partials/workspace-filters', { workspaceFilters, filtersOpen: Boolean(workspaceFilters?.count) }) %>
 
-<section class="table-card">
-  <% if (records.length) { %>
+  <% if (!records.length) { %>
+    <p class="empty">No audit records match the current filters.</p>
+  <% } else { %>
     <form method="post" action="/admin/audit/bulk-delete" id="bulk-audit-delete" class="bulk-toolbar">
       <%- include('../partials/csrf') %>
       <input type="hidden" name="returnTo" value="<%= currentUrl %>">
       <button type="submit" class="button secondary button-sm danger-text" data-bulk-submit="audit-bulk">Delete selected</button>
       <span class="muted" data-bulk-count="audit-bulk"></span>
-      <span class="muted bulk-total-note"><%= pager.total %> matching audit record<%= pager.total === 1 ? '' : 's' %></span>
+      <span class="muted bulk-total-note"><%= pager.total.toLocaleString('en-IN') %> matching audit record<%= pager.total === 1 ? '' : 's' %></span>
     </form>
-  <% } %>
 
-  <% if (!records.length) { %>
-    <p class="empty-state">No audit records match the current filters.</p>
-  <% } else { %>
-    <div class="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th scope="col" class="check-col"><input type="checkbox" aria-label="Select all audit entries on this page" data-select-all="audit-bulk"></th>
-            <th scope="col">Date &amp; time (IST)</th>
-            <th scope="col">Activity</th>
-            <th scope="col">Done by</th>
-            <th scope="col">Role</th>
-            <th scope="col">IP address</th>
-            <th scope="col">Target / details</th>
-            <th scope="col">Actions</th>
-          </tr>
-        </thead>
-        <tbody>
-          <% for (const row of records) { %>
+    <div class="table-card">
+      <div class="table-wrap" tabindex="0" role="region" aria-label="Audit history table">
+        <table>
+          <thead>
             <tr>
-              <td class="check-col">
-                <input type="checkbox" form="bulk-audit-delete" name="ids" value="<%= row._id %>" aria-label="Select <%= row.actionLabel %> by <%= row.actorName %>" data-bulk-item="audit-bulk">
-              </td>
-              <td><%= row.createdAtLabel %></td>
-              <td>
-                <strong><%= row.actionLabel %></strong><br>
-                <span class="muted mono"><%= row.action %></span>
-              </td>
-              <td>
-                <strong><%= row.actorName %></strong>
-                <% if (row.actorEmail) { %><br><span class="muted"><%= row.actorEmail %></span><% } %>
-                <% if (row.actorEmployeeId) { %><br><span class="muted">ID: <%= row.actorEmployeeId %></span><% } %>
-              </td>
-              <td><span class="badge"><%= row.actorRoleLabel %></span></td>
-              <td class="mono"><%= row.ip %></td>
-              <td>
-                <%= row.target || '—' %>
-                <% if (row.detail) { %><br><span class="muted"><%= row.detail %></span><% } %>
-              </td>
-              <td>
-                <div class="table-actions">
-                  <a class="button secondary button-sm" href="/admin/audit/<%= row._id %>">View details</a>
-                  <form method="post" action="/admin/audit/<%= row._id %>/delete" class="inline-form">
-                    <%- include('../partials/csrf') %>
-                    <input type="hidden" name="returnTo" value="<%= currentUrl %>">
-                    <button type="submit" class="button secondary button-sm danger-text">Delete</button>
-                  </form>
-                </div>
-              </td>
+              <th scope="col" class="check-col"><input type="checkbox" aria-label="Select all audit entries on this page" data-select-all="audit-bulk"></th>
+              <th scope="col">Date &amp; time (IST)</th>
+              <th scope="col">Activity</th>
+              <th scope="col">Done by</th>
+              <th scope="col">Role</th>
+              <th scope="col">IP address</th>
+              <th scope="col">Target / details</th>
+              <th scope="col">Actions</th>
             </tr>
-          <% } %>
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            <% for (const row of records) { %>
+              <tr>
+                <td class="check-col">
+                  <input type="checkbox" form="bulk-audit-delete" name="ids" value="<%= row._id %>" aria-label="Select <%= row.actionLabel %> by <%= row.actorName %>" data-bulk-item="audit-bulk">
+                </td>
+                <td><%= row.createdAtLabel %></td>
+                <td>
+                  <strong><%= row.actionLabel %></strong>
+                  <small class="mono"><%= row.action %></small>
+                </td>
+                <td>
+                  <strong><%= row.actorName %></strong>
+                  <% if (row.actorEmail) { %><small><%= row.actorEmail %></small><% } %>
+                  <% if (row.actorEmployeeId) { %><small>ID: <%= row.actorEmployeeId %></small><% } %>
+                </td>
+                <td><span class="badge"><%= row.actorRoleLabel %></span></td>
+                <td class="mono"><%= row.ip %></td>
+                <td>
+                  <%= row.target || '—' %>
+                  <% if (row.detail) { %><small><%= row.detail %></small><% } %>
+                </td>
+                <td>
+                  <div class="table-actions">
+                    <a class="button secondary button-sm" href="/admin/audit/<%= row._id %>">View details</a>
+                    <form method="post" action="/admin/audit/<%= row._id %>/delete" class="inline-form">
+                      <%- include('../partials/csrf') %>
+                      <input type="hidden" name="returnTo" value="<%= currentUrl %>">
+                      <button type="submit" class="button secondary button-sm danger-text">Delete</button>
+                    </form>
+                  </div>
+                </td>
+              </tr>
+            <% } %>
+          </tbody>
+        </table>
+      </div>
     </div>
   <% } %>
-</section>
 
-<%- include('../partials/workspace-pagination') %>
+  <%- include('../partials/workspace-pagination') %>
+</div>

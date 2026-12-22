@@ -80,7 +80,7 @@ const EVENT_GROUPS = {
 };
 
 const ROLE_OPTIONS = {
-  user: 'Client / User',
+  user: 'Client',
   staff: 'Staff',
   salesman: 'Salesman',
   admin: 'Administrator',
@@ -319,6 +319,7 @@ export function registerAuditRoutes(router) {
       },
       workspaceFilters: panel,
       filters: values,
+      noticeMessage: clean(req.query.notice, 200),
       currentUrl,
       excelExportUrl: queryLink('/admin/audit/export.xlsx', baseParams),
       pdfExportUrl: queryLink('/admin/audit/export.pdf', baseParams),
@@ -438,9 +439,11 @@ export function registerAuditRoutes(router) {
     }
 
     const result = await Audit.deleteMany({ _id: { $in: ids } });
-    await Audit.create([
-      auditPayload(req, req.user, 'audit.bulk.delete', `${result.deletedCount} entries`, `Deleted ${result.deletedCount} audit record(s)`),
-    ]);
+    if (result.deletedCount > 0) {
+      await Audit.create([
+        auditPayload(req, req.user, 'audit.bulk.delete', `${result.deletedCount} entries`, `Deleted ${result.deletedCount} audit record(s)`),
+      ]);
+    }
     res.redirect(`${back}${back.includes('?') ? '&' : '?'}notice=${encodeURIComponent(`Deleted ${result.deletedCount} audit entry(s).`)}`);
   });
 

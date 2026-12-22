@@ -8,7 +8,7 @@
       <% if (can('attendance-settings')) { %><a class="button secondary" href="/admin/attendance/settings?month=<%= range.month %>">Attendance settings</a><% } %><% if (can('attendance-shifts')) { %><a class="button" href="/admin/attendance/shifts">Manage shifts</a><% } %>
     </div>
   </header>
-  <section class="table-card export-range-card">
+  <section class="workspace-panel export-range-card">
     <form method="get" action="/admin/attendance/export.xlsx" class="export-range-form">
       <% if (search) { %><input type="hidden" name="q" value="<%= search %>"><% } %>
       <% if (role) { %><input type="hidden" name="role" value="<%= role %>"><% } %>

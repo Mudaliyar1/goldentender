@@ -160,7 +160,7 @@
   <section class="admin-content-section" aria-labelledby="builtin-pages-heading">
     <div class="admin-content-section-head">
       <h2 id="builtin-pages-heading">Built-in website pages</h2>
-      <p class="muted">Edit copy in Markdown (or customer testimonials on Home) and attach reference documents or images.</p>
+      <p class="muted">Edit copy in Markdown (or client testimonials on Home) and attach reference documents or images.</p>
     </div>
     <% if (!Object.keys(pages).length) { %><p class="empty">No built-in content pages match these filters.</p><% } else { %>
       <div class="accordion-stack">
@@ -181,9 +181,9 @@
                     <label><span>SEO meta description (optional)</span><input name="seoDescription" maxlength="160" value="<%= record?.draftSeoDescription ?? record?.seoDescription ?? '' %>"></label>
                   </div>
                 <% } %>
-                <% if (testimonials) { %><p class="muted">Use only genuine customer quotes with permission to publish. Enter Name | Company on the first line, followed by the exact quote. Separate testimonials with a blank line. The homepage section is visible after publication.</p><% } %>
+                <% if (testimonials) { %><p class="muted">Use only genuine client quotes with permission to publish. Enter Name | Company on the first line, followed by the exact quote. Separate testimonials with a blank line. The homepage section is visible after publication.</p><% } %>
                 <label>
-                  <span><%= testimonials ? 'Approved customer testimonials' : 'Markdown content' %></span>
+                  <span><%= testimonials ? 'Approved client testimonials' : 'Markdown content' %></span>
                   <textarea required name="body" rows="8" maxlength="50000"><%= record?.draftBody || '' %></textarea>
                 </label>
                 <div class="publication-actions">

@@ -26,23 +26,27 @@
       </form>
     </section>
 
-    <aside class="contact-aside" aria-label="Contact information and support">
+    <aside class="contact-aside" aria-label="Contact information and location">
       <% if (site.hasContact) { %>
         <section class="contact-info-card">
           <h2>Company contact details</h2>
           <%- include('../partials/company-contact') %>
         </section>
       <% } %>
-      <section class="contact-info-card">
-        <h2><%= contactKind === 'callback' ? 'Prefer to send a message?' : 'Prefer a conversation?' %></h2>
-        <p><%= contactKind === 'callback' ? 'Send your enquiry directly through our contact form.' : 'Request a callback to talk to our team about your requirements.' %></p>
-        <a class="contact-support-link" href="<%= contactKind === 'callback' ? '/contact' : '/callback' %>"><%= contactKind === 'callback' ? 'Contact us' : 'Request a callback' %> <span aria-hidden="true">&#8594;</span></a>
-      </section>
-      <section class="contact-info-card">
-        <h2>Help and FAQs</h2>
-        <p>Find answers to common questions about using the tender platform.</p>
-        <a class="contact-support-link" href="/help">Visit help center <span aria-hidden="true">&#8594;</span></a>
-      </section>
+      <% if (contactKind === 'contact' && site.mapEmbedUrl) { %>
+        <section class="contact-map-card" aria-labelledby="contact-map-title">
+          <h2 id="contact-map-title" class="contact-map-title">Location map</h2>
+          <div class="contact-map-frame">
+            <iframe
+              src="<%= site.mapEmbedUrl %>"
+              title="Office location map for <%= site.siteName %>"
+              loading="lazy"
+              referrerpolicy="no-referrer-when-downgrade"
+              allowfullscreen
+            ></iframe>
+          </div>
+        </section>
+      <% } %>
     </aside>
   </div>
 </div>

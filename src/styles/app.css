@@ -10409,9 +10409,9 @@
 
 .export-range-copy {
   display: grid;
-  gap: .2rem;
-  min-width: 14rem;
-  flex: 1 1 18rem;
+  gap: .25rem;
+  min-width: 15rem;
+  flex: 1 1 20rem;
 }
 
 .export-range-controls {
@@ -10428,7 +10428,8 @@
 }
 
 .export-range-controls input[type="date"] {
-  min-height: 2.3rem;
+  min-height: 2.35rem;
+  background: #FFFFFF;
 }
 
 .export-range-buttons {
@@ -10439,10 +10440,11 @@
 }
 
 .table-actions {
-  display: flex;
-  flex-wrap: wrap;
+  display: inline-flex;
+  flex-wrap: nowrap;
   align-items: center;
   gap: .4rem;
+  white-space: nowrap;
 }
 
 .inline-form {
@@ -10459,30 +10461,145 @@
   margin-left: auto;
 }
 
-.facts {
+.audit-detail-panels {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
-  gap: .85rem 1.25rem;
-  margin-top: .75rem;
+  gap: 1rem;
 }
 
-.facts>div {
+.audit-detail-panels .workspace-panel {
+  background: #FFFFFF;
+}
+
+.audit-detail-panels .facts {
+  margin: 0;
+}
+
+.audit-detail-panels .facts>div {
+  grid-template-columns: minmax(11rem, 15rem) minmax(0, 1fr);
+}
+
+@media (max-width: 46rem) {
+  .table-actions {
+    flex-wrap: wrap;
+  }
+
+  .audit-detail-panels .facts>div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: .25rem;
+  }
+}
+
+.slim-table :is(th, td) {
+  padding: .55rem .72rem;
+  font-size: .875rem;
+  line-height: 1.35;
+}
+
+.slim-table thead th {
+  padding: .58rem .72rem;
+  font-size: .78rem;
+  white-space: nowrap;
+}
+
+.cell-stack {
+  display: grid;
+  gap: .15rem;
   min-width: 0;
 }
 
-.facts dt {
-  font-size: .78rem;
+.cell-title {
   font-weight: 600;
-  color: #626262;
-  margin-bottom: .2rem;
+  color: var(--color-ink);
+  line-height: 1.3;
 }
 
-.facts dd {
-  margin: 0;
+.cell-sub {
+  font-size: .81rem;
+  color: #626262;
+  line-height: 1.3;
   overflow-wrap: anywhere;
 }
 
-.empty-state {
-  padding: 1rem 0;
+.cell-sub a,
+.cell-link {
+  color: var(--color-link, #252525);
+  text-decoration: underline;
+  font-size: .81rem;
+}
+
+.fw-normal {
+  font-weight: 400;
+}
+
+.nowrap {
+  white-space: nowrap;
+}
+
+.password-field {
+  position: relative;
+  display: block;
+  width: 100%;
+}
+
+.password-field>input {
+  width: 100%;
+  padding-right: 2.75rem;
+}
+
+.password-toggle {
+  position: absolute;
+  top: 50%;
+  right: .35rem;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.1rem;
+  height: 2.1rem;
+  padding: 0;
+  border: 0;
+  border-radius: .375rem;
+  background: transparent;
   color: #626262;
+  cursor: pointer;
+}
+
+.password-toggle:hover {
+  color: var(--color-ink);
+  background: rgba(37, 37, 37, .06);
+}
+
+.password-toggle:focus-visible {
+  outline: 2px solid var(--color-btn-bg, #F5A000);
+  outline-offset: 1px;
+  color: var(--color-ink);
+}
+
+.contact-map-card {
+  background: #FFFFFF;
+  border: 1px solid #E3E5E8;
+  border-radius: .65rem;
+  overflow: hidden;
+}
+
+.contact-map-title {
+  padding: .85rem 1.1rem;
+  border-bottom: 1px solid #E3E5E8;
+  font-size: 1rem;
+  font-weight: 650;
+  color: var(--color-ink);
+  margin: 0;
+}
+
+.contact-map-frame {
+  width: 100%;
+  height: 220px;
+  background: #F2F3F5;
+}
+
+.contact-map-frame iframe {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  display: block;
 }

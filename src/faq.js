@@ -14,7 +14,7 @@ export const faqDefaults = {
     { title: 'What is a bank guarantee (BG)?', text: 'A BG is a guarantee from a bank that the bidder will fulfil the contract terms. It is often used for performance security.', link: '', href: '' },
     { title: 'Can small businesses and MSMEs bid for tenders?', text: 'Yes. Many tenders are open to small businesses, and some have relaxations for MSMEs. Check the eligibility conditions in each tender document.', link: '', href: '' },
     { title: 'How does Golden Tender help me?', text: 'You can search tenders by state, category and closing date, save the ones you want, and, with our plans, get help with documents, compliance and bid preparation.', link: 'Explore bid support plans', href: '/services' },
-    { title: 'How do I get started?', text: 'Search tenders for free, or request a callback and our team will guide you to the right plan.', link: 'Request a free callback', href: '/callback' },
+    { title: 'How do I get started?', text: 'Search tenders for free, or request a callback and our team will guide you to the right plan.', link: 'Request free callback', href: '/callback' },
   ],
 };
 

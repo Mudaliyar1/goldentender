@@ -27,7 +27,7 @@ const sourceFields = {
 export const homeSectionMeta = [
   ['stats', 'Live tender statistics', 'Summary metrics bar below hero search'],
   ['closing', 'Closing soon tenders', 'Countdown tender cards closing soon'],
-  ['testimonials', 'Customer testimonials', 'Client quotes and company testimonials'],
+  ['testimonials', 'Client testimonials', 'Client quotes and company testimonials'],
   ['howItWorks', 'How It Works', 'Four-step discovery and bid support guide'],
   ['explore', 'Explore opportunities', 'Scrollable directory cards (categories, states, manual tracks)'],
   ['seoIntro', 'Built for Indian businesses & suppliers', 'Overview copy and action links'],

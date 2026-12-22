@@ -609,8 +609,8 @@ test('salesmen submit client requests and administrators review them and email c
   const first = await post(admin, salesForm, salesForm, salesman1);
   const second = await post(root, salesForm, salesForm, salesman2);
   const staff = await User.find({ email: { $in: [salesman1.email, salesman2.email] } }).sort({ employeeId: 1 }).lean();
-  assert.deepEqual(staff.map(({ employeeId }) => employeeId), ['001', '002']);
-  await admin.get(second.headers.location).expect(200).expect(/Employee 002/);
+  assert.deepEqual(staff.map(({ employeeId }) => employeeId), ['SALES-001', 'SALES-002']);
+  await admin.get(second.headers.location).expect(200).expect(/Employee SALES-002/);
 
   const sales = request.agent(app);
   const other = request.agent(app);
@@ -619,10 +619,13 @@ test('salesmen submit client requests and administrators review them and email c
   await sales.get('/admin/client-requests').expect(403);
   await sales.get('/admin/salesmen').expect(403);
   const submit = '/staff/clients/new';
-  const client = { ...common, firstName: 'Client', lastName: 'One', businessName: 'Onboarding Works', email: 'onboard-client@example.org' };
+  const client = { ...common, firstName: 'Client', lastName: 'One', businessName: 'Onboarding Works', gstNumber: '24abcde1234f1z5', email: 'onboard-client@example.org', paymentNote: 'UTR-ONBOARD-001' };
+  await post(sales, submit, submit, { ...client, paymentNote: '' }, 422);
+  await post(sales, submit, submit, { ...client, gstNumber: 'INVALID-GST' }, 422);
   await post(sales, submit, submit, client);
   await post(other, submit, submit, client, 409);
   const record = await ClientRequest.findOne({ email: client.email }).lean();
+  assert.equal(record.gstNumber, '24ABCDE1234F1Z5');
   assert.equal(await User.exists({ email: client.email }), null);
   await other.get('/staff/clients').expect(200).expect((response) => assert.doesNotMatch(response.text, /Onboarding Works/));
   await post(other, '/staff/clients', `/staff/clients/${record._id}/called`, {}, 404);
@@ -1048,7 +1051,8 @@ test('staff manage depts, manual categories with suggestions, and permanently de
   await editor.get('/admin/depts/new').expect(404);
   await editor.get('/admin/categories/new').expect(404);
   await support.get('/admin/tenders/new').expect(403);
-  await support.get('/admin/directory').expect(403);
+  await editor.get('/admin/directory').expect(404);
+  await admin.get('/admin/directory').expect(404);
   const depts = '/admin/depts';
   const addTender = '/admin/tenders/new';
   const addPage = await editor.get(addTender).expect(200);
@@ -1121,15 +1125,6 @@ test('staff manage depts, manual categories with suggestions, and permanently de
   await post(editor, '/admin/tenders', tenderPath + '/restore', {}, 404);
   assert.equal(await Audit.countDocuments({ target: String(record._id), action: 'tender.deleted' }), 1);
 
-  const sourceEntry = await Directory.create({ kind: 'source', name: 'Directory delete test', slug: 'directory-delete-test' });
-  const directoryPath = '/admin/directory/' + sourceEntry._id;
-  await editor.get('/admin/directory').expect(200).expect(/Edit Directory delete test/);
-  await post(editor, directoryPath + '/delete', directoryPath + '/delete', {});
-  assert.equal(await Directory.findById(sourceEntry._id).lean(), null);
-  const activeDirectory = await editor.get('/admin/directory').expect(200);
-  assert.doesNotMatch(activeDirectory.text, /Directory delete test/);
-  await post(editor, '/admin/directory', directoryPath + '/restore', {}, 404);
-
   const enquiry = await Enquiry.create({
     name: 'Enquiry delete test', email: 'enquiry-delete@example.org', kind: 'contact',
     message: 'A test enquiry to delete permanently', assignedTo: employee._id
@@ -1141,11 +1136,12 @@ test('staff manage depts, manual categories with suggestions, and permanently de
   await support.get(enquiryPath).expect(404);
   await post(support, '/admin/enquiries', enquiryPath + '/restore', {}, 404);
 
-  const workspaceRoutes = ['/admin', '/admin/tenders', '/admin/imports', '/admin/directory', '/admin/depts',
+  const workspaceRoutes = ['/admin', '/admin/tenders', '/admin/imports', '/admin/depts',
     '/admin/categories', '/admin/enquiries', '/admin/subscribers', '/admin/accounts', '/admin/team', '/admin/content', '/admin/audit'];
   for (const path of workspaceRoutes) {
     const response = await admin.get(path).expect(200);
     assert.match(response.text, /workspace-body/, path);
+    assert.doesNotMatch(response.text, /href="\/admin\/directory"/);
   }
   for (const path of ['/', '/tenders', '/services', '/about',
     '/help', '/contact', '/callback', '/subscribe', '/site-map', '/login', '/recover', '/verify-code', '/privacy', '/terms', '/disclaimer',
@@ -1589,7 +1585,7 @@ test('workspace filter panels apply scoped filters and expired tenders follow 1-
   }
 
   for (const url of ['/admin', '/admin/tenders', '/admin/enquiries', '/admin/accounts', '/admin/team', '/admin/depts',
-    '/admin/categories', '/admin/directory', '/admin/imports', '/admin/content', '/admin/audit']) {
+    '/admin/categories', '/admin/imports', '/admin/content', '/admin/audit']) {
     const result = await manager.get(url).expect(200);
     assert.match(result.text, /class="workspace-filters"/, url);
   }
@@ -1696,7 +1692,7 @@ test('redesigned homepage, expanded about us, and dpdp act policy page render cl
   assert.match(home.text, /Bid with support/);
   assert.match(home.text, /Ahmedabad-based team can help with tender document checking/);
   assert.match(home.text, /Ready to win your next tender\?/);
-  assert.match(home.text, /Request a free callback/);
+  assert.match(home.text, /Request free callback/);
   assert.match(home.text, /Chat on WhatsApp/);
   assert.match(home.text, /class="shell home-faq home-section"/);
   assert.match(home.text, /What is a tender\?/);
@@ -1943,7 +1939,7 @@ test('contact and callback forms retain validation and save the correct enquiry 
   });
 
   const contact = { name: 'Test Visitor', email, phone: '+91 98250 12345', state: 'Gujarat', city: 'Vadodara', message: 'Please share more information about tender discovery.' };
-  await visitor.get('/contact').expect(200).expect(/Send us a message/).expect(/Request a callback/).expect(/name="state"/).expect(/name="city"/).expect(/name="phone"/);
+  await visitor.get('/contact').expect(200).expect(/Send us a message/).expect(/Request free callback/).expect(/name="state"/).expect(/name="city"/).expect(/name="phone"/);
   await visitor.get('/callback').expect(200).expect(/Your callback details/).expect(/name="phone"/).expect(/name="state"/).expect(/name="city"/);
 
   // Strict validation rejects short phones, letters, emojis in phone, emojis in name/state/city, and missing state/city.
@@ -2037,15 +2033,18 @@ test('super administrators configure individual staff and administrator feature 
     return root.post(path).type('form').send(form.toString()).expect(303);
   }
   await grant(staffPath, ['enquiries', 'imports', 'content', 'services']);
+  await employee.get('/staff/pricing').expect(403);
+  await post(employee, '/staff', '/staff/pricing', {}, 403);
   await employee.get('/api/workspace-access').expect(200, { access: 'imports,enquiries,content,services' });
   await employee.get('/admin/enquiries').expect(200);
   for (const route of ['/admin/enquiries', '/admin/imports', '/admin/content', '/admin/services']) await employee.get(route).expect(200);
-  for (const route of ['/admin/tenders', '/admin/directory', '/admin/accounts', '/admin/team', '/admin/settings']) await employee.get(route).expect(403);
+  for (const route of ['/admin/tenders', '/admin/accounts', '/admin/team', '/admin/settings']) await employee.get(route).expect(403);
   const dashboard = await employee.get('/staff').expect(200);
   assert.match(dashboard.text, /Your recent imports/);
   assert.doesNotMatch(dashboard.text, /Draft notices|href="\/admin\/tenders"/);
 
   await grant(adminPath, ['tenders', 'categories', 'team']);
+  await admin.get('/staff/pricing').expect(403);
   await admin.get('/api/workspace-access').expect(200, { access: 'tenders,categories,team' });
   await admin.get('/admin/tenders').expect(200);
   await admin.get('/admin/categories').expect(200);
@@ -2055,6 +2054,16 @@ test('super administrators configure individual staff and administrator feature 
   await post(admin, '/admin/team/new', '/admin/team/new', { name: 'Restricted invite', role: 'staff', email: 'limited-permission-invite@example.org' }, 201);
   const invited = await User.findOne({ email: 'limited-permission-invite@example.org' }).lean();
   assert.deepEqual(invited.featurePermissions.sort(), ['categories', 'tenders']);
+
+  for (const [path, agent, dashboardPath] of [[staffPath, employee, '/staff'], [adminPath, admin, '/admin']]) {
+    await grant(path, ['pricing-packages']);
+    await agent.get('/staff/pricing').expect(200);
+    await agent.get(dashboardPath).expect(200).expect(/href="\/staff\/pricing"/);
+    await agent.get('/admin/sections?tab=pricing').expect(403);
+    await grant(path, ['client-submit']);
+    await agent.get('/staff/pricing').expect(403);
+    await agent.get('/staff/clients').expect(200).expect(response => assert.doesNotMatch(response.text, /href="\/staff\/pricing"/));
+  }
 
   await grant(adminPath, ['attendance-shifts', 'attendance-settings', 'storage']);
   await admin.get('/api/workspace-access').expect(200, { access: 'attendance-shifts,attendance-settings,storage' });
@@ -3075,8 +3084,21 @@ test('pricing plans configuration, public and staff submissions with payment pro
   await salesman.get('/salesman').expect(200).expect(/href="\/staff\/pricing"/);
   await salesman.get('/staff/clients/new').expect(200).expect((res) => assert.doesNotMatch(res.text, /I called this client/));
 
-  // Reject non-image payment proof upload on /staff/pricing with 422.
+  // Missing paymentNote on /staff/pricing must fail with 422; non-image proof upload must also fail with 422.
   const salesPricing = await salesman.get('/staff/pricing').expect(200);
+  assert.match(salesPricing.text, /name="gstNumber"/);
+  assert.match(salesPricing.text, /name="paymentNote" required/);
+  await salesman.post('/staff/pricing')
+    .field('_csrf', csrfToken(salesPricing.text))
+    .field('planId', 'growth-bid')
+    .field('firstName', 'NoUtr')
+    .field('lastName', 'Buyer')
+    .field('businessName', 'No UTR Co')
+    .field('email', 'noutr@example.org')
+    .field('phone', '+91 9876543211')
+    .field('state', 'Gujarat')
+    .field('city', 'Ahmedabad')
+    .expect(422);
   const badRes = await salesman.post('/staff/pricing')
     .field('_csrf', csrfToken(salesPricing.text))
     .field('planId', 'growth-bid')
@@ -3087,11 +3109,12 @@ test('pricing plans configuration, public and staff submissions with payment pro
     .field('phone', '+91 9876543210')
     .field('state', 'Gujarat')
     .field('city', 'Ahmedabad')
+    .field('paymentNote', 'UTR999999')
     .attach('paymentProof', Buffer.from('not-an-image'), 'receipt.txt')
     .expect(422);
   assert.match(badRes.text, /JPG, PNG or WebP/i);
 
-  // Staff/Admin submits a client + PNG payment proof from /staff/pricing without ticking any call checkbox.
+  // Staff/Admin submits a client + GST + PNG payment proof from /staff/pricing without ticking any call checkbox.
   const pngBuffer = await sharp({ create: { width: 24, height: 24, channels: 3, background: { r: 245, g: 160, b: 0 } } }).png().toBuffer();
   const staffPricing = await staff.get('/staff/pricing').expect(200);
   const staffSubmit = await staff.post('/staff/pricing')
@@ -3100,6 +3123,7 @@ test('pricing plans configuration, public and staff submissions with payment pro
     .field('firstName', 'Aarav')
     .field('lastName', 'Patel')
     .field('businessName', 'Patel Infra Pvt Ltd')
+    .field('gstNumber', '24aabcp1234a1z5')
     .field('email', 'pub-buyer@example.org')
     .field('phone', '+91 9825012345')
     .field('state', 'Gujarat')
@@ -3116,6 +3140,7 @@ test('pricing plans configuration, public and staff submissions with payment pro
   assert.equal(staffRecord.plan.name, 'Growth Bid Plan');
   assert.equal(staffRecord.plan.priceMinor, 499900);
   assert.equal(staffRecord.plan.duration, '6 Months');
+  assert.equal(staffRecord.gstNumber, '24AABCP1234A1Z5');
   assert.equal(staffRecord.paymentNote, 'UTR123456789');
   assert.equal(staffRecord.paymentProof.mediaType, 'image/png');
 
@@ -3148,11 +3173,12 @@ test('pricing plans configuration, public and staff submissions with payment pro
   // Admin reviews submitted request and previews uploaded payment proof image.
   const reviewPage = await admin.get(`/admin/client-requests/${staffRecord._id}`).expect(200);
   assert.match(reviewPage.text, /Growth Bid Plan/);
+  assert.match(reviewPage.text, /24AABCP1234A1Z5/);
   assert.match(reviewPage.text, /UTR123456789/);
   assert.match(reviewPage.text, new RegExp(`/admin/client-requests/${staffRecord._id}/proof`));
   await admin.get(`/admin/client-requests/${staffRecord._id}/proof`).expect(200).expect('Content-Type', /image\/png/);
 
-  // Admin approves client request.
+  // Admin approves client request -> copies GST number onto client account.
   await post(admin, `/admin/client-requests/${staffRecord._id}`, `/admin/client-requests/${staffRecord._id}`, {
     action: 'approve',
     password: 'ClientPass123',
@@ -3160,6 +3186,8 @@ test('pricing plans configuration, public and staff submissions with payment pro
   const approvedUser = await User.findOne({ email: 'pub-buyer@example.org' }).lean();
   assert.ok(approvedUser);
   assert.equal(approvedUser.role, 'user');
+  assert.equal(approvedUser.gstNumber, '24AABCP1234A1Z5');
+  await admin.get(`/admin/accounts/${approvedUser._id}`).expect(200).expect(/24AABCP1234A1Z5/);
 });
 
 test('home and services section order editing and website theme, fonts, versions and default reset', async (t) => {
@@ -3323,7 +3351,7 @@ test('manage clients revoke pending, delete only approved/rejected, bulk delete,
   });
 
   // Salesman 1 submits pending request -> can revoke while pending, cannot delete while pending.
-  const baseClient = { firstName: 'Rohan', lastName: 'Kulkarni', businessName: 'Kulkarni Works', phone: '+91 9825011122', state: 'Gujarat', city: 'Surat' };
+  const baseClient = { firstName: 'Rohan', lastName: 'Kulkarni', businessName: 'Kulkarni Works', phone: '+91 9825011122', state: 'Gujarat', city: 'Surat', paymentNote: 'UTR-CRLIFE-100' };
   await post(s1, '/staff/clients/new', '/staff/clients/new', { ...baseClient, email: 'crlife-revoke@example.org' });
   const toRevoke = await ClientRequest.findOne({ email: 'crlife-revoke@example.org' }).lean();
   assert.ok(toRevoke);

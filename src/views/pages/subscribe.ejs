@@ -1,6 +1,8 @@
 <div class="contact-page">
   <section class="shell contact-hero" aria-labelledby="subscribe-title">
-    <h1 id="subscribe-title"><%= title %></h1>
+    <h1 id="subscribe-title">
+      <%= title %>
+    </h1>
     <p>Get newly published Indian tenders and closing-soon deadline digests delivered to your inbox.</p>
   </section>
 
@@ -9,41 +11,50 @@
       <% if (subscribed) { %>
         <header class="contact-card-heading">
           <h2 id="subscribe-form-title">Subscription confirmed</h2>
-          <p>You are subscribed to <%= site.siteName %> tender updates. You can unsubscribe anytime using the link in any email we send.</p>
+          <p>You are subscribed to <%= site.siteName %> tender updates. You can unsubscribe anytime using the link in
+              any email we send.</p>
         </header>
         <div class="contact-form-actions">
-          <a class="button" href="<%= returnTo && returnTo !== '/subscribe' ? returnTo : '/tenders' %>">Browse tenders <span aria-hidden="true">&#8594;</span></a>
-          <% if (returnTo && returnTo !== '/' && returnTo !== '/subscribe') { %>
+          <a class="button" href="<%= returnTo && returnTo !== '/subscribe' ? returnTo : '/tenders' %>">Browse tenders
+            <span aria-hidden="true">&#8594;</span></a>
+          <% if (returnTo && returnTo !=='/' && returnTo !=='/subscribe' ) { %>
             <a class="button secondary" href="<%= returnTo %>">Back to previous page</a>
-          <% } %>
+            <% } %>
         </div>
-      <% } else { %>
-        <header class="contact-card-heading">
-          <h2 id="subscribe-form-title">Email tender updates</h2>
-          <p>Enter your work or personal email address. We only send relevant tender digests and platform updates.</p>
-        </header>
-        <% if (error) { %><p class="form-error" role="alert"><%= error %></p><% } %>
-        <form class="contact-form" action="/subscribe" method="post" aria-label="Subscribe for tender updates">
-          <%- include('../partials/csrf') %>
-          <input type="hidden" name="source" value="page">
-          <input type="hidden" name="returnTo" value="<%= returnTo || '/' %>">
-          <label class="contact-field contact-field-wide">
-            <span>Email address</span>
-            <input name="email" type="email" autocomplete="email" maxlength="254" required placeholder="you@company.com" value="<%= clean(values.email, 254) %>">
-          </label>
-          <p class="muted">We process your email solely for tender updates under our <a href="/dpdp-policy">DPDP Act policy</a>. Unsubscribe anytime.</p>
-          <div class="contact-form-actions">
-            <button class="button" type="submit">Subscribe <span aria-hidden="true">&#8594;</span></button>
-          </div>
-        </form>
-      <% } %>
+        <% } else { %>
+          <header class="contact-card-heading">
+            <h2 id="subscribe-form-title">Email tender updates</h2>
+            <p>Enter your work or personal email address. We only send relevant tender digests and platform updates.</p>
+          </header>
+          <% if (error) { %>
+            <p class="form-error" role="alert">
+              <%= error %>
+            </p>
+            <% } %>
+              <form class="contact-form" action="/subscribe" method="post" aria-label="Subscribe for tender updates">
+                <%- include('../partials/csrf') %>
+                  <input type="hidden" name="source" value="page">
+                  <input type="hidden" name="returnTo" value="<%= returnTo || '/' %>">
+                  <label class="contact-field contact-field-wide">
+                    <span>Email address</span>
+                    <input name="email" type="email" autocomplete="email" maxlength="254" required
+                      placeholder="you@company.com" value="<%= clean(values.email, 254) %>">
+                  </label>
+                  <p class="muted">We process your email solely for tender updates under our <a href="/dpdp-policy">DPDP
+                      Act policy</a>. Unsubscribe anytime.</p>
+                  <div class="contact-form-actions">
+                    <button class="button" type="submit">Subscribe <span aria-hidden="true">&#8594;</span></button>
+                  </div>
+              </form>
+              <% } %>
     </section>
 
     <aside class="contact-aside" aria-label="Other ways to stay updated">
       <section class="contact-info-card">
         <h2>Custom search alerts</h2>
         <p>Create a free account to bookmark tenders and save keyword, state, or department search alerts.</p>
-        <a class="contact-support-link" href="/register">Create customer account <span aria-hidden="true">&#8594;</span></a>
+        <a class="contact-support-link" href="/register">Create client account <span
+            aria-hidden="true">&#8594;</span></a>
       </section>
       <section class="contact-info-card">
         <h2>Need bidding help?</h2>

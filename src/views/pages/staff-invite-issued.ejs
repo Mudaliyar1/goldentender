@@ -1,6 +1,6 @@
 <div class="workspace-page">
   <header class="workspace-header"><div><h1><%= title %></h1>
-    <p class="muted"><%= account.email %> · <%= staffProfile(account).role %></p></div>
+    <p class="muted"><%= account.email %> · <%= staffProfile(account).role %><% if (account.employeeId) { %> · Employee ID: <%= account.employeeId %><% } %></p></div>
     <a class="button secondary" href="/admin/team">Back to staff access</a>
   </header>
   <section class="workspace-panel reading">

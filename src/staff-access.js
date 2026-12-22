@@ -29,8 +29,8 @@ export const assignableRoles = (actor, account) => canManageAccount(actor, accou
   ? managedRoles(actor).filter((role) => role !== 'salesman' || account.role === 'salesman') : [];
 export const canEditRole = (actor, account) => canManageAccount(actor, account)
   && !account.suspendedAt && Boolean(account.verifiedAt || account.staffInvite?.expiresAt);
-const fields = 'name email role staffDuty featurePermissions verifiedAt suspendedAt staffInvite.expiresAt';
-const detailFields = fields + ' firstName lastName businessName phone city state employeeId createdAt alerts alertsConsentAt';
+const fields = 'name email role employeeId staffDuty featurePermissions verifiedAt suspendedAt staffInvite.expiresAt';
+const detailFields = fields + ' firstName lastName businessName gstNumber phone city state employeeId createdAt alerts alertsConsentAt';
 const issue = (res, status, message) => res.status(status).page('message', { title: status === 403 ? 'Access denied' : 'Access change unavailable', message });
 const invalid = (status, publicMessage) => Object.assign(new Error(publicMessage), { status, publicMessage });
 const invite = (value) => ({ hash: digest(value), expiresAt: new Date(Date.now() + inviteHours * 3600_000) });
@@ -66,12 +66,40 @@ function showInvite(res, config, value, account) {
   });
 }
 
+const employeeIdPrefixes = {
+  salesman: 'SALES',
+  staff: 'STAFF',
+  admin: 'ADMIN',
+  superadmin: 'SUPER',
+};
+
+export async function nextEmployeeId(session, role = 'staff') {
+  const prefix = employeeIdPrefixes[role] || 'STAFF';
+  const counterId = `employee-id-${prefix.toLowerCase()}`;
+  const counter = await AccessLock.findOneAndUpdate(
+    { _id: counterId },
+    { $inc: { revision: 1 } },
+    { upsert: true, returnDocument: 'after', session },
+  ).lean();
+  let candidate = `${prefix}-${String(counter.revision).padStart(3, '0')}`;
+  while (await User.exists({ employeeId: candidate }).session(session)) {
+    const next = await AccessLock.findOneAndUpdate(
+      { _id: counterId },
+      { $inc: { revision: 1 } },
+      { upsert: true, returnDocument: 'after', session },
+    ).lean();
+    candidate = `${prefix}-${String(next.revision).padStart(3, '0')}`;
+  }
+  return candidate;
+}
+
 export async function createStaffInvitation(req, res, config, input) {
   const value = token();
   const account = await accessChange(req, `account.invited.${input.role}`, async (actor, session) => {
     if (input.role === 'salesman' || !staffGrants(actor).includes(input.role)) throw invalid(403, 'Your role cannot invite this type of staff account.');
-    const [created] = await User.create([{ ...input, featurePermissions: delegatedPermissions(actor, input.role), staffInvite: invite(value) }], { session });
-    return { _id: created._id, email: created.email, role: created.role };
+    const employeeId = await nextEmployeeId(session, input.role);
+    const [created] = await User.create([{ ...input, employeeId, featurePermissions: delegatedPermissions(actor, input.role), staffInvite: invite(value) }], { session });
+    return { _id: created._id, email: created.email, role: created.role, employeeId: created.employeeId };
   });
   return showInvite(res, config, value, account);
 }
@@ -225,8 +253,9 @@ export function staffAccessRouter(config) {
       if (target.role === role) return null;
       if (role !== 'superadmin') await activeSuperAdminGuard(target, session);
       const granted = delegatedPermissions(actor, role);
+      const assignedEmployeeId = staffRoles.includes(role) && !target.employeeId ? await nextEmployeeId(session, role) : null;
       const update = {
-        $set: { role, ...(granted ? { featurePermissions: granted } : {}) }, $inc: { sessionVersion: 1 },
+        $set: { role, ...(granted ? { featurePermissions: granted } : {}), ...(assignedEmployeeId ? { employeeId: assignedEmployeeId } : {}) }, $inc: { sessionVersion: 1 },
         $unset: { staffDuty: '', ...(!granted ? { featurePermissions: '' } : {}), ...(customers.includes(role) ? { staffInvite: '' } : {}) },
       };
       await User.updateOne({ _id: target._id }, update, { session });

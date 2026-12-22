@@ -33,7 +33,7 @@
         <% const role = roleLabel(account.role);
            const status = accountStatusLabels[accountStatus(account)];
            const optional = [
-             ['First name', account.firstName], ['Last name', account.lastName], ['Business name', account.businessName],
+             ['First name', account.firstName], ['Last name', account.lastName], ['Business name', account.businessName], ['GST number', account.gstNumber],
              ['Phone', account.phone], ['City', account.city], ['State', account.state], ['Employee ID', account.employeeId],
              ['Email verified', account.verifiedAt && formatDate(account.verifiedAt)],
              ['Last enabled alerts', account.alertsConsentAt && formatDate(account.alertsConsentAt)],
