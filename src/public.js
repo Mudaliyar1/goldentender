@@ -20,8 +20,10 @@ import { createSeo, geoMeta, seoScope } from './seo.js';
 const parentField = { city: 'state', subcategory: 'category' };
 const homeCrumb = { href: '/', name: 'Home' };
 const tenderCrumb = { href: '/tenders', name: 'Tenders' };
-const missing = (res) => res.status(404).page('message', { title: 'Page not found', message: 'This page may have moved or the address may be incorrect.',
-  link: { href: '/tenders', text: 'Find tenders' } });
+const missing = (res) => res.status(404).page('message', {
+  title: 'Page not found', message: 'This page may have moved or the address may be incorrect.',
+  link: { href: '/tenders', text: 'Find tenders' }
+});
 const contentDefaults = {
   help: 'Learn how to find a tender, read its notice and check the official submission details.',
   'dpdp-policy': 'This Digital Personal Data Protection (DPDP) Act Policy explains how Golden Tender collects, uses, stores, protects, and deletes personal data in compliance with India’s Digital Personal Data Protection Act, 2023 and applicable rules.',
@@ -32,7 +34,7 @@ const guides = [
   { title: 'What is a bank guarantee (BG)?', text: 'A BG is a guarantee from a bank that the bidder will fulfil the contract terms. It is often used for performance security.' },
   { title: 'Can small businesses and MSMEs bid for tenders?', text: 'Yes. Many tenders are open to small businesses, and some have relaxations for MSMEs. Check the eligibility conditions in each tender document.' },
   { title: 'How does Golden Tender help me?', text: 'You can search tenders by state, category and closing date, save the ones you want, and, with our plans, get help with documents, compliance and bid preparation.', href: '/services', link: 'Explore bid support plans' },
-  { title: 'How do I get started?', text: 'Search tenders for free, or request a callback and our team will guide you to the right plan.', href: '/callback', link: 'Request free callback' },
+  { title: 'How do I get started?', text: 'Search tenders for free, or request a callback and our team will guide you to the right plan.', href: '/callback', link: 'Request a free callback' },
 ];
 const contentSections = {
   help: guides,
@@ -82,17 +84,23 @@ async function homeTenderStats(now, production) {
   const knownValue = { $and: [{ $eq: ['$value.currency', 'INR'] }, { $isNumber: '$value.minor' }, { $gte: ['$value.minor', 0] }] };
   const [stats] = await Tender.aggregate([
     { $match: { ...publicTender, deletedAt: null, ...(production ? { demo: false } : {}) } },
-    { $facet: {
-      published: [{ $count: 'count' }],
-      available: [{ $match: activeWindow(now) }, { $count: 'count' }],
-      active: [{ $match: { ...activeWindow(now), status: 'open' } }, { $group: {
-        _id: null, count: { $sum: 1 }, valueCount: { $sum: { $cond: [knownValue, 1, 0] } },
-        valueMinor: { $sum: { $cond: [knownValue, '$value.minor', 0] } },
-      } }],
-    } },
+    {
+      $facet: {
+        published: [{ $count: 'count' }],
+        available: [{ $match: activeWindow(now) }, { $count: 'count' }],
+        active: [{ $match: { ...activeWindow(now), status: 'open' } }, {
+          $group: {
+            _id: null, count: { $sum: 1 }, valueCount: { $sum: { $cond: [knownValue, 1, 0] } },
+            valueMinor: { $sum: { $cond: [knownValue, '$value.minor', 0] } },
+          }
+        }],
+      }
+    },
   ]).option({ maxTimeMS: 3000 });
-  return { published: stats.published[0]?.count || 0, available: stats.available[0]?.count || 0,
-    active: stats.active[0]?.count || 0, valued: stats.active[0]?.valueCount || 0, valueMinor: stats.active[0]?.valueMinor || 0 };
+  return {
+    published: stats.published[0]?.count || 0, available: stats.available[0]?.count || 0,
+    active: stats.active[0]?.count || 0, valued: stats.active[0]?.valueCount || 0, valueMinor: stats.active[0]?.valueMinor || 0
+  };
 }
 
 function relatedTenderLinks(tender, record) {
@@ -198,7 +206,8 @@ export function publicRouter(config) {
       ...publicNotices.map(record => record.title),
     ].filter(Boolean).map(homeSearchHint).filter(Boolean))];
     suggestionPhrases.sort((first, second) => Number(second.includes(' ')) - Number(first.includes(' ')));
-    res.page('home', { title: 'Find tenders in India', description: 'Search Indian tender notices by keyword, reference, location or issuing authority.',
+    res.page('home', {
+      title: 'Find tenders in India', description: 'Search Indian tender notices by keyword, reference, location or issuing authority.',
       canonical: '/', index: indexed(req), notices: publicNotices,
       suggestionPhrases, pager, stats, explore: { ...exploreConfig, cards: exploreCards }, faq,
       testimonials: parseTestimonials(testimonialContent?.body) || [], testimonialTitle: testimonialContent?.title || 'Client testimonials',
@@ -211,7 +220,8 @@ export function publicRouter(config) {
           acceptedAnswer: { '@type': 'Answer', text: item.text },
         })),
       } : null,
-      section: 'home' });
+      section: 'home'
+    });
   });
   router.get('/api/tender-suggestions', guard('SEARCH'), async (req, res) => {
     const q = clean(req.query.q, 80);
@@ -246,7 +256,8 @@ export function publicRouter(config) {
       findTenders(req.query, config.searchMode, {}, !config.production, closingWindowMs),
       searchOptions(visibility(), active),
     ]);
-    res.page('search', { title: 'Tender search', description: 'Browse published tender notices and filter by location, authority, category and closing date.',
+    res.page('search', {
+      title: 'Tender search', description: 'Browse published tender notices and filter by location, authority, category and closing date.',
       canonical: '/tenders', index: indexed(req), section: 'tenders', results, options, filterRelations: relations, heading: 'Find tenders', path: '/tenders', fixed: {},
       breadcrumbs: [homeCrumb, tenderCrumb],
       jsonLd: {
@@ -254,7 +265,8 @@ export function publicRouter(config) {
         name: 'Indian Tender Search',
         description: 'Search and filter published public procurement notices across India.',
         spatialCoverage: { '@type': 'Country', name: 'India' },
-      } });
+      }
+    });
   });
   router.get('/tenders/:slug', async (req, res) => {
     if (!/^[a-z0-9-]{1,110}$/.test(req.params.slug)) return missing(res);
@@ -282,7 +294,8 @@ export function publicRouter(config) {
       },
       ...(tender.authority ? { provider: { '@type': 'Organization', name: tender.authority } } : {}),
     };
-    res.page('detail', { title: tender.title, description,
+    res.page('detail', {
+      title: tender.title, description,
       canonical, ogType: 'article', geo: geoMeta({ state: tender.state, city: tender.city }),
       index: !tender.demo && indexed(req), section: 'tenders', tender, browseLinks,
       attachments: attachments.map(doc => ({ ...doc, label: redactReference(doc.label, record), filename: redactReference(doc.filename, record) })),
@@ -297,7 +310,8 @@ export function publicRouter(config) {
         ...(tender.publicReference ? { identifier: tender.publicReference } : {}),
         spatialCoverage: service.areaServed,
         mainEntity: service,
-      } });
+      }
+    });
   });
   router.get('/tenders/:slug/documents/:id', async (req, res) => {
     if (!objectId(req.params.id)) return missing(res);
@@ -348,9 +362,11 @@ export function publicRouter(config) {
     const exploreCards = services.exploreCards?.length
       ? await resolveExploreCards({ cards: services.exploreCards }, scope)
       : [];
-    res.page('services', { title: 'Services', description: services.intro.replace(/\s+/g, ' ').slice(0, 160),
+    res.page('services', {
+      title: 'Services', description: services.intro.replace(/\s+/g, ' ').slice(0, 160),
       canonical: '/services', index: indexed(req), section: 'services', services, exploreCards,
-      breadcrumbs: [homeCrumb, { href: '/services', name: 'Services' }] });
+      breadcrumbs: [homeCrumb, { href: '/services', name: 'Services' }]
+    });
   });
 
   router.get('/pricing', async (req, res) => {
@@ -445,16 +461,18 @@ export function publicRouter(config) {
   });
   for (const kind of ['contact', 'callback']) {
     const callback = kind === 'callback';
-    const form = (res) => ({ title: callback ? 'Request a callback' : 'Contact us',
+    const form = (res) => ({
+      title: callback ? 'Request a callback' : 'Contact us',
       canonical: `/${kind}`, description: callback ? `Request a callback from ${res.locals.site.siteName} about finding and managing tenders.` : `Contact ${res.locals.site.siteName} about tender listings, accounts or support.`,
-      section: 'contact', contactKind: kind, action: `/${kind}`, submit: callback ? 'Request free callback' : 'Send message', fields: [
-      { name: 'name', label: 'Name', max: 100, autocomplete: 'name', placeholder: 'Your full name' },
-      { name: 'email', label: 'Email address', type: 'email', max: 254, autocomplete: 'email', placeholder: 'you@example.com' },
-      { name: 'phone', label: 'Phone number', type: 'tel', max: 24, autocomplete: 'tel', pattern: phonePatternHtml, placeholder: '+91 98XXXXXXXX' },
-      { name: 'state', label: 'State', max: 100, autocomplete: 'address-level1', placeholder: 'e.g. Gujarat' },
-      { name: 'city', label: 'City', max: 100, autocomplete: 'address-level2', placeholder: 'e.g. Ahmedabad' },
-      { name: 'message', label: callback ? 'What would you like to discuss?' : 'Message', type: 'textarea', max: 2000 },
-    ] });
+      section: 'contact', contactKind: kind, action: `/${kind}`, submit: callback ? 'Request callback' : 'Send message', fields: [
+        { name: 'name', label: 'Name', max: 100, autocomplete: 'name', placeholder: 'Your full name' },
+        { name: 'email', label: 'Email address', type: 'email', max: 254, autocomplete: 'email', placeholder: 'you@example.com' },
+        { name: 'phone', label: 'Phone number', type: 'tel', max: 24, autocomplete: 'tel', pattern: phonePatternHtml, placeholder: '+91 98XXXXXXXX' },
+        { name: 'state', label: 'State', max: 100, autocomplete: 'address-level1', placeholder: 'e.g. Gujarat' },
+        { name: 'city', label: 'City', max: 100, autocomplete: 'address-level2', placeholder: 'e.g. Ahmedabad' },
+        { name: 'message', label: callback ? 'What would you like to discuss?' : 'Message', type: 'textarea', max: 2000 },
+      ]
+    });
     router.get(`/${kind}`, (_req, res) => res.page('contact', form(res)));
     router.post(`/${kind}`, guard('CONTACT'), async (req, res) => {
       const result = z.object({

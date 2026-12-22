@@ -1,3 +1,4 @@
+
 import { rm } from 'node:fs/promises';
 import { Router } from 'express';
 import { z } from 'zod';
@@ -6,7 +7,7 @@ import { ClientRequest, Job, User } from './db.js';
 import { commitContentMediaStaging, discardAttachments, paymentProofUpload, preparePaymentImage, purgeContentMediaFiles, sendContentMedia } from './attachments.js';
 import { dayInIndia, queueClientWelcome } from './mail.js';
 import { findActivePlan, formatInrPrice, readPricing } from './pricing.js';
-import { can, csrf, hashPassword, objectId, permit, requireUser } from './security.js';
+import { can, csrf, hashPassword, objectId, permit, requireUser, staffProfile } from './security.js';
 import { guard } from './traffic.js';
 import { createStaffInvitation, nextEmployeeId, staffGrants } from './staff-access.js';
 import { auditable, missingEntry, workspaceError } from './workspace-data.js';
@@ -44,8 +45,8 @@ const requestsPath = '/admin/client-requests';
 const salesPath = '/admin/salesmen';
 const ownPath = '/staff/clients';
 const submitAccess = [requireUser, permit('client-submit')];
-const staffPricingAccess = [requireUser, permit('pricing-packages')];
-const ownProofAccess = [requireUser, (req, res, next) => permit(can(req.user, 'client-submit') ? 'client-submit' : 'pricing-packages')(req, res, next)];
+const staffPricingAccess = [requireUser, (req, res, next) => staffProfile(req.user) ? next()
+  : res.status(403).page('message', { title: 'Access unavailable', message: 'Pricing plans are only available inside staff and salesman dashboards.' })];
 const reviewAccess = [requireUser, permit('client-review')];
 const salesAccess = [requireUser, permit('salesmen')];
 const accountAccess = [requireUser, permit('accounts')];
@@ -60,16 +61,20 @@ const customerRoles = ['user'];
 const creationRoles = (actor) => [...customerRoles, ...staffGrants(actor).filter(role => role !== 'salesman' || can(actor, 'salesmen'))];
 
 async function createClientAccount(profile, passwordHash, session, role = 'user') {
-  const [client] = await User.create([{ ...profile, name: `${profile.firstName} ${profile.lastName}`,
-    role, verifiedAt: new Date(), passwordHash }], { session });
+  const [client] = await User.create([{
+    ...profile, name: `${profile.firstName} ${profile.lastName}`,
+    role, verifiedAt: new Date(), passwordHash
+  }], { session });
   return client;
 }
 
 async function saveSalesman(req, profile, passwordHash) {
   return auditable(req, 'salesman.created', async (session) => {
     const employeeId = await nextEmployeeId(session, 'salesman');
-    const [account] = await User.create([{ ...profile, employeeId,
-      passwordHash, role: 'salesman', verifiedAt: new Date() }], { session });
+    const [account] = await User.create([{
+      ...profile, employeeId,
+      passwordHash, role: 'salesman', verifiedAt: new Date()
+    }], { session });
     return account._id;
   });
 }
@@ -110,8 +115,10 @@ async function requestList(req, path, scope, { showSubmitter = false } = {}) {
     showSubmitter,
   });
   const { panel, values, filter } = workspaceFilter(req.query, path, controls, scope);
-  const page = await listPage({ model: ClientRequest, filter, fields: clientFieldsProjection,
-    sort: byTime('createdAt', values.sort), query: req.query, panel, size: 20 });
+  const page = await listPage({
+    model: ClientRequest, filter, fields: clientFieldsProjection,
+    sort: byTime('createdAt', values.sort), query: req.query, panel, size: 20
+  });
   const rowSubmitterIds = [...new Set(page.records.map((row) => row.submittedBy && String(row.submittedBy)).filter(Boolean))];
   const extraUsers = showSubmitter || !rowSubmitterIds.length ? []
     : await User.find({ _id: { $in: rowSubmitterIds } }, 'name email employeeId').lean();
@@ -143,8 +150,10 @@ function selectedRequestIds(body) {
 function showForm(res, title, action, fields, values = {}, error = '', status = 200, roles = [], extra = {}) {
   const safeValues = { ...values };
   delete safeValues.password;
-  return res.status(status).page('onboarding-form', { title, action, fields, values: safeValues, error, passwordPattern, passwordHint, phonePatternHtml, gstPatternHtml, callLog: false,
-    roles, plans: [], paymentProofOption: false, formatInrPrice, ...extra, ...formActions[action] });
+  return res.status(status).page('onboarding-form', {
+    title, action, fields, values: safeValues, error, passwordPattern, passwordHint, phonePatternHtml, gstPatternHtml, callLog: false,
+    roles, plans: [], paymentProofOption: false, formatInrPrice, ...extra, ...formActions[action]
+  });
 }
 
 function entryId(req) {
@@ -225,7 +234,7 @@ export function onboardingRouter(config) {
     const selectedPlan = findActivePlan(pricing, typeof req.body?.planId === 'string' ? req.body.planId : '');
     const parsed = clientInput.safeParse(req.body);
     if (!selectedPlan || !parsed.success) {
-      if (req.file?.path) await rm(req.file.path, { force: true }).catch(() => {});
+      if (req.file?.path) await rm(req.file.path, { force: true }).catch(() => { });
       return renderStaffPricing(req, res, {
         pricing,
         selectedPlan,
@@ -301,7 +310,7 @@ export function onboardingRouter(config) {
     const selectedPlan = planId ? findActivePlan(pricing, planId) : null;
     const parsed = clientInput.safeParse(req.body);
     if ((planId && !selectedPlan) || !parsed.success) {
-      if (req.file?.path) await rm(req.file.path, { force: true }).catch(() => {});
+      if (req.file?.path) await rm(req.file.path, { force: true }).catch(() => { });
       return showForm(res, 'Submit a client request', ownPath + '/new', clientFields, req.body,
         planId && !selectedPlan ? 'Choose a valid active pricing package.' : 'Enter all required client details, a valid email, phone number, payment reference / UTR / note, and a valid 15-character GST number (if provided).',
         422, [], { plans, paymentProofOption: true });
@@ -350,7 +359,7 @@ export function onboardingRouter(config) {
     }
     return res.redirect(303, ownPath + '?submitted=1');
   });
-  router.get(ownPath + '/:id/proof', ...ownProofAccess, async (req, res) => {
+  router.get(ownPath + '/:id/proof', ...staffPricingAccess, async (req, res) => {
     const row = await ClientRequest.findOne({ _id: entryId(req), submittedBy: req.user._id }, 'paymentProof').lean();
     if (!row?.paymentProof?.filename) throw missingEntry();
     return sendContentMedia(res, row.paymentProof, { inline: true });
@@ -506,8 +515,10 @@ export function onboardingRouter(config) {
   });
 
   router.get(salesPath, ...salesAccess, async (req, res) => {
-    const data = await listPage({ model: User, filter: { role: 'salesman' }, fields: 'name email employeeId phone city state suspendedAt',
-      sort: { employeeId: 1, _id: 1 }, query: req.query, panel: { path: salesPath } });
+    const data = await listPage({
+      model: User, filter: { role: 'salesman' }, fields: 'name email employeeId phone city state suspendedAt',
+      sort: { employeeId: 1, _id: 1 }, query: req.query, panel: { path: salesPath }
+    });
     res.page('salesmen', { title: 'Salesmen', ...data });
   });
   router.get(salesPath + '/new', ...salesAccess, (_req, res) =>
