@@ -2,9 +2,11 @@ import { Router } from 'express';
 import { AttendanceHoliday, AttendancePolicy, AttendanceSession, Audit, User, staffRoles } from './db.js';
 import { defaultAttendancePolicy, observeAttendance, resolveIdleMinutes } from './attendance-records.js';
 import { classifyWindows, classifyWork, dateKey, dayMs, dayStart, indiaOffset, loadShiftContext, scheduledDay, shiftLunchLabel, shiftTimeLabel, validDate } from './attendance-shifts.js';
+import { buildTablePdf } from './pdf.js';
 import { objectId, permit, requireUser, roleLabel } from './security.js';
 import { auditable } from './workspace-data.js';
 import { guard } from './traffic.js';
+import { buildMultiSheetXlsx } from './workbook.js';
 
 const companyPath = '/admin/attendance';
 const ownPath = '/staff/attendance';
@@ -49,7 +51,43 @@ function monthRange(value, now = new Date()) {
   const start = dayStart(month + '-01');
   const [year, number] = month.split('-').map(Number);
   const end = new Date(Date.UTC(year, number, 1) - indiaOffset);
-  return { month, start, end, today: dateKey(now), now, label: new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', month: 'long', year: 'numeric' }).format(start) };
+  const fromKey = dateKey(start);
+  const toKey = dateKey(new Date(end.getTime() - dayMs));
+  return { month, fromKey, toKey, start, end, today: dateKey(now), now, slug: month, label: new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', month: 'long', year: 'numeric' }).format(start) };
+}
+
+function attendanceExportRange(query, now = new Date()) {
+  const rawFrom = typeof query.from === 'string' ? query.from.trim() : '';
+  const rawTo = typeof query.to === 'string' ? query.to.trim() : '';
+  if (!rawFrom && !rawTo) return { range: monthRange(query.month, now), error: '' };
+  if ((rawFrom && !validDate(rawFrom)) || (rawTo && !validDate(rawTo))) {
+    return { range: null, error: 'Enter valid From and To dates in YYYY-MM-DD format.' };
+  }
+  const today = dateKey(now);
+  const fromKey = rawFrom || rawTo;
+  const toKey = rawTo || (today >= fromKey ? today : fromKey);
+  if (fromKey > toKey) return { range: null, error: 'The From date must be on or before the To date.' };
+  const start = dayStart(fromKey);
+  const end = new Date(dayStart(toKey).getTime() + dayMs);
+  const spanDays = Math.round((end.getTime() - start.getTime()) / dayMs);
+  if (spanDays > 366) return { range: null, error: 'Export date range cannot exceed 366 days.' };
+  const label = fromKey === toKey
+    ? fullDayLabel(start)
+    : `${fullDayLabel(start)} – ${fullDayLabel(dayStart(toKey))}`;
+  return {
+    range: {
+      month: fromKey.slice(0, 7),
+      fromKey,
+      toKey,
+      start,
+      end,
+      today,
+      now,
+      slug: fromKey === toKey ? fromKey : `${fromKey}-to-${toKey}`,
+      label,
+    },
+    error: '',
+  };
 }
 
 async function calendar(range) {
@@ -191,6 +229,28 @@ const managers = [requireUser, permit('attendance')];
 const settingsAccess = [requireUser, permit('attendance-settings')];
 const renderFields = { duration, workDuration, activityTimeRange, dayTime, timeLabel, dateTimeLabel, roleLabel, formatAction, shiftTimeLabel, shiftLunchLabel };
 
+async function loadFilteredAttendanceEmployees(query, now, company, shifts) {
+  const search = typeof query.q === 'string' ? query.q.trim().slice(0, 100) : '';
+  const role = staffRoles.includes(query.role) ? query.role : '';
+  const presence = ['online', 'offline', 'lunch'].includes(query.presence) ? query.presence : '';
+  const filter = { ...roleFilter, ...(role ? { role } : {}) };
+  if (search) {
+    const pattern = new RegExp(search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+    filter.$or = [{ name: pattern }, { email: pattern }, { employeeId: pattern }];
+  }
+  const employees = await User.find(filter, staffFields).sort({ name: 1, _id: 1 }).lean();
+  const currentRange = monthRange(undefined, now);
+  const currentCompany = currentRange.month === company.days[0]?.key?.slice(0, 7) ? company : await calendar(currentRange);
+  const allShifts = shifts || await loadShiftContext(
+    employees.map(employee => employee._id),
+    dateKey(currentRange.end),
+  );
+  const { online, lunch } = await livePresence(employees, now, currentCompany, allShifts);
+  const statusFor = employee => lunch.has(String(employee._id)) ? 'lunch' : online.has(String(employee._id)) ? 'online' : 'offline';
+  const matching = employees.filter(employee => !presence || statusFor(employee) === presence);
+  return { matching, online, lunch, search, role, presence, currentCompany };
+}
+
 export function attendanceRouter() {
   const router = Router();
   const write = guard('STAFF_WRITE');
@@ -199,6 +259,184 @@ export function attendanceRouter() {
     await observeAttendance(req, req.user, { idleMs: res.locals.attendanceIdleMs });
     return res.status(204).end();
   });
+
+  async function buildAllEmployeesExport(req, res, format) {
+    const now = new Date();
+    const { range, error } = attendanceExportRange(req.query, now);
+    if (error) return res.status(400).page('message', { title: 'Invalid export dates', message: error });
+    const company = await calendar(range);
+    const { matching, online, lunch, search, role, presence } = await loadFilteredAttendanceEmployees(req.query, now, company);
+    const ids = matching.map(employee => employee._id);
+    const currentRange = monthRange(undefined, now);
+    const [sessions, shifts] = await Promise.all([
+      monthSessions(ids, range),
+      loadShiftContext(ids, dateKey(range.end > currentRange.end ? range.end : currentRange.end)),
+    ]);
+    const byEmployee = new Map();
+    for (const session of sessions) {
+      const key = String(session.user);
+      if (!byEmployee.has(key)) byEmployee.set(key, []);
+      byEmployee.get(key).push(session);
+    }
+    const endKey = dateKey(new Date(range.end.getTime() - dayMs));
+    const records = matching.map(employee => {
+      const record = monthlyRecord(employee, byEmployee.get(String(employee._id)) || [], company, range, shifts);
+      const id = String(employee._id);
+      const statusLabel = lunch.has(id) ? 'On lunch' : online.has(id) ? 'Online' : 'Offline';
+      const shift = shifts.shiftFor(employee._id, range.today >= range.fromKey && range.today <= range.toKey ? range.today : endKey);
+      return { employee, statusLabel, shift, ...record };
+    });
+
+    const filterNote = [
+      `Period: ${range.label} (${range.fromKey} to ${range.toKey} IST)`,
+      role ? `Role: ${roleLabel(role)}` : '',
+      presence ? `Presence: ${presence}` : '',
+      search ? `Search: ${search}` : '',
+    ].filter(Boolean).join(' | ');
+
+    if (format === 'xlsx') {
+      const summarySheet = [
+        ['Golden Tender — All Employees Attendance Summary'],
+        ['Period (IST)', `${range.fromKey} to ${range.toKey}`],
+        ['Filter', filterNote],
+        ['Generated at (IST)', dateTimeLabel(now)],
+        ['Employees', String(records.length), 'Working days in period', String(company.days.filter(d => d.working).length), 'Holidays', String(company.holidays.length)],
+        [],
+        [
+          'Employee',
+          'Employee ID',
+          'Email',
+          'Role',
+          'Current Presence',
+          'Assigned Shift',
+          'Days Present',
+          'Working Days',
+          'Missed Days',
+          'Total Work Time',
+          'Regular Work',
+          'Lunch Credit',
+          'Overtime',
+          'Scheduled Hours',
+          'Latest Sign In (IST)',
+          'Latest Sign Out (IST)',
+        ],
+        ...records.map(({ employee, statusLabel, shift, present, workingDays, missed, workedMs, regularMs, lunchMs, overtimeMs, scheduledMs, latestLogin, latestLogout }) => [
+          employee.name,
+          employee.employeeId || '—',
+          employee.email,
+          roleLabel(employee.role),
+          statusLabel,
+          shift?.name || 'No shift',
+          String(present),
+          String(workingDays),
+          String(missed),
+          workDuration(workedMs, true),
+          workDuration(regularMs, true),
+          workDuration(lunchMs, true),
+          workDuration(overtimeMs, true),
+          workDuration(scheduledMs),
+          dateTimeLabel(latestLogin),
+          dateTimeLabel(latestLogout),
+        ]),
+      ];
+
+      const dailySheet = [
+        [
+          'Date (IST)',
+          'Day',
+          'Employee',
+          'Employee ID',
+          'Email',
+          'Role',
+          'Status',
+          'Shift',
+          'First Sign In',
+          'First Activity',
+          'Last Activity',
+          'Last Sign Out',
+          'Total Work Time',
+          'Regular Work',
+          'Lunch Credit',
+          'Overtime',
+          'Scheduled',
+          'Holiday',
+        ],
+      ];
+      for (const item of records) {
+        for (const day of item.days) {
+          dailySheet.push([
+            day.key,
+            day.label,
+            item.employee.name,
+            item.employee.employeeId || '—',
+            item.employee.email,
+            roleLabel(item.employee.role),
+            day.status,
+            day.schedule.shift?.name || 'No shift',
+            dayTime(day.login, day),
+            dayTime(day.firstActivity, day),
+            dayTime(day.lastActivity, day),
+            dayTime(day.logout, day),
+            workDuration(day.workedMs, true),
+            workDuration(day.regularMs, true),
+            workDuration(day.lunchMs, true),
+            workDuration(day.overtimeMs, true),
+            workDuration(day.schedule.scheduledMs),
+            day.holiday || '—',
+          ]);
+        }
+      }
+
+      const buffer = buildMultiSheetXlsx([
+        { name: 'Employee Summary', rows: summarySheet },
+        { name: 'Daily Attendance Log', rows: dailySheet },
+      ]);
+      res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      res.setHeader('Content-Disposition', `attachment; filename="attendance-all-employees-${range.slug}.xlsx"`);
+      return res.send(buffer);
+    }
+
+    const pdfBuffer = buildTablePdf({
+      title: 'Golden Tender — Employee Attendance Report',
+      subtitle: filterNote,
+      meta: [
+        `Generated: ${dateTimeLabel(now)} IST`,
+        `Employees: ${records.length}`,
+        `Working days: ${company.days.filter(d => d.working).length} · Holidays: ${company.holidays.length}`,
+      ],
+      landscape: true,
+      columns: [
+        { label: 'Employee', width: 96 },
+        { label: 'Email', width: 124 },
+        { label: 'Role', width: 66 },
+        { label: 'Shift', width: 76 },
+        { label: 'Present / Work', width: 68 },
+        { label: 'Total Work', width: 76 },
+        { label: 'Regular', width: 72 },
+        { label: 'Overtime', width: 64 },
+        { label: 'Latest Sign In', width: 134 },
+      ],
+      rows: records.length
+        ? records.map(({ employee, shift, present, workingDays, missed, workedMs, regularMs, overtimeMs, latestLogin }) => [
+          employee.employeeId ? `${employee.name} (${employee.employeeId})` : employee.name,
+          employee.email,
+          roleLabel(employee.role),
+          shift?.name || 'No shift',
+          `${present}/${workingDays} (${missed} missed)`,
+          workDuration(workedMs, true),
+          workDuration(regularMs, true),
+          workDuration(overtimeMs, true),
+          dateTimeLabel(latestLogin),
+        ])
+        : [['No matching employees found.', '—', '—', '—', '—', '—', '—', '—', '—']],
+    });
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="attendance-all-employees-${range.slug}.pdf"`);
+    return res.send(pdfBuffer);
+  }
+
+  router.get(companyPath + '/export.xlsx', ...managers, guard('STAFF_WRITE'), (req, res) => buildAllEmployeesExport(req, res, 'xlsx'));
+  router.get(companyPath + '/export.pdf', ...managers, guard('STAFF_WRITE'), (req, res) => buildAllEmployeesExport(req, res, 'pdf'));
 
   router.get(companyPath, ...managers, async (req, res) => {
     const now = new Date();
@@ -254,16 +492,26 @@ export function attendanceRouter() {
         dayActions: actionMap.get(String(employee._id)) || 0,
       };
     });
-    const link = number => companyPath + '?' + new URLSearchParams({
-      month: range.month, ...(selectedDate ? { date: selectedDate } : {}), q: search, role, presence, page: String(number),
-    });
+    const listParams = { month: range.month, ...(selectedDate ? { date: selectedDate } : {}), q: search, role, presence };
+    const link = number => companyPath + '?' + new URLSearchParams({ ...listParams, page: String(number) });
     const viewLink = (date, month = range.month) => companyPath + '?' + new URLSearchParams({ month, ...(date ? { date } : {}), q: search, role, presence });
+    const exportBase = new URLSearchParams({
+      month: range.month,
+      ...(selectedDate ? { from: selectedDate, to: selectedDate } : {}),
+      ...(search ? { q: search } : {}),
+      ...(role ? { role } : {}),
+      ...(presence ? { presence } : {}),
+    }).toString();
     const dayTotals = selectedDay ? matching.map(employee => {
       const intervals = intervalsOnDay(byEmployee.get(String(employee._id)) || [], selectedDay);
       return { ...classifyWork(intervals, scheduledDay(employee._id, selectedDay, company, shifts), now), present: intervals.length > 0 };
     }) : [];
     res.page('attendance-list', { title: 'Employee attendance', range, rows, company, search, role, presence,
       selectedDate, selectedDay,
+      exportFrom: selectedDate || range.fromKey,
+      exportTo: selectedDate || range.toKey,
+      excelExportUrl: `${companyPath}/export.xlsx?${exportBase}`,
+      pdfExportUrl: `${companyPath}/export.pdf?${exportBase}`,
       roles: staffRoles, total: matching.length, onlineCount: matching.filter(employee => online.has(String(employee._id))).length,
       lunchCount: matching.filter(employee => lunch.has(String(employee._id))).length,
       datePresentCount: dayTotals.filter(day => day.present).length,
@@ -360,11 +608,161 @@ export function attendanceRouter() {
       previous: sessionPage > 1 ? sessionLink(sessionPage - 1) : '',
       next: sessionPage < sessionPages ? sessionLink(sessionPage + 1) : '',
     };
+    const exportBase = new URLSearchParams({ month: range.month }).toString();
     res.page('attendance-detail', { title: personal ? 'My attendance' : 'Attendance details', employee, personal, range, company, record,
       selectedDate: activeDate, dayActivity,
-      online: online.has(String(employee._id)), onLunch, sessions: sessionRows, sessionPagination, listPath, ...renderFields });
+      online: online.has(String(employee._id)), onLunch, sessions: sessionRows, sessionPagination, listPath,
+      exportFrom: range.fromKey, exportTo: range.toKey,
+      excelExportUrl: `${listPath}/export.xlsx?${exportBase}`,
+      pdfExportUrl: `${listPath}/export.pdf?${exportBase}`,
+      ...renderFields });
   }
+
+  async function buildSingleEmployeeExport(req, res, employee, format) {
+    const now = new Date();
+    const { range, error } = attendanceExportRange(req.query, now);
+    if (error) return res.status(400).page('message', { title: 'Invalid export dates', message: error });
+    const currentRange = monthRange(undefined, now);
+    const [company, sessions, shifts] = await Promise.all([
+      calendar(range),
+      monthSessions([employee._id], range),
+      loadShiftContext([employee._id], dateKey(range.end > currentRange.end ? range.end : currentRange.end)),
+    ]);
+    const currentCompany = currentRange.month === range.month ? company : await calendar(currentRange);
+    const { online, lunch } = await livePresence([employee], now, currentCompany, shifts);
+    const record = monthlyRecord(employee, sessions, company, range, shifts);
+    const id = String(employee._id);
+    const presenceLabel = lunch.has(id) ? 'On lunch' : online.has(id) ? 'Online' : 'Offline';
+    const filePrefix = `attendance-${(employee.employeeId || employee.name || 'employee').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'employee'}-${range.slug}`;
+
+    if (format === 'xlsx') {
+      const summarySheet = [
+        ['Golden Tender — Employee Attendance Report'],
+        ['Employee Name', employee.name],
+        ['Email', employee.email],
+        ['Role', roleLabel(employee.role)],
+        ['Employee ID', employee.employeeId || '—'],
+        ['Current Presence', presenceLabel],
+        ['Period (IST)', `${range.label} (${range.fromKey} to ${range.toKey})`],
+        ['Generated at (IST)', dateTimeLabel(now)],
+        [],
+        ['Days Present', String(record.present)],
+        ['Working Days', String(record.workingDays)],
+        ['Missed Working Days', String(record.missed)],
+        ['Holidays in Period', String(record.holidays)],
+        ['Total Work Time', workDuration(record.workedMs, true)],
+        ['Regular Work Time', workDuration(record.regularMs, true)],
+        ['Lunch Break Credit', workDuration(record.lunchMs, true)],
+        ['Overtime', workDuration(record.overtimeMs, true)],
+        ['Scheduled Work Target', workDuration(record.scheduledMs)],
+        ['Latest Sign In (IST)', dateTimeLabel(record.latestLogin)],
+        ['Latest Sign Out (IST)', dateTimeLabel(record.latestLogout)],
+      ];
+
+      const dailySheet = [
+        [
+          'Date (IST)',
+          'Day',
+          'Status',
+          'Assigned Shift',
+          'First Sign In',
+          'First Activity',
+          'Last Activity',
+          'Last Sign Out',
+          'Total Work Time',
+          'Regular Work',
+          'Lunch Credit',
+          'Overtime',
+          'Scheduled Target',
+          'Holiday Note',
+        ],
+        ...record.days.map(day => [
+          day.key,
+          day.label,
+          day.status,
+          day.schedule.shift?.name || 'No shift',
+          dayTime(day.login, day),
+          dayTime(day.firstActivity, day),
+          dayTime(day.lastActivity, day),
+          dayTime(day.logout, day),
+          workDuration(day.workedMs, true),
+          workDuration(day.regularMs, true),
+          workDuration(day.lunchMs, true),
+          workDuration(day.overtimeMs, true),
+          workDuration(day.schedule.scheduledMs),
+          day.holiday || '—',
+        ]),
+      ];
+
+      const sessionSheet = [
+        ['Session Start (IST)', 'First Activity (IST)', 'Last Activity (IST)', 'Signed Out / Status', 'Tracked Work in Period'],
+        ...sessions.map(session => [
+          dateTimeLabel(session.loginAt),
+          dateTimeLabel(session.firstSeenAt),
+          dateTimeLabel(session.lastSeenAt),
+          session.signedOutAt ? dateTimeLabel(session.signedOutAt) : (session.signOutReason || 'Active / Open'),
+          workDuration(trackedMilliseconds(intervalsOnDay([session], range)), true),
+        ]),
+      ];
+
+      const buffer = buildMultiSheetXlsx([
+        { name: 'Summary', rows: summarySheet },
+        { name: 'Daily Breakdown', rows: dailySheet },
+        { name: 'Sessions', rows: sessionSheet },
+      ]);
+      res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      res.setHeader('Content-Disposition', `attachment; filename="${filePrefix}.xlsx"`);
+      return res.send(buffer);
+    }
+
+    const pdfBuffer = buildTablePdf({
+      title: `Golden Tender — Attendance: ${employee.name}`,
+      subtitle: `${employee.email} | ${roleLabel(employee.role)}${employee.employeeId ? ` (${employee.employeeId})` : ''} | ${range.label} (${range.fromKey} to ${range.toKey} IST)`,
+      meta: [
+        `Present: ${record.present}/${record.workingDays} working days (${record.missed} missed)`,
+        `Total Work: ${workDuration(record.workedMs, true)} (Regular: ${workDuration(record.regularMs, true)}, Overtime: ${workDuration(record.overtimeMs, true)})`,
+        `Scheduled: ${workDuration(record.scheduledMs)}`,
+      ],
+      landscape: true,
+      columns: [
+        { label: 'Date (IST)', width: 88 },
+        { label: 'Status', width: 72 },
+        { label: 'Shift', width: 84 },
+        { label: 'First In / Activity', width: 112 },
+        { label: 'Last Activity / Out', width: 112 },
+        { label: 'Total Work', width: 80 },
+        { label: 'Regular / Lunch', width: 114 },
+        { label: 'Overtime / Target', width: 114 },
+      ],
+      rows: record.days.map(day => [
+        `${day.key} (${day.label})`,
+        day.holiday ? `Holiday: ${day.holiday}` : day.status,
+        day.schedule.shift?.name || 'No shift',
+        [dayTime(day.login, day), dayTime(day.firstActivity, day)].filter((v, idx, arr) => v !== 'Not recorded' && arr.indexOf(v) === idx).join(' / ') || '—',
+        [dayTime(day.lastActivity, day), dayTime(day.logout, day)].filter((v, idx, arr) => v !== 'Not recorded' && arr.indexOf(v) === idx).join(' / ') || '—',
+        workDuration(day.workedMs, true),
+        `${workDuration(day.regularMs, true)} / ${workDuration(day.lunchMs, true)}`,
+        `${workDuration(day.overtimeMs, true)} / ${workDuration(day.schedule.scheduledMs)}`,
+      ]),
+    });
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${filePrefix}.pdf"`);
+    return res.send(pdfBuffer);
+  }
+
   router.get(ownPath, ...staffOnly, async (req, res) => detail(req, res, await User.findById(req.user._id, staffFields).lean(), true));
+  router.get(ownPath + '/export.xlsx', ...staffOnly, guard('STAFF_WRITE'), async (req, res) => buildSingleEmployeeExport(req, res, await User.findById(req.user._id, staffFields).lean(), 'xlsx'));
+  router.get(ownPath + '/export.pdf', ...staffOnly, guard('STAFF_WRITE'), async (req, res) => buildSingleEmployeeExport(req, res, await User.findById(req.user._id, staffFields).lean(), 'pdf'));
+  router.get(companyPath + '/:id/export.xlsx', ...managers, guard('STAFF_WRITE'), async (req, res) => {
+    const employee = objectId(req.params.id) && await User.findOne({ ...roleFilter, _id: req.params.id }, staffFields).lean();
+    if (!employee) return res.status(404).page('message', { title: 'Employee not found', message: 'This staff account could not be found.' });
+    return buildSingleEmployeeExport(req, res, employee, 'xlsx');
+  });
+  router.get(companyPath + '/:id/export.pdf', ...managers, guard('STAFF_WRITE'), async (req, res) => {
+    const employee = objectId(req.params.id) && await User.findOne({ ...roleFilter, _id: req.params.id }, staffFields).lean();
+    if (!employee) return res.status(404).page('message', { title: 'Employee not found', message: 'This staff account could not be found.' });
+    return buildSingleEmployeeExport(req, res, employee, 'pdf');
+  });
   router.get(companyPath + '/:id', ...managers, async (req, res) => {
     const employee = objectId(req.params.id) && await User.findOne({ ...roleFilter, _id: req.params.id }, staffFields).lean();
     if (!employee) return res.status(404).page('message', { title: 'Employee not found', message: 'This staff account could not be found.' });

@@ -1,11 +1,11 @@
 import { Router } from 'express';
 import { Secret } from 'otpauth';
 import { z } from 'zod';
-import { User } from './db.js';
+import { Audit, User } from './db.js';
 import { requestOrigin } from './config.js';
 import { recordAttendance } from './attendance-records.js';
 import { queueAccountEmail, queueVerificationCode, verificationMinutes, verifyEmailCode } from './mail.js';
-import { authenticatorFilter, digest, finishSession, hashPassword, mfaUserFields, objectId, requiresMfa, rotateSession, saveSession, seal,
+import { auditPayload, authenticatorFilter, digest, finishSession, hashPassword, mfaUserFields, objectId, requiresMfa, rotateSession, saveSession, seal,
   staffProfile, unseal, verifiedAuthenticatorStep, verifyPassword } from './security.js';
 import { guard } from './traffic.js';
 
@@ -34,14 +34,14 @@ export const passwordField = z.string().min(12).max(128);
 const tokenFormat = /^[A-Za-z0-9_-]{43}$/;
 const signedInHome = (user) => staffProfile(user)?.home || '/account';
 
-export async function signIn(req, res, user) {
+export async function signIn(req, res, user, method = 'password') {
   if (requiresMfa(user, res.locals.site)) {
     await rotateSession(req);
-    req.session.pending = { id: String(user._id), version: user.sessionVersion, until: Date.now() + 5 * 60_000 };
+    req.session.pending = { id: String(user._id), version: user.sessionVersion, until: Date.now() + 5 * 60_000, method };
     await saveSession(req.session);
     return res.redirect(303, '/staff-auth');
   }
-  await finishSession(req, user);
+  await finishSession(req, user, false, method);
   res.redirect(303, signedInHome(user));
 }
 
@@ -86,7 +86,7 @@ export function authRouter(config) {
     if (!email.success || password.length > 128 || !password) return show(res, 'login', { error: 'Enter a valid email address and password.' }, 422);
     const traffic = req.app.locals.traffic;
     await traffic.loginDelay(email.data);
-    const user = await User.findOne({ email: email.data }, 'verifiedAt suspendedAt role sessionVersion mfaPersonalEnabled +passwordHash').lean();
+    const user = await User.findOne({ email: email.data }, 'name email role employeeId verifiedAt suspendedAt sessionVersion mfaPersonalEnabled +passwordHash').lean();
     if (!await verifyPassword(password, user?.passwordHash) || user.suspendedAt || !user.verifiedAt) {
       await traffic.loginFailure(email.data);
       return show(res, 'login', { error: 'Sign-in failed. Check your credentials or verify your email.' }, 401);
@@ -95,7 +95,11 @@ export function authRouter(config) {
     return signIn(req, res, user);
   });
   router.post('/logout', async (req, res, next) => {
-    await recordAttendance(req, req.user, { closing: true, idleMs: res.locals.attendanceIdleMs });
+    const actor = req.user;
+    await recordAttendance(req, actor, { closing: true, idleMs: res.locals.attendanceIdleMs });
+    if (actor?._id) {
+      await Audit.create(auditPayload(req, actor, 'auth.logout', actor.email || String(actor._id), 'Signed out')).catch(() => {});
+    }
     req.session.destroy((error) => {
       if (error) return next(error);
       res.clearCookie('gt.sid');
@@ -158,17 +162,17 @@ export function authRouter(config) {
     const user = await User.findById(pending.id, mfaUserFields).lean();
     if (!user || user.suspendedAt || !user.verifiedAt || user.sessionVersion !== pending.version) return res.redirect('/login');
     if (!requiresMfa(user, res.locals.site)) {
-      await finishSession(req, user);
+      await finishSession(req, user, false, pending.method || 'password');
       return res.redirect(303, signedInHome(user));
     }
     const secret = user.mfaSecret ? unseal(user.mfaSecret, config.sessionSecret, 'mfa') : req.session.enrolling || new Secret().base32;
     if (!user.mfaSecret) req.session.enrolling = secret;
-    res.locals.challenge = { user, secret, setup: !user.mfaSecret };
+    res.locals.challenge = { user, secret, setup: !user.mfaSecret, method: pending.method || 'password' };
     next();
   }
   router.get('/staff-auth', staffChallenge, (_req, res) => show(res, 'mfa', { setup: res.locals.challenge.setup ? res.locals.challenge.secret : '' }));
   router.post('/staff-auth', guard('STAFF_MFA'), staffChallenge, async (req, res) => {
-    const { user, secret, setup } = res.locals.challenge;
+    const { user, secret, setup, method } = res.locals.challenge;
     const step = verifiedAuthenticatorStep(user, secret, req.body?.code);
     if (step === null) return show(res, 'mfa', { error: 'Enter a current unused authenticator code.', setup: setup ? secret : '' }, 401);
     const filter = authenticatorFilter(user, step);
@@ -178,7 +182,7 @@ export function authRouter(config) {
       update.mfaPersonalEnabled = user.mfaPersonalEnabled === true;
     }
     if (!(await User.updateOne(filter, { $set: update })).modifiedCount) return res.redirect(303, '/login');
-    await finishSession(req, user, true);
+    await finishSession(req, user, true, method);
     res.redirect(303, signedInHome(user));
   });
   return router;

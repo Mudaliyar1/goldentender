@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import mongoose from 'mongoose';
 import request from 'supertest';
 import sharp from 'sharp';
+import yauzl from 'yauzl';
 import { MemoryStore } from 'express-session';
 import { Secret, TOTP } from 'otpauth';
 import { createApp } from '../src/app.js';
@@ -3591,4 +3592,232 @@ test('website footer subscribe input, welcome/digest/broadcast emails, one-click
   await post(admin, '/admin/subscribers', '/admin/subscribers/bulk-delete', { ids: [String(subOne._id), String(subTwo._id)] });
   assert.equal(await Subscriber.countDocuments({ email: { $in: [emailOne, emailTwo] } }), 0);
   assert.equal(await Job.countDocuments({ subscriber: { $in: [subOne._id, subTwo._id] } }), 0);
+});
+
+function fetchBinary(agent, url) {
+  return agent.get(url).buffer(true).parse((res, fn) => {
+    const chunks = [];
+    res.on('data', (chunk) => chunks.push(chunk));
+    res.on('end', () => fn(null, Buffer.concat(chunks)));
+  });
+}
+
+async function unzipXmlMap(buffer) {
+  return new Promise((resolve, reject) => {
+    yauzl.fromBuffer(buffer, { lazyEntries: true }, (err, zip) => {
+      if (err) return reject(err);
+      const map = {};
+      zip.on('entry', (entry) => {
+        const chunks = [];
+        zip.openReadStream(entry, (streamErr, stream) => {
+          if (streamErr) return reject(streamErr);
+          stream.on('data', (chunk) => chunks.push(chunk));
+          stream.on('end', () => {
+            map[entry.fileName] = Buffer.concat(chunks).toString('utf8');
+            zip.readEntry();
+          });
+        });
+      });
+      zip.on('end', () => resolve(map));
+      zip.on('error', reject);
+      zip.readEntry();
+    });
+  });
+}
+
+test('audit history logs login/logout with IP, supports detailed filters, details view, bulk delete, and Excel/PDF exports', async (t) => {
+  const app = createApp(runtime.config, { store: new MemoryStore() });
+  const adminEmail = 'audit-superadmin-rep@example.com';
+  const staffEmail = 'audit-staff-rep@example.com';
+  const adminUser = await testUser(adminEmail, 'superadmin');
+  const staffUser = await testUser(staffEmail, 'staff', 'tenders');
+  await User.updateOne({ _id: adminUser._id }, { $set: { name: 'Audit Super', employeeId: 'GT-SUP-10' } });
+  await User.updateOne({ _id: staffUser._id }, { $set: { name: 'Audit Staff', employeeId: 'GT-STF-22' } });
+  t.after(async () => {
+    await Audit.deleteMany({ actorEmail: { $in: [adminEmail, staffEmail] } });
+    await Tender.deleteMany({ reference: 'AUDIT-REP-2026' });
+    await AttendanceSession.deleteMany({ user: { $in: [adminUser._id, staffUser._id] } });
+    await User.deleteMany({ _id: { $in: [adminUser._id, staffUser._id] } });
+  });
+
+  const adminAgent = request.agent(app);
+  const adminLoginPage = await adminAgent.get('/login').expect(200);
+  await adminAgent.post('/login').set('X-Forwarded-For', '203.0.113.45').type('form')
+    .send({ _csrf: csrfToken(adminLoginPage.text), email: adminEmail, password }).expect(303);
+
+  const staffAgent = request.agent(app);
+  const staffLoginPage = await staffAgent.get('/login').expect(200);
+  await staffAgent.post('/login').set('X-Forwarded-For', '198.51.100.77').type('form')
+    .send({ _csrf: csrfToken(staffLoginPage.text), email: staffEmail, password }).expect(303);
+
+  // Staff creates and edits a tender so tender-added / tender-edited audit entries exist.
+  const createdRes = await post(staffAgent, '/admin/tenders/new', '/admin/tenders/new', {
+    title: 'Audit Tracked Canal Modernization',
+    reference: 'AUDIT-REP-2026',
+    authority: 'Irrigation Department, Gujarat',
+    department: 'Water Supply Department',
+    category: 'Civil Works',
+    state: 'Gujarat',
+    city: 'Surat',
+    publication: 'published',
+  });
+  const tenderPath = createdRes.headers.location;
+  const tenderPage = await staffAgent.get(tenderPath).expect(200);
+  const tenderVersion = tenderPage.text.match(/name="version" value="([^"]+)"/)?.[1];
+  await staffAgent.post(tenderPath).type('form').send({
+    _csrf: csrfToken(tenderPage.text),
+    ...(tenderVersion ? { version: tenderVersion } : {}),
+    title: 'Audit Tracked Canal Modernization Phase II',
+    reference: 'AUDIT-REP-2026',
+    authority: 'Irrigation Department, Gujarat',
+    department: 'Water Supply Department',
+    category: 'Civil Works',
+    state: 'Gujarat',
+    city: 'Surat',
+    publication: 'published',
+  }).expect(303);
+
+  // Staff signs out cleanly -> logs auth.logout audit entry.
+  await post(staffAgent, '/account', '/logout', {}, 303);
+
+  // Check Login & Logout filter + email filter + role filter + tender activity filters.
+  const loginLogoutList = await adminAgent.get('/admin/audit').query({ event: 'login-logout', email: staffEmail }).expect(200);
+  const loginLogoutBody = loginLogoutList.text.match(/<tbody>([\s\S]*?)<\/tbody>/)?.[1] || '';
+  assert.match(loginLogoutBody, /Signed in \(Password\)/);
+  assert.match(loginLogoutBody, /Signed out/);
+  assert.match(loginLogoutBody, /Audit Staff/);
+  assert.doesNotMatch(loginLogoutBody, /Tender added|tender\.create/);
+
+  const addedList = await adminAgent.get('/admin/audit').query({ event: 'tender-added', role: 'staff', email: staffEmail }).expect(200);
+  const addedBody = addedList.text.match(/<tbody>([\s\S]*?)<\/tbody>/)?.[1] || '';
+  assert.match(addedBody, /Tender added/);
+  assert.match(addedBody, /Audit Staff/);
+  assert.doesNotMatch(addedBody, /Signed out|auth\.logout/);
+
+  const editedList = await adminAgent.get('/admin/audit').query({ event: 'tender-edited', email: staffEmail }).expect(200);
+  const editedBody = editedList.text.match(/<tbody>([\s\S]*?)<\/tbody>/)?.[1] || '';
+  assert.match(editedBody, /Tender edited/);
+
+  // Audit detail page displays full actor info, email, role, employee ID, IP, IST time.
+  const loginAudit = await Audit.findOne({ actorEmail: staffEmail, action: 'auth.login' }).lean();
+  assert.ok(loginAudit);
+  const detailPage = await adminAgent.get(`/admin/audit/${loginAudit._id}`).expect(200);
+  assert.match(detailPage.text, /Signed in \(Password\)/);
+  assert.match(detailPage.text, /audit-staff-rep@example\.com/);
+  assert.match(detailPage.text, /GT-STF-22/);
+  assert.ok(loginAudit.ip);
+
+  // Export Audit Excel & PDF with IST date range.
+  const todayIst = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
+  const auditXlsxRes = await fetchBinary(adminAgent, `/admin/audit/export.xlsx?from=${todayIst}&to=${todayIst}&email=${encodeURIComponent(staffEmail)}`).expect(200);
+  assert.match(auditXlsxRes.headers['content-type'], /spreadsheetml\.sheet/);
+  const auditSheets = await unzipXmlMap(auditXlsxRes.body);
+  assert.match(auditSheets['xl/worksheets/sheet2.xml'], /audit-staff-rep@example\.com/);
+  assert.match(auditSheets['xl/worksheets/sheet2.xml'], /Signed out/);
+
+  const auditPdfRes = await fetchBinary(adminAgent, `/admin/audit/export.pdf?from=${todayIst}&to=${todayIst}&event=login-logout&email=${encodeURIComponent(staffEmail)}`).expect(200);
+  assert.equal(auditPdfRes.headers['content-type'], 'application/pdf');
+  const auditPdfText = auditPdfRes.body.toString('latin1');
+  assert.match(auditPdfText, /^%PDF-1\.4/);
+  assert.match(auditPdfText, /Audit History Report/);
+  assert.match(auditPdfText, /audit-staff-rep@example\.com/);
+
+  // Bulk delete two selected audit records.
+  const extraAudits = await Audit.find({ actorEmail: staffEmail }).limit(2).lean();
+  assert.equal(extraAudits.length, 2);
+  const listForCsrf = await adminAgent.get('/admin/audit').expect(200);
+  await adminAgent.post('/admin/audit/bulk-delete').type('form')
+    .send({ _csrf: csrfToken(listForCsrf.text), ids: extraAudits.map((row) => String(row._id)) }).expect(302);
+  assert.equal(await Audit.countDocuments({ _id: { $in: extraAudits.map((row) => row._id) } }), 0);
+  const bulkAuditLog = await Audit.findOne({ action: 'audit.bulk.delete', actorEmail: adminEmail }).lean();
+  assert.ok(bulkAuditLog);
+});
+
+test('attendance exports all employees and single employee Excel and PDF reports for month and custom date ranges', async (t) => {
+  const app = createApp(runtime.config, { store: new MemoryStore() });
+  const adminUser = await testUser('att-export-admin@example.com', 'admin');
+  const staffOne = await testUser('att-emp1@example.com', 'staff');
+  const staffTwo = await testUser('att-emp2@example.com', 'salesman');
+  await User.updateOne({ _id: adminUser._id }, { $set: { name: 'Attendance Admin' } });
+  await User.updateOne({ _id: staffOne._id }, { $set: { name: 'Riya Sharma', employeeId: 'GT-EMP-01' } });
+  await User.updateOne({ _id: staffTwo._id }, { $set: { name: 'Karan Patel', employeeId: 'GT-EMP-02' } });
+  t.after(async () => {
+    await AttendanceSession.deleteMany({ user: { $in: [adminUser._id, staffOne._id, staffTwo._id] } });
+    await User.deleteMany({ _id: { $in: [adminUser._id, staffOne._id, staffTwo._id] } });
+  });
+
+  await AttendancePolicy.updateOne(
+    { _id: 'company' },
+    { $set: { workingDays: [1, 2, 3, 4, 5], dailyMinutes: 480, idleMinutes: 5, trackingStartedAt: new Date('2026-10-01T00:00:00+05:30') } },
+    { upsert: true },
+  );
+  await AttendanceSession.create([
+    {
+      _id: `att-export-session-1-${Date.now()}`,
+      user: staffOne._id,
+      role: 'staff',
+      version: 0,
+      loginAt: new Date('2026-10-05T09:30:00+05:30'),
+      firstSeenAt: new Date('2026-10-05T09:30:00+05:30'),
+      lastSeenAt: new Date('2026-10-05T13:30:00+05:30'),
+      signedOutAt: new Date('2026-10-05T13:30:00+05:30'),
+      segments: [{ from: new Date('2026-10-05T09:30:00+05:30'), to: new Date('2026-10-05T13:30:00+05:30') }],
+    },
+    {
+      _id: `att-export-session-2-${Date.now()}`,
+      user: staffTwo._id,
+      role: 'salesman',
+      version: 0,
+      loginAt: new Date('2026-10-06T10:00:00+05:30'),
+      firstSeenAt: new Date('2026-10-06T10:00:00+05:30'),
+      lastSeenAt: new Date('2026-10-06T12:30:00+05:30'),
+      signedOutAt: new Date('2026-10-06T12:30:00+05:30'),
+      segments: [{ from: new Date('2026-10-06T10:00:00+05:30'), to: new Date('2026-10-06T12:30:00+05:30') }],
+    },
+  ]);
+
+  const adminAgent = request.agent(app);
+  await login(adminAgent, adminUser.email).then((r) => assert.equal(r.status, 303));
+
+  // Admin page renders export buttons and custom date range form.
+  const registerPage = await adminAgent.get('/admin/attendance').query({ month: '2026-10' }).expect(200);
+  assert.match(registerPage.text, /\/admin\/attendance\/export\.xlsx/);
+  assert.match(registerPage.text, /\/admin\/attendance\/export\.pdf/);
+
+  // All employees Excel export between custom dates 2026-10-05 and 2026-10-07.
+  const allXlsx = await fetchBinary(adminAgent, '/admin/attendance/export.xlsx?from=2026-10-05&to=2026-10-07').expect(200);
+  assert.match(allXlsx.headers['content-type'], /spreadsheetml\.sheet/);
+  const allSheets = await unzipXmlMap(allXlsx.body);
+  assert.match(allSheets['xl/worksheets/sheet1.xml'], /Riya Sharma/);
+  assert.match(allSheets['xl/worksheets/sheet1.xml'], /Karan Patel/);
+  assert.match(allSheets['xl/worksheets/sheet1.xml'], /4 hr/);
+  assert.match(allSheets['xl/worksheets/sheet2.xml'], /2026-10-05/);
+
+  // All employees PDF export for the full month of October 2026.
+  const allPdf = await fetchBinary(adminAgent, '/admin/attendance/export.pdf?month=2026-10').expect(200);
+  assert.equal(allPdf.headers['content-type'], 'application/pdf');
+  const allPdfText = allPdf.body.toString('latin1');
+  assert.match(allPdfText, /^%PDF-1\.4/);
+  assert.match(allPdfText, /Employee Attendance Report/);
+  assert.match(allPdfText, /Riya Sharma/);
+
+  // Single employee Excel & PDF export by manager.
+  const empXlsx = await fetchBinary(adminAgent, `/admin/attendance/${staffOne._id}/export.xlsx?from=2026-10-05&to=2026-10-06`).expect(200);
+  const empSheets = await unzipXmlMap(empXlsx.body);
+  assert.match(empSheets['xl/worksheets/sheet1.xml'], /GT-EMP-01/);
+  assert.match(empSheets['xl/worksheets/sheet2.xml'], /2026-10-05/);
+
+  const empPdf = await fetchBinary(adminAgent, `/admin/attendance/${staffOne._id}/export.pdf?month=2026-10`).expect(200);
+  assert.equal(empPdf.headers['content-type'], 'application/pdf');
+  assert.match(empPdf.body.toString('latin1'), /Riya Sharma/);
+
+  // Staff self-export works for own attendance & rejects invalid reversed date ranges cleanly.
+  const staffAgent = request.agent(app);
+  await login(staffAgent, staffOne.email).then((r) => assert.equal(r.status, 303));
+  const ownXlsx = await fetchBinary(staffAgent, '/staff/attendance/export.xlsx?month=2026-10').expect(200);
+  assert.match(ownXlsx.headers['content-type'], /spreadsheetml\.sheet/);
+  const ownPdf = await fetchBinary(staffAgent, '/staff/attendance/export.pdf?from=2026-10-05&to=2026-10-05').expect(200);
+  assert.equal(ownPdf.headers['content-type'], 'application/pdf');
+
+  await adminAgent.get('/admin/attendance/export.xlsx?from=2026-10-10&to=2026-10-05').expect(400);
 });

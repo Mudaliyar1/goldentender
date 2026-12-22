@@ -3,7 +3,7 @@ import mongoose from 'mongoose';
 import { z } from 'zod';
 import { emailField, nameField, passwordField } from './auth.js';
 import { AccessLock, accountRoles, AttendanceSession, AttendanceShiftAssignment, Audit, Enquiry, Job, SavedSearch, SavedTender, User } from './db.js';
-import { can, configurablePermissions, delegatedPermissions, digest, effectivePermissions, hashPassword, objectId, permissionGroups, permit, staffRoles, token, verifyPassword } from './security.js';
+import { auditPayload, can, configurablePermissions, delegatedPermissions, digest, effectivePermissions, hashPassword, objectId, permissionGroups, permit, staffRoles, token, verifyPassword } from './security.js';
 import { guard } from './traffic.js';
 import { accountControls, byName, byTime, listPage, workspaceFilter } from './workspace-filters.js';
 
@@ -40,10 +40,10 @@ async function accessChange(req, event, apply) {
     // A shared write ensures simultaneous changes observe a current super-admin count.
     await AccessLock.updateOne({ _id: 'staff-access' }, { $inc: { revision: 1 } }, { upsert: true, session });
     const actor = await User.findOne({ _id: req.user._id, suspendedAt: null, verifiedAt: { $ne: null },
-      sessionVersion: req.user.sessionVersion }, 'role staffDuty featurePermissions').session(session).lean();
+      sessionVersion: req.user.sessionVersion }, 'name email employeeId role staffDuty featurePermissions').session(session).lean();
     if (!can(actor, 'accounts') && !can(actor, 'team')) throw invalid(403, 'Sign in with an account that can manage access.');
     const target = await apply(actor, session);
-    if (target) await Audit.create([{ actor: actor._id, action: event, target: String(target._id) }], { session });
+    if (target) await Audit.create([auditPayload(req, actor, event, String(target._id))], { session });
     return target;
   });
 }

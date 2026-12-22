@@ -1,5 +1,6 @@
 import mongoose from 'mongoose';
 import { AccessLock, Audit } from './db.js';
+import { auditPayload } from './security.js';
 
 export const workspaceError = (status, publicMessage) => Object.assign(new Error(publicMessage), { status, publicMessage });
 export const missingEntry = () => workspaceError(404, 'The requested entry could not be found.');
@@ -7,8 +8,12 @@ export const taxonomyLock = (session) => AccessLock.updateOne({ _id: 'tender-tax
 
 export function auditable(req, action, operation) {
   return mongoose.connection.transaction(async (session) => {
-    const target = await operation(session);
-    if (target) await Audit.create([{ actor: req.user._id, action, target: String(target) }], { session });
+    const outcome = await operation(session);
+    if (!outcome) return outcome;
+    const isRich = typeof outcome === 'object' && outcome !== null && Object.hasOwn(outcome, 'target') && !(outcome instanceof mongoose.Types.ObjectId);
+    const target = isRich ? outcome.target : outcome;
+    const detail = isRich ? (outcome.detail || '') : '';
+    await Audit.create([auditPayload(req, req.user, action, target, detail)], { session });
     return target;
   });
 }

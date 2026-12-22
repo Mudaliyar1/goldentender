@@ -2,10 +2,31 @@
   <header class="workspace-header">
     <div><h1><%= title %></h1><p class="muted"><%= selectedDay ? `${selectedDay.fullLabel} (${selectedDay.holiday || (selectedDay.working ? 'Working day' : 'Weekly off')})` : range.label %> · Indian Standard Time</p></div>
     <div class="workspace-actions">
+      <a class="button secondary" href="<%= excelExportUrl %>">Export Excel (.xlsx)</a>
+      <a class="button secondary" href="<%= pdfExportUrl %>">Export PDF (.pdf)</a>
       <a class="button secondary" href="/staff/attendance?month=<%= range.month %><%= selectedDate ? '&date=' + selectedDate : '' %>">My attendance</a>
       <% if (can('attendance-settings')) { %><a class="button secondary" href="/admin/attendance/settings?month=<%= range.month %>">Attendance settings</a><% } %><% if (can('attendance-shifts')) { %><a class="button" href="/admin/attendance/shifts">Manage shifts</a><% } %>
     </div>
   </header>
+  <section class="table-card export-range-card">
+    <form method="get" action="/admin/attendance/export.xlsx" class="export-range-form">
+      <% if (search) { %><input type="hidden" name="q" value="<%= search %>"><% } %>
+      <% if (role) { %><input type="hidden" name="role" value="<%= role %>"><% } %>
+      <% if (presence) { %><input type="hidden" name="presence" value="<%= presence %>"><% } %>
+      <div class="export-range-copy">
+        <strong>Export all employees attendance (IST)</strong>
+        <span class="muted">Download working time &amp; daily attendance across all filtered staff for the active month or any date range (up to 366 days).</span>
+      </div>
+      <div class="export-range-controls">
+        <label><span>From date</span><input type="date" name="from" value="<%= exportFrom %>" required></label>
+        <label><span>To date</span><input type="date" name="to" value="<%= exportTo %>" required></label>
+        <div class="export-range-buttons">
+          <button type="submit" class="button button-sm">Download Excel</button>
+          <button type="submit" class="button secondary button-sm" formaction="/admin/attendance/export.pdf">Download PDF</button>
+        </div>
+      </div>
+    </form>
+  </section>
   <div class="attendance-modebar">
     <nav class="attendance-modes" aria-label="Attendance report view">
       <a href="<%= monthLink %>" <%= !selectedDay ? 'aria-current=page' : '' %>>Monthly register</a>

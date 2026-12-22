@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import multer from 'multer';
-import { accountRoles, Attachment, Audit, Content, Directory, Enquiry, ImportRun, Tender, User } from './db.js';
+import { accountRoles, Attachment, Content, Directory, Enquiry, ImportRun, Tender, User } from './db.js';
 import { buildExportFile, buildTemplateFile, commitImport, importColumns, maxUpload, previewImport } from './imports.js';
 import { can, csrf, objectId, permit, requireUser } from './security.js';
 import { guard, runImport } from './traffic.js';
@@ -15,7 +15,8 @@ import { registerSiteSettings } from './site-settings.js';
 import { registerSectionRoutes } from './sections.js';
 import { registerSubscriberRoutes } from './subscribers.js';
 import { allocateTenderReference, createPublicSlug, previewTenderReference, refreshTenderReference } from './tender-references.js';
-import { accountControls, auditControls, buildTenderControls, byName, byTime, contentControls, directoryControls, enquiryControls,
+import { registerAuditRoutes } from './audit.js';
+import { accountControls, buildTenderControls, byName, byTime, contentControls, directoryControls, enquiryControls,
   importControls, importRowControls, listPage, workspaceFilter } from './workspace-filters.js';
 
 export const contentTitles = { help: 'Help and FAQ', privacy: 'Privacy', terms: 'Terms', disclaimer: 'Disclaimer',
@@ -662,11 +663,6 @@ export function adminRouter(config) {
     res.redirect(303, `/admin/content?open=${encodeURIComponent(slug)}&saved=media-deleted#page-${encodeURIComponent(slug)}`);
   });
 
-  router.get('/audit', permit('audit'), async (req, res) => {
-    const { panel, filter, values } = workspaceFilter(req.query, '/admin/audit', auditControls);
-    const results = await listPage({ model: Audit, filter, fields: 'actor action target detail createdAt',
-      sort: byTime('createdAt', values.sort), query: req.query, panel });
-    res.page('audit', { title: 'Audit history', ...results, workspaceFilters: panel });
-  });
+  registerAuditRoutes(router);
   return router;
 }

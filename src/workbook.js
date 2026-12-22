@@ -80,12 +80,12 @@ function zipFiles(entries) {
   return Buffer.concat([...localParts, centralDir, end]);
 }
 
-const contentTypesXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+const contentTypesXmlFor = (sheetCount) => '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
   + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
-  + '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+  + '<Default Extension="rels" ContentType="application/vnd.openxmlformats-officedocument.relationships+xml"/>'
   + '<Default Extension="xml" ContentType="application/xml"/>'
   + '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
-  + '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
+  + Array.from({ length: sheetCount }, (_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')
   + '</Types>';
 
 const rootRelsXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
@@ -93,24 +93,41 @@ const rootRelsXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
   + '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>'
   + '</Relationships>';
 
-const workbookXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-  + '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
-  + '<sheets><sheet name="Tenders" sheetId="1" r:id="rId1"/></sheets>'
-  + '</workbook>';
+const safeSheetName = (name, index, seen) => {
+  const cleaned = String(name || `Sheet${index + 1}`).replace(/[:\\/?*[\]]/g, '').trim().slice(0, 28) || `Sheet${index + 1}`;
+  let candidate = cleaned;
+  let suffix = 2;
+  while (seen.has(candidate.toLowerCase())) candidate = `${cleaned.slice(0, 26)}_${suffix++}`;
+  seen.add(candidate.toLowerCase());
+  return candidate;
+};
 
-const workbookRelsXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-  + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
-  + '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>'
-  + '</Relationships>';
+export function buildMultiSheetXlsx(sheets = []) {
+  const validSheets = sheets.length ? sheets : [{ name: 'Sheet1', rows: [['']] }];
+  const seen = new Set();
+  const named = validSheets.map((sheet, index) => ({
+    name: safeSheetName(sheet.name, index, seen),
+    rows: sheet.rows?.length ? sheet.rows : [['']],
+  }));
+  const workbookXmlDoc = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+    + '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+    + `<sheets>${named.map((sheet, i) => `<sheet name="${escapeXml(sheet.name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets>`
+    + '</workbook>';
+  const workbookRelsXmlDoc = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+    + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+    + named.map((_, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('')
+    + '</Relationships>';
+  return zipFiles([
+    ['[Content_Types].xml', contentTypesXmlFor(named.length)],
+    ['_rels/.rels', rootRelsXml],
+    ['xl/workbook.xml', workbookXmlDoc],
+    ['xl/_rels/workbook.xml.rels', workbookRelsXmlDoc],
+    ...named.map((sheet, i) => [`xl/worksheets/sheet${i + 1}.xml`, sheetXml(sheet.rows)]),
+  ]);
+}
 
 export function buildXlsx(rows) {
-  return zipFiles([
-    ['[Content_Types].xml', contentTypesXml],
-    ['_rels/.rels', rootRelsXml],
-    ['xl/workbook.xml', workbookXml],
-    ['xl/_rels/workbook.xml.rels', workbookRelsXml],
-    ['xl/worksheets/sheet1.xml', sheetXml(rows)],
-  ]);
+  return buildMultiSheetXlsx([{ name: 'Tenders', rows }]);
 }
 
 function csvCell(value) {

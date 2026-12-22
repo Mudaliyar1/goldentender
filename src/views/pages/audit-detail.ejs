@@ -1,0 +1,85 @@
+<div class="workspace-header">
+  <div>
+    <h1>Audit event details</h1>
+    <p class="muted"><%= entry.actionLabel %> · <span class="mono"><%= entry.action %></span></p>
+  </div>
+  <div class="workspace-actions">
+    <a class="button secondary button-sm" href="/admin/audit">← Back to audit history</a>
+    <% if (targetLink) { %>
+      <a class="button button-sm" href="<%= targetLink.href %>"><%= targetLink.label %></a>
+    <% } %>
+    <form method="post" action="/admin/audit/<%= entry._id %>/delete" class="inline-form">
+      <%- include('../partials/csrf') %>
+      <button type="submit" class="button secondary button-sm danger-text">Delete entry</button>
+    </form>
+  </div>
+</div>
+
+<section class="table-card">
+  <h2>Activity overview</h2>
+  <dl class="facts">
+    <div>
+      <dt>Activity</dt>
+      <dd><strong><%= entry.actionLabel %></strong></dd>
+    </div>
+    <div>
+      <dt>Action code</dt>
+      <dd class="mono"><%= entry.action || '—' %></dd>
+    </div>
+    <div>
+      <dt>Date &amp; time (IST)</dt>
+      <dd><%= entry.createdAtLabel %></dd>
+    </div>
+    <div>
+      <dt>UTC timestamp</dt>
+      <dd class="mono"><%= isoTimestamp || '—' %></dd>
+    </div>
+    <div>
+      <dt>Target</dt>
+      <dd><%= entry.target || '—' %></dd>
+    </div>
+    <div>
+      <dt>Details</dt>
+      <dd><%= entry.detail || 'No extra details recorded.' %></dd>
+    </div>
+    <div>
+      <dt>Audit record ID</dt>
+      <dd class="mono"><%= entry._id %></dd>
+    </div>
+  </dl>
+</section>
+
+<section class="table-card">
+  <h2>Actor &amp; network information</h2>
+  <dl class="facts">
+    <div>
+      <dt>Done by (Name)</dt>
+      <dd>
+        <strong><%= entry.actorName %></strong>
+        <% if (entry.actor && entry.actorExists) { %>
+          · <a href="/admin/accounts/<%= entry.actor %>">Open account</a>
+        <% } %>
+      </dd>
+    </div>
+    <div>
+      <dt>Email address</dt>
+      <dd><%= entry.actorEmail || 'Not recorded' %></dd>
+    </div>
+    <div>
+      <dt>Role</dt>
+      <dd><span class="badge"><%= entry.actorRoleLabel %></span></dd>
+    </div>
+    <div>
+      <dt>Employee ID</dt>
+      <dd><%= entry.actorEmployeeId || '—' %></dd>
+    </div>
+    <div>
+      <dt>IP address</dt>
+      <dd class="mono"><%= entry.ip || 'Not recorded' %></dd>
+    </div>
+    <div>
+      <dt>Browser / User-Agent</dt>
+      <dd><%= entry.userAgent || 'Not recorded' %></dd>
+    </div>
+  </dl>
+</section>

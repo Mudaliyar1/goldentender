@@ -1,7 +1,7 @@
 import { argon2, createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import { TOTP, Secret } from 'otpauth';
-import { User, staffRoles } from './db.js';
+import { Audit, User, staffRoles } from './db.js';
 import { attendanceSessionKey, recordAttendance } from './attendance-records.js';
 export { staffRoles } from './db.js';
 
@@ -105,7 +105,7 @@ export const isStaff = (user) => can(user, 'staff');
 export const staffProfile = (user) => isStaff(user) ? staffProfiles[user.role] : undefined;
 export const roleLabel = (role) => staffProfiles[role]?.role || 'Customer';
 export const requiresMfa = (user, site) => Boolean(site?.mfaRequired || user?.mfaPersonalEnabled);
-export const mfaUserFields = 'role verifiedAt suspendedAt sessionVersion mfaPersonalEnabled mfaStep +mfaSecret';
+export const mfaUserFields = 'name email role employeeId verifiedAt suspendedAt sessionVersion mfaPersonalEnabled mfaStep +mfaSecret';
 
 export function verifiedAuthenticatorStep(user, secret, code) {
   if (typeof code !== 'string' || !/^\d{6}$/.test(code)) return null;
@@ -159,9 +159,30 @@ export function unseal(value, secret, purpose) {
 export const unsubscribeSignature = (user, secret) => createHmac('sha256', secret).update(`unsubscribe:${user}`).digest('base64url');
 export const objectId = (value) => typeof value === 'string' && /^[a-f0-9]{24}$/i.test(value);
 
+export function requestClientIp(req) {
+  const raw = typeof req?.ip === 'string' && req.ip ? req.ip : (req?.socket?.remoteAddress || '');
+  return String(raw).replace(/^::ffff:/, '').slice(0, 64);
+}
+
+export function auditPayload(req, actor, action, target, detail = '') {
+  const ua = typeof req?.get === 'function' ? req.get('user-agent') : '';
+  return {
+    actor: actor?._id,
+    actorName: typeof actor?.name === 'string' ? actor.name.slice(0, 120) : '',
+    actorEmail: typeof actor?.email === 'string' ? actor.email.slice(0, 254) : '',
+    actorRole: typeof actor?.role === 'string' ? actor.role.slice(0, 32) : '',
+    actorEmployeeId: typeof actor?.employeeId === 'string' ? actor.employeeId.slice(0, 40) : '',
+    ip: requestClientIp(req),
+    userAgent: typeof ua === 'string' ? ua.slice(0, 240) : '',
+    action,
+    target: String(target ?? ''),
+    ...(detail ? { detail: String(detail).slice(0, 500) } : {}),
+  };
+}
+
 export async function loadUser(req, res, next) {
   if (objectId(req.session.uid)) {
-    const user = await User.findById(req.session.uid, 'name email role staffDuty featurePermissions alerts alertsConsentAt verifiedAt suspendedAt sessionVersion mfaPersonalEnabled +googleSubject').lean();
+    const user = await User.findById(req.session.uid, 'name email role employeeId staffDuty featurePermissions alerts alertsConsentAt verifiedAt suspendedAt sessionVersion mfaPersonalEnabled +googleSubject').lean();
     if (user && !user.suspendedAt && user.verifiedAt && user.sessionVersion === req.session.version) {
       const { googleSubject, ...profile } = user;
       req.user = { ...profile, googleConnected: Boolean(googleSubject) };
@@ -196,7 +217,7 @@ export const permit = (permission) => {
 };
 export const rotateSession = (req) => new Promise((resolve, reject) => req.session.regenerate((error) => error ? reject(error) : resolve()));
 export const saveSession = (session) => new Promise((resolve, reject) => session.save((error) => error ? reject(error) : resolve()));
-export const finishSession = async (req, user, mfa = false) => {
+export const finishSession = async (req, user, mfa = false, method = 'password') => {
   const continuing = staffRoles.includes(user.role) && req.user && String(req.user._id) === String(user._id);
   const attendanceKey = continuing ? attendanceSessionKey(req) : undefined;
   const authenticatedAt = continuing ? req.session.authenticatedAt || Date.now() : Date.now();
@@ -204,4 +225,13 @@ export const finishSession = async (req, user, mfa = false) => {
   Object.assign(req.session, { uid: String(user._id), version: user.sessionVersion, mfa, authenticatedAt, ...(attendanceKey ? { attendanceKey } : {}) });
   await saveSession(req.session);
   await recordAttendance(req, user);
+  if (!continuing) {
+    await Audit.create(auditPayload(
+      req,
+      user,
+      method === 'google' ? 'auth.login.google' : 'auth.login',
+      user.email || String(user._id),
+      mfa ? 'Signed in with two-factor verification' : method === 'google' ? 'Signed in with Google' : 'Signed in with password',
+    )).catch(() => {});
+  }
 };

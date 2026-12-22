@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
+import yauzl from 'yauzl';
 import { loadConfig } from '../src/config.js';
 import { readImport } from '../src/imports.js';
-import { buildCsv, buildXlsx } from '../src/workbook.js';
+import { buildTablePdf } from '../src/pdf.js';
+import { buildCsv, buildMultiSheetXlsx, buildXlsx } from '../src/workbook.js';
 import { geoMeta, safeJsonLd } from '../src/seo.js';
 import { markdownToPlainText, renderMarkdown } from '../src/markdown.js';
 import { equalText, hashPassword, seal, unseal, verifyPassword } from '../src/security.js';
@@ -149,4 +151,64 @@ test('renders safe Markdown HTML without XSS and extracts plain text', () => {
   const plain = markdownToPlainText(md);
   assert.match(plain, /Guide Heading/);
   assert.doesNotMatch(plain, /\*\*|##/);
+});
+
+async function readZipEntries(buffer) {
+  return new Promise((resolve, reject) => {
+    yauzl.fromBuffer(buffer, { lazyEntries: true }, (err, zip) => {
+      if (err) return reject(err);
+      const entries = {};
+      zip.on('entry', (entry) => {
+        const chunks = [];
+        zip.openReadStream(entry, (streamErr, stream) => {
+          if (streamErr) return reject(streamErr);
+          stream.on('data', (chunk) => chunks.push(chunk));
+          stream.on('end', () => {
+            entries[entry.fileName] = Buffer.concat(chunks).toString('utf8');
+            zip.readEntry();
+          });
+        });
+      });
+      zip.on('end', () => resolve(entries));
+      zip.on('error', reject);
+      zip.readEntry();
+    });
+  });
+}
+
+test('builds multi-sheet XLSX workbooks and paginated A4 table PDFs', async () => {
+  const xlsx = buildMultiSheetXlsx([
+    { name: 'Summary', rows: [['Metric', 'Count'], ['Employees', '4']] },
+    { name: 'Audit & Log / Details', rows: [['User', 'Action'], ['Vijay <Admin>', 'auth.login & export']] },
+  ]);
+  const entries = await readZipEntries(xlsx);
+  assert.ok(entries['xl/worksheets/sheet1.xml']);
+  assert.ok(entries['xl/worksheets/sheet2.xml']);
+  assert.match(entries['xl/workbook.xml'], /Summary/);
+  assert.match(entries['xl/worksheets/sheet1.xml'], /Employees/);
+  assert.match(entries['xl/worksheets/sheet2.xml'], /Vijay &lt;Admin&gt;/);
+
+  const manyRows = Array.from({ length: 45 }, (_, idx) => [
+    `Row ${idx + 1}`,
+    `Long wrapping audit description number ${idx + 1} with Indian Rupees ₹50,000 and — dash`,
+    '192.168.1.10',
+  ]);
+  const pdfBuffer = buildTablePdf({
+    title: 'Golden Tender Test PDF Report',
+    subtitle: 'Automated unit test output',
+    meta: ['Generated: 22 Dec 2026', 'Rows: 45'],
+    columns: [
+      { label: 'Item', width: 100 },
+      { label: 'Description', width: 320 },
+      { label: 'IP', width: 120 },
+    ],
+    rows: manyRows,
+    landscape: true,
+  });
+  const pdfText = pdfBuffer.toString('latin1');
+  assert.match(pdfText, /^%PDF-1\.4/);
+  assert.match(pdfText, /\/Count 2/);
+  assert.match(pdfText, /Golden Tender Test PDF Report/);
+  assert.match(pdfText, /Rs\. 50,000/);
+  assert.match(pdfText, /%%EOF\s*$/);
 });
