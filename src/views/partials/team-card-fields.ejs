@@ -1,0 +1,26 @@
+<% const imageMedia = (typeof mediaList !== 'undefined' && Array.isArray(mediaList) ? mediaList : []).filter((item) => item.kind === 'image'); %>
+<fieldset class="service-editor-card" data-service-card>
+  <legend>Team member <span data-service-number><%= number %></span></legend>
+  <div class="service-card-editor-actions">
+    <button class="button secondary button-sm" type="button" data-service-move="up">Move up</button>
+    <button class="button secondary button-sm" type="button" data-service-move="down">Move down</button>
+    <button class="button secondary button-sm danger-text" type="button" data-service-remove>Remove</button>
+  </div>
+  <div class="settings-grid">
+    <label><span>Full name</span><input name="teamName" maxlength="100" value="<%= member.name %>" required placeholder="e.g. Aarav Patel"></label>
+    <label><span>Role / Designation</span><input name="teamRole" maxlength="100" value="<%= member.role %>" required placeholder="e.g. Head of Procurement Research"></label>
+  </div>
+  <label><span>Photo (optional — upload above as Team member photo)</span>
+    <select name="teamPhotoId">
+      <option value="">No photo (show initials badge)</option>
+      <% for (const img of imageMedia) { %>
+        <option value="<%= img._id %>" <%= String(member.photoId || '') === String(img._id) ? 'selected' : '' %>><%= img.title %> (<%= img.filename %>)</option>
+      <% } %>
+    </select>
+  </label>
+  <label><span>Short bio (optional)</span><textarea name="teamBio" rows="2" maxlength="500" placeholder="Experience, domain focus, or responsibilities."><%= member.bio || '' %></textarea></label>
+  <div class="settings-grid">
+    <label><span>Profile link label (optional)</span><input name="teamLabel" maxlength="70" value="<%= member.linkLabel || '' %>" placeholder="e.g. LinkedIn or Email"></label>
+    <label><span>Profile link URL (optional)</span><input name="teamHref" maxlength="500" value="<%= member.linkHref || '' %>" placeholder="https://... or mailto:..."></label>
+  </div>
+</fieldset>

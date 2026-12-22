@@ -1,0 +1,101 @@
+<div class="about-page">
+  <section class="shell about-hero<%= about.canvasMedia ? ' has-canvas' : '' %>" aria-labelledby="about-hero-heading">
+    <div class="about-hero-copy">
+      <%- include('../partials/breadcrumbs') %>
+      <h1 id="about-hero-heading"><%= about.heroHeading %></h1>
+      <p class="preserve about-hero-lead"><%= about.heroBody %></p>
+      <% if (about.ctaLabel && about.ctaHref) { %>
+        <div class="about-hero-actions">
+          <a class="button" href="<%= about.ctaHref %>"><%= about.ctaLabel %> <span aria-hidden="true">&#8594;</span></a>
+        </div>
+      <% } %>
+    </div>
+    <% if (about.canvasMedia) { %>
+      <figure class="about-canvas">
+        <% if (about.canvasMedia.kind === 'video') { %>
+          <video class="about-canvas-media" controls playsinline preload="metadata" aria-label="<%= about.canvasMedia.title %>">
+            <source src="<%= about.canvasMedia.url %>" type="<%= about.canvasMedia.mediaType %>">
+          </video>
+        <% } else { %>
+          <img class="about-canvas-media" src="<%= about.canvasMedia.url %>" alt="<%= about.canvasMedia.title %>" loading="eager">
+        <% } %>
+        <% if (about.canvasCaption) { %>
+          <figcaption class="about-canvas-caption"><%= about.canvasCaption %></figcaption>
+        <% } %>
+      </figure>
+    <% } %>
+  </section>
+
+  <% for (const sectionKey of about.sectionOrder) { %>
+    <% if (sectionKey === 'mission' && (about.missionHeading || about.missionBody)) { %>
+      <section class="shell about-section" aria-labelledby="about-mission-heading">
+        <% if (about.missionHeading) { %>
+          <div class="about-section-head">
+            <h2 id="about-mission-heading"><%= about.missionHeading %></h2>
+          </div>
+        <% } %>
+        <% if (about.missionBody) { %>
+          <div class="about-mission-card">
+            <p class="preserve about-mission-body"><%= about.missionBody %></p>
+          </div>
+        <% } %>
+      </section>
+    <% } else if (sectionKey === 'offer' && (about.offerCards.length || about.offerIntro)) { %>
+      <section class="shell about-section" aria-labelledby="about-offer-heading">
+        <div class="about-section-head">
+          <% if (about.offerHeading) { %><h2 id="about-offer-heading"><%= about.offerHeading %></h2><% } %>
+          <% if (about.offerIntro) { %><p class="preserve"><%= about.offerIntro %></p><% } %>
+        </div>
+        <% if (about.offerCards.length) { %>
+          <div class="about-offer-grid">
+            <% for (const card of about.offerCards) { %>
+              <article class="about-offer-card">
+                <div class="about-offer-copy">
+                  <h3><%= card.title %></h3>
+                  <p class="preserve"><%= card.description %></p>
+                </div>
+                <% if (card.linkLabel && card.linkHref) { %>
+                  <a class="service-card-link" href="<%= card.linkHref %>"><%= card.linkLabel %> <span aria-hidden="true">&#8594;</span></a>
+                <% } %>
+              </article>
+            <% } %>
+          </div>
+        <% } %>
+      </section>
+    <% } else if (sectionKey === 'team' && (about.teamCards.length || about.teamIntro)) { %>
+      <section class="shell about-section" aria-labelledby="about-team-heading">
+        <div class="about-section-head">
+          <% if (about.teamHeading) { %><h2 id="about-team-heading"><%= about.teamHeading %></h2><% } %>
+          <% if (about.teamIntro) { %><p class="preserve"><%= about.teamIntro %></p><% } %>
+        </div>
+        <% if (about.teamCards.length) { %>
+          <div class="about-team-grid">
+            <% for (const member of about.teamCards) {
+              const initials = member.name.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0].toUpperCase()).join('');
+            %>
+              <article class="about-team-card">
+                <div class="about-team-head">
+                  <div class="about-team-media">
+                    <% if (member.photoUrl) { %>
+                      <img src="<%= member.photoUrl %>" alt="<%= member.photoAlt %>" loading="lazy">
+                    <% } else { %>
+                      <div class="about-team-initials" aria-hidden="true"><%= initials || 'GT' %></div>
+                    <% } %>
+                  </div>
+                  <div class="about-team-title">
+                    <h3><%= member.name %></h3>
+                    <p class="about-team-role"><%= member.role %></p>
+                  </div>
+                </div>
+                <% if (member.bio) { %><p class="about-team-bio preserve"><%= member.bio %></p><% } %>
+                <% if (member.linkLabel && member.linkHref) { %>
+                  <a class="service-card-link" href="<%= member.linkHref %>"<% if (member.linkHref.startsWith('https://')) { %> target="_blank" rel="noopener noreferrer"<% } %>><%= member.linkLabel %> <span aria-hidden="true">&#8594;</span></a>
+                <% } %>
+              </article>
+            <% } %>
+          </div>
+        <% } %>
+      </section>
+    <% } %>
+  <% } %>
+</div>

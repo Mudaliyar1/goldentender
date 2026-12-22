@@ -227,7 +227,7 @@ export async function buildExportFile(format) {
   return format === 'xlsx' ? buildXlsx(rows) : buildCsv(rows);
 }
 
-export async function commitImport(id, actor, decisions, { publish = false } = {}) {
+export async function commitImport(id, actor, decisions, { publish = false, applyAllCorrections = false } = {}) {
   return mongoose.connection.transaction(async (session) => {
     await taxonomyLock(session);
     const run = await ImportRun.findOne({ _id: id, actor }).session(session).lean();
@@ -235,12 +235,12 @@ export async function commitImport(id, actor, decisions, { publish = false } = {
     const deptCandidates = [];
     for (const row of run.rows) {
       if (row.outcome === 'new' && row.data?.department) deptCandidates.push(row.data.department);
-      else if (row.outcome === 'correction' && decisions.has(row.number)
+      else if (row.outcome === 'correction' && (applyAllCorrections || decisions.has(row.number))
         && row.correctionFields.includes('department') && row.data?.department) {
         deptCandidates.push(row.data.department);
       }
     }
-    const deptsByLower = await ensureDepts(deptCandidates, session, actor);
+    const deptsByLower = await ensureDepts(deptCandidates, session);
     const now = new Date();
     const todayIst = localDay(now.toISOString());
     for (const row of run.rows) {
@@ -265,7 +265,7 @@ export async function commitImport(id, actor, decisions, { publish = false } = {
         }], { session });
         row.outcome = 'created';
         row.tender = created._id;
-      } else if (row.outcome === 'correction' && decisions.has(row.number)) {
+      } else if (row.outcome === 'correction' && (applyAllCorrections || decisions.has(row.number))) {
         const corrected = Object.fromEntries(row.correctionFields.map((field) => [field, data[field]]));
         if (corrected.department) corrected.department = deptsByLower.get(corrected.department.toLowerCase()) || corrected.department;
         const current = await Tender.findOne({ _id: row.match._id, updatedAt: row.match.updatedAt },

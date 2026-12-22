@@ -79,7 +79,7 @@ test('staff can preview, publish and correct an import while private records sta
   await request(runtime.app).get('/tenders?q=GT-IMPORT-001').expect(200).expect(/No tenders found/);
 
   const correction = await importFile(staff, 'correction.csv');
-  await staff.get(correction).expect(200).expect(/Apply correction/);
+  await staff.get(correction).expect(200).expect(/Apply correction/).expect(/Select all corrections on this page/).expect(/Apply all 1 corrections across every row/);
   await post(staff, correction, correction + '/commit', { correction: 1 });
   await request(runtime.app).get(noticePath).expect(200).expect(/revised date/);
   const corrected = await Tender.findById(draft._id).lean();
@@ -185,6 +185,17 @@ test('public filter options follow published tenders and respect visibility and 
   await Tender.updateOne({ _id: draft._id }, { publication: 'published' });
   await publicSite.get('/tenders').expect(200).expect(/<option value="New State"/).expect(/<option value="New City"/)
     .expect(/<option value="New Category"/);
+  await publicSite.get('/tenders?state=New+State').expect(200).expect((response) => {
+    const citySelect = response.text.match(/<select name="city"[\s\S]*?<\/select>/)?.[0] || '';
+    assert.match(citySelect, /<option value="New City"/);
+    assert.doesNotMatch(citySelect, /<option value="Facet City"/);
+  });
+  await publicSite.get('/tenders?city=New+City').expect(200).expect((response) => {
+    const stateSelect = response.text.match(/<select name="state"[\s\S]*?<\/select>/)?.[0] || '';
+    assert.match(stateSelect, /<option value="New State"/);
+    assert.doesNotMatch(stateSelect, /<option value="Facet State"/);
+    assert.match(response.text, /data-filter-relations=/);
+  });
   await publicSite.get('/api/tender-suggestions').query({ q: 'New Department' }).expect(200).expect(response => assert.ok(response.body.suggestions.some(item => item.label === 'New Department')));
   await Tender.updateOne({ _id: first._id }, { publication: 'archived' });
   await publicSite.get('/api/tender-suggestions').query({ q: 'Facet Department' }).expect(200, { suggestions: [] });
@@ -1027,23 +1038,20 @@ test('staff manage depts, manual categories with suggestions, and permanently de
   const root = request.agent(app);
   for (const [agent, user] of [[support, employee], [editor, operator], [admin, manager], [root, owner]]) {
     assert.equal((await login(agent, user.email)).status, 303);
-    await agent.get('/admin/depts').expect(200).expect(/Add dept/);
+    const deptPage = await agent.get('/admin/depts').expect(200);
+    assert.doesNotMatch(deptPage.text, /Add dept/);
     await agent.get('/admin/categories').expect(200);
   }
   await request(app).get('/admin/depts').expect(302);
   await request(app).get('/admin/categories').expect(302);
+  await editor.get('/admin/depts/new').expect(404);
   await editor.get('/admin/categories/new').expect(404);
   await support.get('/admin/tenders/new').expect(403);
   await support.get('/admin/directory').expect(403);
   const depts = '/admin/depts';
-  const createDept = depts + '/new';
-  await post(support, createDept, createDept, { name: 'GeM' });
-  const existingDept = await Directory.findOne({ kind: 'dept', name: 'GeM' }).lean();
-  const deptPath = depts + '/' + existingDept._id;
   const addTender = '/admin/tenders/new';
   const addPage = await editor.get(addTender).expect(200);
   assert.match(addPage.text, /<input name="department"[^>]*list="tender-dept-suggestions"/);
-  assert.match(addPage.text, /value="GeM"/);
   assert.match(addPage.text, /<input name="category"/);
   assert.match(addPage.text, /<input name="subcategory"/);
   assert.doesNotMatch(addPage.text, /name="(?:source|officialUrl|provenance|eligibility|preBidDate|clarificationDate|openingDate|sourceCheckedAt|emd|fee|documents|amendment)"/);
@@ -1063,19 +1071,19 @@ test('staff manage depts, manual categories with suggestions, and permanently de
   assert.ok(record.noticeDate);
   assert.equal(record.type, null);
 
-  // Typing a new manual dept on tender creation automatically adds it to Dept management.
+  // Typing a new manual dept on tender creation automatically adds it to Dept management and suggestions.
   const manualTender = await post(editor, addTender, addTender, {
     title: 'Manual dept sync tender', reference: 'MANUAL-DEPT-1',
     authority: 'Highway Body', department: 'NHAI Manual Dept', category: 'Highways',
   });
-  assert.ok(await Directory.exists({ kind: 'dept', name: 'NHAI Manual Dept' }));
+  await support.get('/admin/depts').expect(200).expect(/NHAI Manual Dept/);
   await post(editor, '/admin/tenders', manualTender.headers.location + '/delete', {});
-  const manualDeptEntry = await Directory.findOne({ kind: 'dept', name: 'NHAI Manual Dept' }).lean();
-  await post(support, depts, depts + '/' + manualDeptEntry._id + '/delete', {});
+  await support.get('/admin/depts').expect(200).expect((res) => assert.doesNotMatch(res.text, /NHAI Manual Dept/));
   const publicPath = '/tenders/' + record.slug;
   await post(editor, tenderPath, tenderPath + '/publication', { action: 'publish' });
 
   const suggestedPage = await editor.get(addTender).expect(200);
+  assert.match(suggestedPage.text, /<option value="GeM">/);
   assert.match(suggestedPage.text, /<option value="Electric Works">/);
   assert.match(suggestedPage.text, /<option value="Electrical Testing" data-parent="Electric Works">/);
 
@@ -1084,18 +1092,17 @@ test('staff manage depts, manual categories with suggestions, and permanently de
     kind: 'category', currentName: 'Electric Works', currentParent: '', name: 'Electrical Works',
   });
   assert.equal((await Tender.findById(record._id).lean()).category, 'Electrical Works');
-  await post(support, deptPath + '/edit', deptPath + '/edit', { name: 'GeM Portal' });
+  await support.get('/admin/depts').expect(200).expect(/GeM/);
+  await post(support, depts, depts + '/rename', { currentName: 'GeM', name: 'GeM Portal' });
   assert.equal((await Tender.findById(record._id).lean()).department, 'GeM Portal');
-  await request(app).get('/browse/dept/' + existingDept.slug).expect(301).expect('Location', '/tenders?department=GeM+Portal');
   const register = await admin.get('/admin/tenders').expect(200);
   assert.ok(register.text.includes('href="' + tenderPath + '/delete"'));
   assert.match(register.text, />Edit<\/a>/);
-  await post(support, deptPath + '/delete', deptPath + '/delete', {});
-  assert.equal(await Directory.findById(existingDept._id).lean(), null);
+  await post(support, depts, depts + '/remove', { currentName: 'GeM Portal' });
   const withoutDept = await editor.get(addTender).expect(200);
   assert.doesNotMatch(withoutDept.text, /<datalist id="tender-dept-suggestions">[\s\S]*value="GeM Portal"/);
-  await editor.get(tenderPath).expect(200).expect(/value="GeM Portal"/);
-  await post(support, depts, deptPath + '/restore', {}, 404);
+  assert.equal((await Tender.findById(record._id).lean()).department, null);
+  await editor.get(tenderPath).expect(200);
 
   const demoTender = await Tender.create({
     title: 'Demo tender permanent delete test', slug: 'demo-perm-delete', authority: 'Demo body',
@@ -1133,14 +1140,14 @@ test('staff manage depts, manual categories with suggestions, and permanently de
   await support.get(enquiryPath).expect(404);
   await post(support, '/admin/enquiries', enquiryPath + '/restore', {}, 404);
 
-  const workspaceRoutes = ['/admin', '/admin/tenders', '/admin/imports', '/admin/directory', '/admin/depts', '/admin/depts/new',
-    '/admin/categories', '/admin/enquiries', '/admin/accounts', '/admin/team', '/admin/content', '/admin/audit'];
+  const workspaceRoutes = ['/admin', '/admin/tenders', '/admin/imports', '/admin/directory', '/admin/depts',
+    '/admin/categories', '/admin/enquiries', '/admin/subscribers', '/admin/accounts', '/admin/team', '/admin/content', '/admin/audit'];
   for (const path of workspaceRoutes) {
     const response = await admin.get(path).expect(200);
     assert.match(response.text, /workspace-body/, path);
   }
   for (const path of ['/', '/tenders', '/services', '/about',
-    '/help', '/contact', '/callback', '/login', '/recover', '/verify-code', '/privacy', '/terms', '/disclaimer',
+    '/help', '/contact', '/callback', '/subscribe', '/site-map', '/login', '/recover', '/verify-code', '/privacy', '/terms', '/disclaimer',
     '/refund-policy', '/dpdp-policy', '/robots.txt', '/sitemap.xml']) await request(app).get(path).expect(200);
 });
 
@@ -1714,10 +1721,82 @@ test('redesigned homepage, expanded about us, and dpdp act policy page render cl
   await request(app).get('/homepage-testimonials').expect(404);
 
 
+  // Header navigation places About right after Services & Pricing.
+  assert.match(home.text, /<nav class="desktop-nav"[\s\S]*href="\/services"[\s\S]*href="\/pricing"[\s\S]*href="\/about"[\s\S]*href="\/help"/);
+
+  // About page defaults: structured hero & mission with zero hardcoded offer/team cards.
   const about = await request(app).get('/about').expect(200);
-  assert.match(about.text, /Structured Indian tender discovery/);
-  assert.match(about.text, /Clear financial and deadline summaries/);
-  assert.match(about.text, /Editorial independence and compliance/);
+  assert.match(about.text, /About Golden Tender/);
+  assert.match(about.text, /Our mission/);
+  assert.doesNotMatch(about.text, /about-offer-card|about-team-card/);
+
+  // Admin uploads a hero canvas video/image and team member photo, and publishes custom About content.
+  t.after(() => Content.deleteOne({ slug: 'about' }));
+  const photo = await sharp({ create: { width: 120, height: 120, channels: 3, background: { r: 245, g: 160, b: 0 } } }).png().toBuffer();
+  const teamUploadPage = await editor.get('/admin/sections?tab=about').expect(200);
+  await editor.post('/admin/sections/about/media')
+    .attach('file', photo, { filename: 'founder.png', contentType: 'image/png' })
+    .field('_csrf', csrfToken(teamUploadPage.text))
+    .field('title', 'Founder headshot')
+    .field('target', 'team')
+    .expect(303);
+
+  const mp4Bytes = Buffer.from([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x6d, 0x70, 0x34, 0x32, 0x00, 0x00, 0x00, 0x00]);
+  const canvasUploadPage = await editor.get('/admin/sections?tab=about').expect(200);
+  await editor.post('/admin/sections/about/media')
+    .attach('file', mp4Bytes, { filename: 'overview.mp4', contentType: 'video/mp4' })
+    .field('_csrf', csrfToken(canvasUploadPage.text))
+    .field('title', 'Platform walkthrough video')
+    .field('target', 'canvas')
+    .expect(303);
+
+  const aboutDoc = await Content.findOne({ slug: 'about' }).lean();
+  const photoMedia = aboutDoc.media.find((m) => m.kind === 'image');
+  const videoMedia = aboutDoc.media.find((m) => m.kind === 'video');
+  assert.ok(photoMedia && videoMedia);
+
+  await post(editor, '/admin/sections?tab=about', '/admin/sections?tab=about', {
+    tab: 'about',
+    revision: String(aboutDoc.serviceRevision || 0),
+    heroHeading: 'Inside Golden Tender',
+    heroBody: 'Built in Ahmedabad for Indian contractors and MSMEs.',
+    canvasMediaId: String(videoMedia._id),
+    canvasCaption: '2-minute portal walkthrough',
+    ctaLabel: 'Browse live tenders',
+    ctaHref: '/tenders',
+    missionHeading: 'Why we exist',
+    missionBody: 'Bringing transparent tender discovery to every bidder.',
+    offerHeading: 'Our core capabilities',
+    offerIntro: 'Practical tools designed for bid teams.',
+    offerTitle: ['Daily IST Deadline Alerts', 'MSME Bid Advisory'],
+    offerDescription: ['Track deadlines accurately in IST.', 'Documentation review before submission.'],
+    offerLabel: ['Search tenders', 'View pricing'],
+    offerHref: ['/tenders', '/pricing'],
+    teamHeading: 'Leadership & research team',
+    teamIntro: 'Specialists behind our tender intelligence.',
+    teamName: ['Aarav Patel'],
+    teamRole: ['Director of Procurement'],
+    teamBio: ['12 years advising public works contractors.'],
+    teamPhotoId: [String(photoMedia._id)],
+    teamLabel: ['Contact Aarav'],
+    teamHref: ['/contact'],
+    sectionOrder: ['team', 'mission', 'offer'],
+    action: 'publish',
+  });
+
+  const publishedAbout = await request(app).get('/about').expect(200);
+  assert.match(publishedAbout.text, /Inside Golden Tender/);
+  assert.match(publishedAbout.text, /<video[^>]+aria-label="Platform walkthrough video"/);
+  assert.match(publishedAbout.text, /2-minute portal walkthrough/);
+  assert.match(publishedAbout.text, /Why we exist/);
+  assert.match(publishedAbout.text, /Daily IST Deadline Alerts/);
+  assert.match(publishedAbout.text, /MSME Bid Advisory/);
+  assert.match(publishedAbout.text, /Aarav Patel/);
+  assert.match(publishedAbout.text, /Director of Procurement/);
+  assert.match(publishedAbout.text, new RegExp(`/page-media/about/${photoMedia._id}`));
+  assert.ok(publishedAbout.text.indexOf('Leadership &amp; research team') < publishedAbout.text.indexOf('Why we exist'));
+  assert.ok(publishedAbout.text.indexOf('Why we exist') < publishedAbout.text.indexOf('Our core capabilities'));
+  await request(app).get(`/page-media/about/${videoMedia._id}`).expect(200).expect('Content-Type', /video\/mp4/);
 
   const dpdp = await request(app).get('/dpdp-policy').expect(200);
   assert.match(dpdp.text, /DPDP Act policy/);
@@ -2745,12 +2824,32 @@ test('excel import automatically adds new depts into dept management and links t
   const tender2 = await Tender.findOne({ reference: 'XLS-DEPT-2' }).lean();
   assert.equal(tender1.department, 'CPWD Excel Dept');
   assert.equal(tender2.department, 'RailTel Excel Dept');
-  assert.ok(await Directory.exists({ kind: 'dept', name: 'CPWD Excel Dept' }));
-  assert.ok(await Directory.exists({ kind: 'dept', name: 'RailTel Excel Dept' }));
 
   const deptsPage = await staffAgent.get('/admin/depts').expect(200);
   assert.match(deptsPage.text, /CPWD Excel Dept/);
   assert.match(deptsPage.text, /RailTel Excel Dept/);
+
+  // Re-uploading modified rows detects corrections and applyAllCorrections commits all without picking one by one.
+  const correctionBook = await buildXlsx([
+    ['title', 'reference', 'authority', 'department', 'category', 'subcategory', 'noticeDate', 'closingDate', 'status'],
+    ['Excel Dept Solar Project Updated', 'XLS-DEPT-1', 'Solar Authority', 'CPWD Excel Dept', 'Energy', 'Solar', '', '', 'open'],
+    ['Excel Dept Telecom Project Updated', 'XLS-DEPT-2', 'Telecom Authority', 'RailTel Excel Dept', 'IT', 'Fiber', '', '', 'open'],
+  ]);
+  const corrImport = await staffAgent.get('/admin/imports').expect(200);
+  const corrPreview = await staffAgent
+    .post('/admin/imports')
+    .attach('file', correctionBook, {
+      filename: 'bulk-corrections.xlsx',
+      contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    })
+    .field('_csrf', csrfToken(corrImport.text));
+  assert.equal(corrPreview.status, 303);
+  const corrPage = await staffAgent.get(corrPreview.headers.location).expect(200);
+  assert.match(corrPage.text, /Select all corrections on this page/);
+  assert.match(corrPage.text, /Apply all 2 corrections across every row/);
+  await post(staffAgent, corrPreview.headers.location, corrPreview.headers.location + '/commit', { applyAllCorrections: 'yes' });
+  assert.equal((await Tender.findOne({ reference: 'XLS-DEPT-1' }).lean()).title, 'Excel Dept Solar Project Updated');
+  assert.equal((await Tender.findOne({ reference: 'XLS-DEPT-2' }).lean()).title, 'Excel Dept Telecom Project Updated');
 });
 
 test('tender details display clear field labels and super admin manages dynamic scrollable Explore cards', async (t) => {
@@ -2807,7 +2906,6 @@ test('tender details display clear field labels and super admin manages dynamic 
     ctaHref: '/tenders',
     cardTitle: ['By category', 'By state', 'Special procurement tracks'],
     cardSource: ['auto_category', 'auto_state', 'manual'],
-    cardLimit: ['20', '20', '20'],
     cardItemsText: ['', '', 'Metro Rail Works | /tenders?q=Metro\nSmart Grid Meters | /tenders?q=Meter'],
     action: 'publish',
   });
@@ -2826,7 +2924,12 @@ test('tender details display clear field labels and super admin manages dynamic 
   t.after(async () => {
     await Content.deleteMany({ slug: { $in: ['services', 'homepage-faq'] } });
   });
-  await rootAgent.get('/admin/sections?tab=explore').expect(200).expect(/Services page/).expect(/FAQ section/);
+  await rootAgent.get('/admin/sections?tab=explore').expect(200).expect(/Services page/).expect(/FAQ section/).expect((res) => {
+    assert.doesNotMatch(res.text, /Live rows limit/);
+  });
+  await rootAgent.get('/admin/sections?tab=services').expect(200).expect((res) => {
+    assert.doesNotMatch(res.text, /Live rows limit/);
+  });
   const manyExplore = Array.from({ length: 15 }, (_, i) => `Sector Group ${i + 1}`);
   await post(rootAgent, '/admin/sections?tab=explore', '/admin/sections', {
     tab: 'explore',
@@ -2837,7 +2940,6 @@ test('tender details display clear field labels and super admin manages dynamic 
     ctaHref: '/tenders',
     cardTitle: manyExplore,
     cardSource: manyExplore.map(() => 'manual'),
-    cardLimit: manyExplore.map(() => '20'),
     cardItemsText: manyExplore.map((name) => `${name} Item | /tenders?q=${encodeURIComponent(name)}`),
     action: 'publish',
   });
@@ -2859,7 +2961,6 @@ test('tender details display clear field labels and super admin manages dynamic 
     exploreIntro: 'Scroll through active procurement sectors.',
     exploreCardTitle: ['Live Categories', 'Curated Service Portals'],
     exploreCardSource: ['auto_category', 'manual'],
-    exploreCardLimit: ['20', '20'],
     exploreCardItemsText: ['', 'GeM Onboarding | /tenders?department=GeM\nMSME Exemption | /tenders?q=MSME'],
     calloutHeading: 'Help',
     calloutText: 'Ask our team.',
@@ -2874,6 +2975,24 @@ test('tender details display clear field labels and super admin manages dynamic 
   assert.match(servicesLive.text, /GeM Onboarding/);
   assert.match(servicesLive.text, /class="home-directory-list" data-auto-scroll/);
   assert.ok(servicesLive.text.indexOf('All services') < servicesLive.text.indexOf('Explore tender sectors from services'));
+
+  // Verify >50 live sources render completely with no 50-row limit.
+  const catTenders = Array.from({ length: 55 }, (_, i) => ({
+    title: `Unlimited Cat Notice ${i + 1}`,
+    slug: `unlimited-cat-notice-${i + 1}`,
+    authority: 'Directorate',
+    category: `Sector-Unlimited-${String(i + 1).padStart(2, '0')}`,
+    publication: 'published',
+    visibility: 'public',
+    status: 'open',
+    demo: false,
+    publishedAt: new Date(),
+  }));
+  await Tender.insertMany(catTenders);
+  t.after(() => Tender.deleteMany({ slug: { $regex: /^unlimited-cat-notice-/ } }));
+  const servicesUnlimited = await request(app).get('/services').expect(200);
+  assert.match(servicesUnlimited.text, /Sector-Unlimited-01/);
+  assert.match(servicesUnlimited.text, /Sector-Unlimited-55/);
 
   await post(rootAgent, '/admin/sections?tab=faq', '/admin/sections', {
     tab: 'faq',
@@ -3076,7 +3195,6 @@ test('home and services section order editing and website theme, fonts, versions
     exploreIntro: 'Scrollable directory.',
     exploreCardTitle: ['Custom Sector'],
     exploreCardSource: ['manual'],
-    exploreCardLimit: ['10'],
     exploreCardItemsText: ['Roads & Highways | /tenders?q=Roads'],
     calloutHeading: 'Contact us',
     calloutText: 'Talk to our team.',
@@ -3098,7 +3216,6 @@ test('home and services section order editing and website theme, fonts, versions
     sectionOrder: ['stats', 'support', 'explore', 'howItWorks', 'closing', 'testimonials', 'seoIntro', 'faq'],
     cardTitle: ['Manual Track'],
     cardSource: ['manual'],
-    cardLimit: ['10'],
     cardItemsText: ['Solar | /tenders?q=Solar'],
     action: 'publish',
   });
@@ -3389,8 +3506,9 @@ test('website footer subscribe input, welcome/digest/broadcast emails, one-click
 
   // Filter by source & search by email.
   const filtered = await admin.get('/admin/subscribers').query({ source: 'footer', q: 'sub-one' }).expect(200);
-  assert.match(filtered.text, /sub-one@example\.org/);
-  assert.doesNotMatch(filtered.text, /sub-two@example\.org/);
+  const subTable = filtered.text.match(/aria-label="Subscribers table">[\s\S]*?<\/table>/)?.[0] || '';
+  assert.match(subTable, /sub-one@example\.org/);
+  assert.doesNotMatch(subTable, /sub-two@example\.org/);
 
   // CSV export returns valid rows.
   const csv = await admin.get('/admin/subscribers/export.csv').query({ source: 'footer' }).expect(200);
@@ -3426,6 +3544,47 @@ test('website footer subscribe input, welcome/digest/broadcast emails, one-click
   assert.equal(broadcastSent.length, 1);
   assert.equal(broadcastSent[0].to, emailTwo);
   assert.equal(broadcastSent[0].subject, 'New Civil Works Opportunities');
+
+  // Admin subscribers page displays Recent email deliveries status table.
+  const withDeliveries = await admin.get('/admin/subscribers').expect(200);
+  assert.match(withDeliveries.text, /Recent email deliveries/);
+  assert.match(withDeliveries.text, /accepted/);
+
+  // Domain-aware links (linkOrigin) when accessed via configured origin alias.
+  const aliasedOrigin = 'https://portal.goldentender.example';
+  const aliasApp = createApp({
+    ...runtime.config,
+    origin: 'https://www.goldentender.example',
+    originAliases: [aliasedOrigin],
+    trustProxy: 1,
+    indexing: true,
+    sitemapCacheMs: 0,
+  }, { store: new MemoryStore() });
+  const aliasAdmin = request.agent(aliasApp);
+  const aliasLoginPage = await aliasAdmin.get('/login').set('X-Forwarded-Proto', 'https').set('Host', 'portal.goldentender.example').expect(200);
+  await aliasAdmin.post('/login').set('X-Forwarded-Proto', 'https').set('Host', 'portal.goldentender.example')
+    .type('form').send({ _csrf: csrfToken(aliasLoginPage.text), email: adminUser.email, password }).expect(303);
+  const aliasSubGet = await aliasAdmin.get('/admin/subscribers').set('X-Forwarded-Proto', 'https').set('Host', 'portal.goldentender.example').expect(200);
+  assert.match(aliasSubGet.text, /https:\/\/portal\.goldentender\.example/);
+  await aliasAdmin.post('/admin/subscribers/send-digest')
+    .set('X-Forwarded-Proto', 'https').set('Host', 'portal.goldentender.example')
+    .type('form').send({ _csrf: csrfToken(aliasSubGet.text) }).expect(303);
+  sent.length = 0;
+  while (await processMail(runtime.config, captureTransport)) { /* drain queue */ }
+  const aliasDigest = sent.filter((m) => m.to === emailTwo);
+  assert.equal(aliasDigest.length, 1);
+  assert.match(aliasDigest[0].text, /https:\/\/portal\.goldentender\.example\/tenders\/solar-street-lighting-subscribe-test/);
+  assert.match(aliasDigest[0].text, /https:\/\/portal\.goldentender\.example\/unsubscribe\/subscriber\//);
+
+  // Public HTML Site map page linked in footer & included in XML sitemap.
+  assert.match(home.text, /<footer[\s\S]*href="\/site-map"[^>]*>Site map<\/a>/);
+  const siteMapPage = await visitor.get('/site-map').expect(200);
+  assert.match(siteMapPage.text, /Site map/);
+  assert.match(siteMapPage.text, /Solar Street Lighting Tender/);
+  assert.match(siteMapPage.text, /Gujarat/);
+  assert.match(siteMapPage.text, /Electrical Works/);
+  const aliasSitemapXml = await request(aliasApp).get('/sitemap.xml').expect(200);
+  assert.match(aliasSitemapXml.text, /\/site-map<\/loc>/);
 
   // Admin bulk-deletes both subscribers -> removes records & related mail jobs.
   const subTwo = await Subscriber.findOne({ email: emailTwo }).lean();

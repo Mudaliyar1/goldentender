@@ -8,7 +8,7 @@
     <aside aria-label="Tender filters">
       <details class="filter-panel" data-desktop-open>
         <summary>Filters<span aria-hidden="true" class="filter-chevron"></span></summary>
-        <form action="<%= path %>" method="get" class="stack-form">
+        <form action="<%= path %>" method="get" class="stack-form" data-filter-relations="<%= JSON.stringify(typeof filterRelations !== 'undefined' && filterRelations ? filterRelations : {}) %>">
           <% if (results.filters.q) { %><input type="hidden" name="q" value="<%= results.filters.q %>"><% } %>
           <% if (results.sort !== 'latest') { %><input type="hidden" name="sort" value="<%= results.sort %>"><% } %>
           <% for (const [group, names] of [['Location', ['state', 'city']], ['Classification', ['department', 'category', 'subcategory', 'type']], ['Authority & status', ['authority', 'status']]]) { const fields = names.filter(field => !Object.hasOwn(fixed, field)); if (!fields.length) continue; %>

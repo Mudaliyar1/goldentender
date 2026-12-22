@@ -16,9 +16,8 @@
       </select>
     </label>
   </div>
-  <label><span>Live rows limit (for live tender sources, 1–50)</span><input type="number" name="<%= namePrefix %>Limit" min="1" max="50" value="<%= card.limit || 20 %>" required></label>
   <label>
     <span>Table rows (one per line: <code>Display Label</code> or <code>Display Label | /tenders?category=Civil</code>)</span>
-    <textarea name="<%= namePrefix %>ItemsText" rows="4" maxlength="12000" placeholder="Civil Works | /tenders?category=Civil+Works&#10;Water Supply | /tenders?category=Water+Supply"><%= card.itemsText || '' %></textarea>
+    <textarea name="<%= namePrefix %>ItemsText" rows="4" maxlength="100000" placeholder="Civil Works | /tenders?category=Civil+Works&#10;Water Supply | /tenders?category=Water+Supply"><%= card.itemsText || '' %></textarea>
   </label>
 </fieldset>

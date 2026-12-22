@@ -1,5 +1,7 @@
-import { can, permit } from './security.js';
+import { can, csrf, permit } from './security.js';
 import { guard } from './traffic.js';
+import { aboutMediaUpload } from './attachments.js';
+import { aboutSectionMeta, deleteAboutMedia, loadAboutState, saveAboutState, uploadAboutMedia } from './about.js';
 import { exploreSources, homeSectionMeta, loadExploreState, saveExploreState } from './explore.js';
 import { loadServicesState, saveServicesState, serviceSectionMeta } from './services.js';
 import { loadFaqState, saveFaqState } from './faq.js';
@@ -26,6 +28,19 @@ const sectionConfigs = [
     savedMessages: {
       published: 'Services page published.',
       draft: 'Service draft saved.',
+    },
+  },
+  {
+    key: 'about',
+    label: 'About page',
+    permission: 'content',
+    load: loadAboutState,
+    save: saveAboutState,
+    savedMessages: {
+      published: 'About page published.',
+      draft: 'About page draft saved.',
+      'media-uploaded': 'Media uploaded for the About page.',
+      'media-deleted': 'Media item deleted.',
     },
   },
   {
@@ -74,8 +89,10 @@ export function registerSectionRoutes(router) {
       sectionError: error,
       saved,
       exploreSources,
+      aboutMedia: state.media || [],
       homeSectionMeta: Object.fromEntries(homeSectionMeta.map(([k, title, desc]) => [k, { title, desc }])),
       serviceSectionMeta: Object.fromEntries(serviceSectionMeta.map(([k, title, desc]) => [k, { title, desc }])),
+      aboutSectionMeta: Object.fromEntries(aboutSectionMeta.map(([k, title, desc]) => [k, { title, desc }])),
     });
   }
 
@@ -116,8 +133,33 @@ export function registerSectionRoutes(router) {
     return res.redirect(303, `/admin/sections?tab=${active.key}&saved=${result.publishing ? 'published' : 'draft'}`);
   });
 
+  router.post('/sections/about/media', permit('content'), guard('UPLOAD'), aboutMediaUpload, csrf, async (req, res) => {
+    try {
+      await uploadAboutMedia(req);
+      return res.redirect(303, '/admin/sections?tab=about&saved=media-uploaded');
+    } catch (error) {
+      if (error.status || error.attachmentError) {
+        const tabs = visibleTabs(req.user);
+        const state = await loadAboutState();
+        return renderSection(res, {
+          tabs,
+          activeTab: 'about',
+          state,
+          actionUrl: '/admin/sections?tab=about',
+          error: error.publicMessage || 'Upload a valid image or video file.',
+          status: error.status || 422,
+        });
+      }
+      throw error;
+    }
+  });
+  router.post('/sections/about/media/:mediaId/delete', permit('content'), guard('STAFF_WRITE'), async (req, res) => {
+    await deleteAboutMedia(req, req.params.mediaId);
+    return res.redirect(303, '/admin/sections?tab=about&saved=media-deleted');
+  });
+
   // Backwards-compatible aliases that render the unified tabbed Website sections editor.
-  for (const key of ['explore', 'services', 'pricing']) {
+  for (const key of ['explore', 'services', 'about', 'pricing']) {
     const cfg = sectionConfigs.find((item) => item.key === key);
     const access = permit(cfg.permission);
     router.get(`/${key}`, access, async (req, res) => {

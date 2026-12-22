@@ -16,7 +16,7 @@ export const permissionGroups = [
     feature('tenders', 'Tender register', 'View, create, edit, publish and manage tender documents.', '/admin/tenders', { defaultRoles: operations, section: 'Tenders & Catalog', navLabel: 'Tenders', extraLinks: [{ label: 'Old tenders', href: '/admin/tenders?lifecycle=old', variant: 'old' }] }),
     feature('imports', 'Imports and exports', 'Import tender files and export tender records.', '/admin/imports', { defaultRoles: operations, section: 'Tenders & Catalog', navLabel: 'Imports' }),
     feature('directory', 'Directory', 'Manage directory entries.', '/admin/directory', { defaultRoles: operations, section: 'Tenders & Catalog' }),
-    feature('depts', 'Departments', 'Manage tender departments.', '/admin/depts', { defaultRoles: operations, section: 'Tenders & Catalog', navLabel: 'Depts' }),
+    feature('depts', 'Departments', 'Manage tender departments added across tenders.', '/admin/depts', { defaultRoles: operations, section: 'Tenders & Catalog', navLabel: 'Depts' }),
     feature('categories', 'Categories', 'Manage tender categories and subcategories.', '/admin/categories', { defaultRoles: operations, section: 'Tenders & Catalog' }),
   ] },
   { title: 'Customer and sales operations', features: [

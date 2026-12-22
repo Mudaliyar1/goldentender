@@ -1,21 +1,51 @@
 <div class="workspace-page">
   <header class="workspace-header">
-    <div><h1><%= title %></h1><p class="muted">Manage the departments (for example GeM, CPWD, PWD) selectable when adding tenders.</p></div>
+    <div>
+      <h1><%= title %></h1>
+      <p class="muted">Manage departments (for example GeM, CPWD, PWD) added across tenders. New departments entered on tenders appear here automatically.</p>
+    </div>
     <div class="workspace-actions">
-      <a class="button" href="/admin/depts/new">Add dept</a>
+      <a class="button secondary" href="/admin/categories">Manage categories</a>
+      <a class="button" href="/admin/tenders/new">Add tender</a>
     </div>
   </header>
   <%- include('../partials/workspace-filters') %>
-  <% if (!records.length) { %><p class="empty">No depts yet. Add a dept (such as GeM) to make it available on the tender form.</p>
+  <% if (statusMessage === 'renamed') { %><p class="settings-feedback" role="status">Dept updated across matching tenders.</p><% } %>
+  <% if (statusMessage === 'removed') { %><p class="settings-feedback" role="status">Dept cleared from matching tenders.</p><% } %>
+  <% if (error) { %><p class="form-error" role="alert"><%= error %></p><% } %>
+  <% if (!records.length) { %><p class="empty">No departments added to tenders yet. Enter a department when adding or editing a tender.</p>
   <% } else { %>
-    <div class="table-card"><div class="table-wrap" tabindex="0" role="region" aria-label="Dept entries">
+    <form class="bulk-toolbar" id="bulk-dept-clear" method="post" action="/admin/depts/bulk-remove">
+      <%- include('../partials/csrf') %><button class="button secondary button-sm danger-text" data-bulk-submit="dept-bulk" type="submit">Clear selected</button><span class="muted" data-bulk-count="dept-bulk"></span>
+    </form>
+    <div class="table-card"><div class="table-wrap" tabindex="0" role="region" aria-label="Tender departments">
       <table>
-        <thead><tr><th scope="col">Dept name</th><th scope="col">Updated</th><th scope="col">Actions</th></tr></thead>
-        <tbody><% for (const record of records) { const entryPath = '/admin/depts/' + record._id; %>
+        <thead><tr><th scope="col" class="check-col"><input type="checkbox" aria-label="Select all departments" data-select-all="dept-bulk"></th><th scope="col">Dept name</th><th scope="col">Tenders</th><th scope="col">Actions</th></tr></thead>
+        <tbody><% for (const record of records) { %>
           <tr>
+            <td class="check-col"><input type="checkbox" form="bulk-dept-clear" name="items" value="<%= record.name %>" aria-label="Select <%= record.name %>" data-bulk-item="dept-bulk"></td>
             <th scope="row"><%= record.name %></th>
-            <td class="tabular"><%= formatDate(record.updatedAt) %></td>
-            <td><%- include('../partials/entry-actions', { entryPath, editPath: entryPath + '/edit' }) %></td>
+            <td class="tabular"><a href="/admin/tenders?department=<%= encodeURIComponent(record.name) %>"><%= record.count %></a></td>
+            <td>
+              <div class="workspace-row-actions">
+                <details class="management-detail">
+                  <summary>Rename</summary>
+                  <div class="detail-body">
+                    <form method="post" action="/admin/depts/rename" class="stack-form">
+                      <%- include('../partials/csrf') %>
+                      <input type="hidden" name="currentName" value="<%= record.name %>">
+                      <label><span>New dept name</span><input name="name" required maxlength="120" value="<%= record.name %>"></label>
+                      <button type="submit" class="button button-sm">Save changes</button>
+                    </form>
+                  </div>
+                </details>
+                <form method="post" action="/admin/depts/remove" class="inline-form">
+                  <%- include('../partials/csrf') %>
+                  <input type="hidden" name="currentName" value="<%= record.name %>">
+                  <button type="submit" class="button secondary button-sm danger-text">Clear</button>
+                </form>
+              </div>
+            </td>
           </tr>
         <% } %></tbody>
       </table>

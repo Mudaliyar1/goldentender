@@ -1,9 +1,11 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { Attachment, Content, Directory, Enquiry, Subscriber, Tender } from './db.js';
-import { queueSubscriberWelcome } from './mail.js';
+import { requestOrigin } from './config.js';
+import { flushSubscriberMail, queueSubscriberWelcome } from './mail.js';
 import { contentTitles, parseTestimonials, reservedContentSlugs } from './admin.js';
 import { readServices } from './services.js';
+import { readAbout } from './about.js';
 import { readPricing } from './pricing.js';
 import { readExploreConfig, resolveExploreCards } from './explore.js';
 import { readFaq } from './faq.js';
@@ -21,7 +23,6 @@ const tenderCrumb = { href: '/tenders', name: 'Tenders' };
 const missing = (res) => res.status(404).page('message', { title: 'Page not found', message: 'This page may have moved or the address may be incorrect.',
   link: { href: '/tenders', text: 'Find tenders' } });
 const contentDefaults = {
-  about: 'Golden Tender is an Indian public procurement notice index designed for contractors, MSMEs, infrastructure vendors, consultants, and bidding teams. Every published tender organizes the key reference number, issuing authority, procurement portal or department, category, IST closing timeline, estimated value, earnest money deposit, and downloadable tender files in one place.',
   help: 'Learn how to find a tender, read its notice and check the official submission details.',
   'dpdp-policy': 'This Digital Personal Data Protection (DPDP) Act Policy explains how Golden Tender collects, uses, stores, protects, and deletes personal data in compliance with India’s Digital Personal Data Protection Act, 2023 and applicable rules.',
 };
@@ -34,32 +35,6 @@ const guides = [
   { title: 'How do I get started?', text: 'Search tenders for free, or request a callback and our team will guide you to the right plan.', href: '/callback', link: 'Request a free callback' },
 ];
 const contentSections = {
-  about: [
-    {
-      title: 'Structured Indian tender discovery',
-      text: 'Search active and upcoming notices across Indian states, districts, procurement departments (such as GeM or PWD), categories, subcategories, and issuing authorities. Filters work together cleanly so teams can shortlist relevant opportunities without wading through cluttered portals.',
-      href: '/tenders',
-      link: 'Browse published tenders',
-    },
-    {
-      title: 'Clear financial and deadline summaries',
-      text: 'Each notice highlights estimated contract value, earnest money deposit (EMD), document fees, publication timestamp, and exact closing date and time in IST. Attached tender PDFs and supporting schedules can be inspected directly from the notice page.',
-      href: '/tenders',
-      link: 'Explore published tenders',
-    },
-    {
-      title: 'Saved tender watchlists and alert filters',
-      text: 'Registered bidders can bookmark active notices, store custom search criteria, and manage optional daily email alerts from their account dashboard. Expired notices are automatically retired from public listings once their closing deadline passes.',
-      href: '/login',
-      link: 'Sign in to your account',
-    },
-    {
-      title: 'Editorial independence and compliance',
-      text: 'Golden Tender operates as an independent procurement research directory and does not host live bid submissions or act as an issuing authority. Always confirm final corrigenda and submission rules with the issuing authority, and review our DPDP Act policy for how we safeguard account data.',
-      href: '/dpdp-policy',
-      link: 'Read our DPDP Act policy',
-    },
-  ],
   help: guides,
   'dpdp-policy': [
     {
@@ -139,20 +114,63 @@ function legacyBrowseFilters(record) {
 }
 
 const optionOrder = new Intl.Collator('en-IN', { numeric: true });
-async function searchOptions(scope, fixed = {}) {
-  const fields = [...Object.keys(textFilters), 'status'].filter((field) => !Object.hasOwn(fixed, field));
-  const entries = await Promise.all(fields.map(async (field) => {
-    const condition = field === 'status' ? { $in: statuses } : { $type: 'string', $ne: '' };
-    const values = await Tender.distinct(field, { ...scope, ...fixed, [field]: condition }).maxTimeMS(3000);
-    return [field, values.sort(optionOrder.compare)];
-  }));
-  return Object.fromEntries(entries);
+const pairMap = (pairs, keyField, valueField) => {
+  const map = new Map();
+  for (const row of pairs) {
+    const key = row._id?.[keyField];
+    const value = row._id?.[valueField];
+    if (!key || !value) continue;
+    if (!map.has(key)) map.set(key, new Set());
+    map.get(key).add(value);
+  }
+  return Object.fromEntries(
+    [...map.entries()].map(([key, set]) => [key, [...set].sort(optionOrder.compare)]),
+  );
+};
+
+async function searchOptions(scope, active = {}) {
+  const fields = [...Object.keys(textFilters), 'status'];
+  const [rawEntries, locationPairs, taxonomyPairs] = await Promise.all([
+    Promise.all(fields.map(async (field) => {
+      const condition = field === 'status' ? { $in: statuses } : { $type: 'string', $ne: '' };
+      const values = await Tender.distinct(field, { ...scope, [field]: condition }).maxTimeMS(3000);
+      return [field, values.sort(optionOrder.compare)];
+    })),
+    Tender.aggregate([
+      { $match: { ...scope, state: { $type: 'string', $ne: '' }, city: { $type: 'string', $ne: '' } } },
+      { $group: { _id: { state: '$state', city: '$city' } } },
+    ]).option({ maxTimeMS: 3000 }),
+    Tender.aggregate([
+      { $match: { ...scope, category: { $type: 'string', $ne: '' }, subcategory: { $type: 'string', $ne: '' } } },
+      { $group: { _id: { category: '$category', subcategory: '$subcategory' } } },
+    ]).option({ maxTimeMS: 3000 }),
+  ]);
+  const options = Object.fromEntries(rawEntries);
+  const relations = {
+    location: {
+      state: options.state,
+      city: options.city,
+      stateToCity: pairMap(locationPairs, 'state', 'city'),
+      cityToState: pairMap(locationPairs, 'city', 'state'),
+    },
+    taxonomy: {
+      category: options.category,
+      subcategory: options.subcategory,
+      categoryToSubcategory: pairMap(taxonomyPairs, 'category', 'subcategory'),
+      subcategoryToCategory: pairMap(taxonomyPairs, 'subcategory', 'category'),
+    },
+  };
+  if (active.state) options.city = relations.location.stateToCity[active.state] || [];
+  if (active.city) options.state = relations.location.cityToState[active.city] || [];
+  if (active.category) options.subcategory = relations.taxonomy.categoryToSubcategory[active.category] || [];
+  if (active.subcategory) options.category = relations.taxonomy.subcategoryToCategory[active.subcategory] || [];
+  return { options, relations };
 }
 
 export function publicRouter(config) {
   const router = Router();
   const visibility = (now = new Date()) => config.production ? seoScope(now) : publicScope(now);
-  const seo = createSeo(config, [...Object.keys(contentTitles), 'services']);
+  const seo = createSeo(config, [...Object.keys(contentTitles), 'services', 'about']);
   const indexed = (req) => !req.query || Object.keys(req.query).length === 0;
   router.get('/', async (req, res) => {
     const now = new Date();
@@ -223,11 +241,13 @@ export function publicRouter(config) {
   });
   router.get('/tenders', guard('SEARCH'), async (req, res) => {
     const closingWindowMs = res.locals.site?.closingSoonMs || 48 * 3_600_000;
-    const [results, options] = await Promise.all([
-      findTenders(req.query, config.searchMode, {}, !config.production, closingWindowMs), searchOptions(visibility()),
+    const active = readFilters(req.query);
+    const [results, { options, relations }] = await Promise.all([
+      findTenders(req.query, config.searchMode, {}, !config.production, closingWindowMs),
+      searchOptions(visibility(), active),
     ]);
     res.page('search', { title: 'Tender search', description: 'Browse published tender notices and filter by location, authority, category and closing date.',
-      canonical: '/tenders', index: indexed(req), section: 'tenders', results, options, heading: 'Find tenders', path: '/tenders', fixed: {},
+      canonical: '/tenders', index: indexed(req), section: 'tenders', results, options, filterRelations: relations, heading: 'Find tenders', path: '/tenders', fixed: {},
       breadcrumbs: [homeCrumb, tenderCrumb],
       jsonLd: {
         '@type': 'CollectionPage',
@@ -302,6 +322,24 @@ export function publicRouter(config) {
     const sort = Object.hasOwn(sortOptions, req.query.sort) ? req.query.sort : '';
     const page = parsePageNumber(req.query.page);
     return res.redirect(301, searchUrl({ ...readFilters(req.query), ...legacyBrowseFilters(record) }, { sort, page: page > 1 ? page : '' }));
+  });
+
+  router.get('/about', async (req, res) => {
+    const about = await readAbout();
+    res.page('about', {
+      title: about.heroHeading,
+      description: about.heroBody.replace(/\s+/g, ' ').slice(0, 160),
+      canonical: '/about',
+      index: indexed(req),
+      section: 'about',
+      about,
+      breadcrumbs: [homeCrumb, { href: '/about', name: 'About' }],
+      jsonLd: {
+        '@type': 'AboutPage',
+        name: about.heroHeading,
+        description: about.heroBody.replace(/\s+/g, ' ').slice(0, 220),
+      },
+    });
   });
 
   router.get('/services', async (req, res) => {
@@ -403,7 +441,7 @@ export function publicRouter(config) {
     if (!content.publishedAt && !(req.user && can(req.user, 'content'))) return missing(res);
     const file = content.media.find((item) => String(item._id) === req.params.id);
     if (!file) return missing(res);
-    return sendContentMedia(res, file, { inline: file.kind === 'image' });
+    return sendContentMedia(res, file, { inline: file.kind === 'image' || file.kind === 'video' });
   });
   for (const kind of ['contact', 'callback']) {
     const callback = kind === 'callback';
@@ -490,9 +528,56 @@ export function publicRouter(config) {
       ).lean();
       shouldSendWelcome = true;
     }
-    if (shouldSendWelcome && record?._id) await queueSubscriberWelcome(record, config, now);
+    if (shouldSendWelcome && record?._id) {
+      await queueSubscriberWelcome(record, config, now, requestOrigin(req, config));
+      if (!config.legacyMediaForTests) await flushSubscriberMail(config, { limit: 3, maxMs: 4000 });
+    }
     const params = new URLSearchParams({ status: 'subscribed', ...(returnTo !== '/' ? { from: returnTo } : {}) });
     return res.redirect(303, `/subscribe?${params}`);
+  });
+
+  router.get('/site-map', async (req, res) => {
+    const scope = { ...visibility(), deletedAt: null };
+    const [states, categories, departments, customPages, notices] = await Promise.all([
+      Tender.aggregate([
+        { $match: { ...scope, state: { $type: 'string', $ne: '' } } },
+        { $group: { _id: '$state', count: { $sum: 1 } } },
+        { $sort: { count: -1, _id: 1 } },
+        { $limit: 40 },
+      ]).option({ maxTimeMS: 3000 }),
+      Tender.aggregate([
+        { $match: { ...scope, category: { $type: 'string', $ne: '' } } },
+        { $group: { _id: '$category', count: { $sum: 1 } } },
+        { $sort: { count: -1, _id: 1 } },
+        { $limit: 40 },
+      ]).option({ maxTimeMS: 3000 }),
+      Tender.aggregate([
+        { $match: { ...scope, department: { $type: 'string', $ne: '' } } },
+        { $group: { _id: '$department', count: { $sum: 1 } } },
+        { $sort: { count: -1, _id: 1 } },
+        { $limit: 40 },
+      ]).option({ maxTimeMS: 3000 }),
+      Content.find({ isCustom: true, publishedAt: { $ne: null } }, 'slug title').sort({ createdAt: 1, title: 1 }).limit(50).lean(),
+      Tender.find(scope, 'title slug reference referenceHistory publicReference authority state city closingDate closingAt')
+        .sort({ publishedAt: -1, _id: -1 }).limit(30).lean(),
+    ]);
+    res.page('sitemap-page', {
+      title: 'Site map',
+      description: `Browse every public page, tender category, state directory, and latest published tender on ${res.locals.site.siteName}.`,
+      canonical: '/site-map',
+      index: indexed(req),
+      breadcrumbs: [homeCrumb, { href: '/site-map', name: 'Site map' }],
+      states: states.map((item) => ({ name: item._id, count: item.count, href: searchUrl({ state: item._id }) })),
+      categories: categories.map((item) => ({ name: item._id, count: item.count, href: searchUrl({ category: item._id }) })),
+      departments: departments.map((item) => ({ name: item._id, count: item.count, href: searchUrl({ department: item._id }) })),
+      customPages: customPages.map((page) => ({ title: page.title, href: `/${page.slug}` })),
+      notices: notices.map(publicNotice),
+      jsonLd: {
+        '@type': 'CollectionPage',
+        name: `${res.locals.site.siteName} Site Map`,
+        description: `Directory of public pages and tender discovery routes on ${res.locals.site.siteName}.`,
+      },
+    });
   });
 
   router.use(seo.router);

@@ -103,13 +103,13 @@ export async function findAlertMatches(config, now = new Date()) {
   }
 }
 
-export async function queueSubscriberWelcome(subscriber, config, now = new Date()) {
+export async function queueSubscriberWelcome(subscriber, config, now = new Date(), linkOrigin = config.origin) {
   if (!subscriber?._id || subscriber.status !== 'active') return;
   const stamp = subscriber.consentAt ? new Date(subscriber.consentAt).getTime() : now.getTime();
   const key = `${subscriberWelcome}:${subscriber._id}:${stamp}`;
   try {
     await Job.updateOne({ key }, { $setOnInsert: {
-      key, kind: subscriberWelcome, subscriber: subscriber._id, nextAt: now,
+      key, kind: subscriberWelcome, subscriber: subscriber._id, linkOrigin, nextAt: now,
       expiresAt: new Date(now.getTime() + 7 * 24 * 60 * min), priority: accountPriority, channel: config.mailTransport,
     } }, { upsert: true });
   } catch (error) { if (error.code !== 11000) throw error; }
@@ -119,7 +119,7 @@ const formatTenderDate = (date) => date ? new Intl.DateTimeFormat('en-IN', {
   dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata',
 }).format(date) + ' IST' : 'See tender page';
 
-export async function queueSubscriberDigests(config, now = new Date(), { manual = false } = {}) {
+export async function queueSubscriberDigests(config, now = new Date(), { manual = false, linkOrigin = config.origin } = {}) {
   const scope = { ...publicScope(now), status: 'open', demo: false, deletedAt: null };
   const latest = await Tender.find(scope, 'publishedAt').sort({ publishedAt: -1, _id: -1 }).limit(1).lean();
   if (!latest.length) return 0;
@@ -145,8 +145,8 @@ export async function queueSubscriberDigests(config, now = new Date(), { manual 
     const key = `${subscriberDigest}:${sub._id}:${bucket}`;
     try {
       const res = await Job.updateOne({ key }, { $setOnInsert: {
-        key, kind: subscriberDigest, subscriber: sub._id, nextAt: now,
-        expiresAt: new Date(now.getTime() + 7 * 24 * 60 * min), priority: 0, channel: config.mailTransport,
+        key, kind: subscriberDigest, subscriber: sub._id, linkOrigin, nextAt: now,
+        expiresAt: new Date(now.getTime() + 7 * 24 * 60 * min), priority: accountPriority, channel: config.mailTransport,
       } }, { upsert: true });
       if (res.upsertedCount) {
         await Subscriber.updateOne({ _id: sub._id }, { $set: { lastDigestAt: now } });
@@ -157,7 +157,7 @@ export async function queueSubscriberDigests(config, now = new Date(), { manual 
   return queued;
 }
 
-export async function queueSubscriberBroadcast({ subject, body }, config, now = new Date()) {
+export async function queueSubscriberBroadcast({ subject, body }, config, now = new Date(), linkOrigin = config.origin) {
   const subscribers = await Subscriber.find({ status: 'active' }, '_id').lean();
   if (!subscribers.length) return 0;
   const payload = seal(JSON.stringify({ subject, body }), config.sessionSecret, 'mail-token');
@@ -168,13 +168,24 @@ export async function queueSubscriberBroadcast({ subject, body }, config, now = 
     kind: subscriberBroadcast,
     subscriber: sub._id,
     payload,
+    linkOrigin,
     nextAt: now,
     expiresAt,
-    priority: 5,
+    priority: accountPriority,
     channel: config.mailTransport,
   }));
   await Job.insertMany(docs, { ordered: false }).catch((error) => { if (error.code !== 11000) throw error; });
   return subscribers.length;
+}
+
+export async function flushSubscriberMail(config, { limit = 25, maxMs = 8000 } = {}) {
+  const deadline = Date.now() + maxMs;
+  let processed = 0;
+  while (processed < limit && Date.now() < deadline) {
+    if (!await processMail(config)) break;
+    processed += 1;
+  }
+  return processed;
 }
 
 export const dayInIndia = (date) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata',
@@ -185,15 +196,16 @@ async function messageFor(job, config) {
     const sub = await Subscriber.findOne({ _id: job.subscriber, status: 'active' }, 'email').lean();
     if (!sub) return null;
     const { siteName } = await readSite();
-    const unsubscribe = `${config.origin}/unsubscribe/subscriber/${sub._id}/${unsubscribeSignature(`subscriber:${sub._id}`, config.sessionSecret)}`;
+    const baseUrl = job.linkOrigin || config.origin;
+    const unsubscribe = `${baseUrl}/unsubscribe/subscriber/${sub._id}/${unsubscribeSignature(`subscriber:${sub._id}`, config.sessionSecret)}`;
     const headers = { 'List-Unsubscribe': `<${unsubscribe}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' };
     if (job.kind === subscriberWelcome) {
       return {
         to: sub.email,
         subject: `Subscribed to ${siteName} tender updates`,
         text: `You are subscribed to ${siteName} tender updates.\n\n`
-          + `Browse live tenders: ${config.origin}/tenders\n`
-          + `View bid support plans: ${config.origin}/pricing\n\n`
+          + `Browse live tenders: ${baseUrl}/tenders\n`
+          + `View bid support plans: ${baseUrl}/pricing\n\n`
           + `Unsubscribe anytime: ${unsubscribe}`,
         headers,
       };
@@ -210,13 +222,13 @@ async function messageFor(job, config) {
         return `${index + 1}. ${visible.title}\n`
           + `   Ref: ${visible.publicReference || 'See notice'}${visible.authority ? ` · ${visible.authority}` : ''}${location ? ` · ${location}` : ''}\n`
           + `   Closing: ${formatTenderDate(record.closingAt || record.closingDate)}\n`
-          + `   ${config.origin}/tenders/${visible.slug}`;
+          + `   ${baseUrl}/tenders/${visible.slug}`;
       });
       return {
         to: sub.email,
         subject: `${siteName} tender digest — latest live opportunities`,
         text: `Here are the latest open tenders on ${siteName}:\n\n${lines.join('\n\n')}\n\n`
-          + `Search all tenders: ${config.origin}/tenders\n\nUnsubscribe: ${unsubscribe}`,
+          + `Search all tenders: ${baseUrl}/tenders\n\nUnsubscribe: ${unsubscribe}`,
         headers,
       };
     }
@@ -224,7 +236,7 @@ async function messageFor(job, config) {
     return {
       to: sub.email,
       subject: content.subject,
-      text: `${content.body}\n\nBrowse tenders: ${config.origin}/tenders\n\nUnsubscribe: ${unsubscribe}`,
+      text: `${content.body}\n\nBrowse tenders: ${baseUrl}/tenders\n\nUnsubscribe: ${unsubscribe}`,
       headers,
     };
   }
@@ -325,6 +337,7 @@ export async function processMail(config, transport = sendMail) {
     const retry = !error.permanent && job.attempts < maxAttempts;
     result = { status: retry ? 'queued' : 'failed', outcome: error.outcome || 'delivery-error' };
     if (retry) result.nextAt = new Date(Date.now() + 2 ** (job.attempts - 1) * min);
+    console.error('Mail delivery failed', { jobId: String(job._id), kind: job.kind, outcome: result.outcome });
   }
   const unset = { leaseUntil: '', leaseId: '' };
   if (result.status !== 'queued') unset.payload = '';

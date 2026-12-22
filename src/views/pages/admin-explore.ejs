@@ -32,7 +32,7 @@
         <% for (const [i, card] of values.cards.entries()) { %><%- include('../partials/explore-card-fields', { card, number: i + 1 }) %><% } %>
       </div>
       <p class="muted" data-service-empty <%= values.cards.length ? 'hidden' : '' %>>No explore cards. Add a card to display on the homepage.</p>
-      <template data-service-template><%- include('../partials/explore-card-fields', { card: { title: '', source: 'manual', limit: 20, itemsText: '' }, number: '' }) %></template>
+      <template data-service-template><%- include('../partials/explore-card-fields', { card: { title: '', source: 'manual', itemsText: '' }, number: '' }) %></template>
     </section>
 
     <div class="publication-actions">

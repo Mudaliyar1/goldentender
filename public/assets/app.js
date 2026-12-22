@@ -421,6 +421,20 @@ for (const master of document.querySelectorAll('[data-select-all]')) {
   for (const item of items) item.addEventListener('change', syncBulk);
   syncBulk();
 }
+const applyAllCorrectionsBox = document.querySelector('[data-apply-all-corrections]');
+if (applyAllCorrectionsBox) {
+  const masterCorrections = document.querySelector('[data-select-all="import-corrections"]');
+  const correctionItems = [...document.querySelectorAll('[data-bulk-item="import-corrections"]')];
+  applyAllCorrectionsBox.addEventListener('change', () => {
+    for (const item of correctionItems) item.checked = applyAllCorrectionsBox.checked;
+    if (masterCorrections) {
+      masterCorrections.checked = applyAllCorrectionsBox.checked && correctionItems.length > 0;
+      masterCorrections.indeterminate = false;
+    }
+    const count = document.querySelector('[data-bulk-count="import-corrections"]');
+    if (count) count.textContent = applyAllCorrectionsBox.checked && correctionItems.length ? `${correctionItems.length} selected` : '';
+  });
+}
 
 const permissionEditor = document.querySelector('[data-permission-editor]');
 if (permissionEditor) {
@@ -922,4 +936,53 @@ for (const textInput of document.querySelectorAll('input[name="name"], input[nam
   };
   textInput.addEventListener('input', validateText);
   validateText();
+}
+
+for (const form of document.querySelectorAll('form[data-filter-relations]')) {
+  let relations;
+  try { relations = JSON.parse(form.dataset.filterRelations || '{}'); } catch { relations = null; }
+  if (!relations) continue;
+  const syncPair = (parentName, childName, group) => {
+    if (!group) return;
+    const parentEl = form.querySelector(`select[name="${parentName}"]`);
+    const childEl = form.querySelector(`select[name="${childName}"]`);
+    if (!parentEl || !childEl) return;
+    const cap = (value) => value.charAt(0).toUpperCase() + value.slice(1);
+    const parentToChild = group[`${parentName}To${cap(childName)}`] || {};
+    const childToParent = group[`${childName}To${cap(parentName)}`] || {};
+    const renderOptions = (select, list, current) => {
+      const fragment = document.createDocumentFragment();
+      const any = document.createElement('option');
+      any.value = '';
+      any.textContent = 'Any';
+      fragment.appendChild(any);
+      for (const value of list) {
+        const option = document.createElement('option');
+        option.value = value;
+        option.textContent = value;
+        if (value === current) option.selected = true;
+        fragment.appendChild(option);
+      }
+      select.replaceChildren(fragment);
+      if (!current || !list.includes(current)) select.value = '';
+    };
+    parentEl.addEventListener('change', () => {
+      const pVal = parentEl.value;
+      const nextChildren = pVal ? (parentToChild[pVal] || []) : (group[childName] || []);
+      const curChild = nextChildren.includes(childEl.value) ? childEl.value : '';
+      renderOptions(childEl, nextChildren, curChild);
+      const nextParents = curChild ? (childToParent[curChild] || []) : (group[parentName] || []);
+      renderOptions(parentEl, nextParents, pVal);
+    });
+    childEl.addEventListener('change', () => {
+      const cVal = childEl.value;
+      const nextParents = cVal ? (childToParent[cVal] || []) : (group[parentName] || []);
+      const curParent = nextParents.includes(parentEl.value) ? parentEl.value : '';
+      renderOptions(parentEl, nextParents, curParent);
+      const nextChildren = curParent ? (parentToChild[curParent] || []) : (group[childName] || []);
+      renderOptions(childEl, nextChildren, cVal);
+    });
+  };
+  syncPair('state', 'city', relations.location);
+  syncPair('category', 'subcategory', relations.taxonomy);
 }

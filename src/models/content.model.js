@@ -2,7 +2,7 @@ import { Schema, model } from './helpers.js';
 
 const contentMediaSchema = new Schema({
   title: { type: String, required: true },
-  kind: { type: String, enum: ['image', 'document'], required: true },
+  kind: { type: String, enum: ['image', 'video', 'document'], required: true },
   filename: { type: String, required: true },
   mediaType: { type: String, required: true },
   size: { type: Number, required: true },

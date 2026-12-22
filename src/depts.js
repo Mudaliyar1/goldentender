@@ -1,15 +1,23 @@
-import { Audit, Directory, SavedSearch, Tender } from './db.js';
+import { Directory, SavedSearch, Tender } from './db.js';
 import { permit } from './security.js';
 import { clean, slugify } from './tenders.js';
-import { auditable, missingEntry, registerDeleteRoutes, taxonomyLock, workspaceError } from './workspace-data.js';
-import { byName, byTime, deptControls, listPage, workspaceFilter } from './workspace-filters.js';
+import { auditable, taxonomyLock, workspaceError } from './workspace-data.js';
+import { deptControls, workspaceFilter } from './workspace-filters.js';
 
 export const deptKind = 'dept';
-const deptFilter = { kind: deptKind };
 const route = '/depts';
+const collator = new Intl.Collator('en-IN', { sensitivity: 'base', numeric: true });
+const pageSize = 30;
 
 export async function deptCatalog(session = null) {
-  return Directory.find(deptFilter, 'name slug').session(session).sort({ name: 1 }).lean();
+  const query = Tender.aggregate([
+    { $match: { deletedAt: null, department: { $type: 'string', $ne: '' } } },
+    { $group: { _id: '$department', count: { $sum: 1 } } },
+    { $sort: { count: -1, _id: 1 } },
+  ]).option({ maxTimeMS: 5000 });
+  if (session) query.session(session);
+  const rows = await query;
+  return rows.map((row) => ({ name: row._id, count: row.count }));
 }
 
 export function deptErrors(input) {
@@ -20,95 +28,103 @@ export function deptErrors(input) {
   return {};
 }
 
-export async function ensureDepts(names = [], session = null, actor = null) {
-  const uniqueByLower = new Map();
+export async function ensureDepts(names = [], session = null) {
+  const existing = await deptCatalog(session);
+  const byLower = new Map(existing.map((entry) => [entry.name.toLowerCase(), entry.name]));
   for (const raw of names) {
     const name = clean(raw, 120);
     if (!name || !slugify(name)) continue;
     const lower = name.toLowerCase();
-    if (!uniqueByLower.has(lower)) uniqueByLower.set(lower, name);
-  }
-  const existing = await Directory.find(deptFilter, 'name slug').session(session).lean();
-  const byLower = new Map(existing.map((entry) => [entry.name.toLowerCase(), entry.name]));
-  const usedSlugs = new Set(existing.map((entry) => entry.slug));
-  const missing = [];
-  for (const [lower, name] of uniqueByLower.entries()) {
-    if (byLower.has(lower)) continue;
-    const base = slugify(name);
-    let slug = base;
-    let suffix = 2;
-    while (usedSlugs.has(slug)) slug = `${base}-${suffix++}`;
-    usedSlugs.add(slug);
-    byLower.set(lower, name);
-    missing.push({ kind: deptKind, slug, name });
-  }
-  if (missing.length) {
-    const created = await Directory.insertMany(missing, { session });
-    if (actor) {
-      await Audit.insertMany(created.map((doc) => ({
-        actor, action: 'dept.created', target: String(doc._id), detail: doc.name,
-      })), { session });
-    }
+    if (!byLower.has(lower)) byLower.set(lower, name);
   }
   return byLower;
 }
 
-async function updateDeptAssignments(currentName, nextName, session) {
-  if (currentName === nextName) return;
-  await Tender.updateMany({ department: currentName }, { $set: { department: nextName } }, { session });
-  await SavedSearch.updateMany({ 'filters.department': currentName }, { $set: { 'filters.department': nextName } }, { session });
+function pageLink(panel, number) {
+  const params = new URLSearchParams({ ...panel.preserve, ...panel.values, ...(number > 1 ? { page: String(number) } : {}) });
+  const query = params.toString();
+  return query ? `${panel.path}?${query}` : panel.path;
 }
 
 export function registerDeptRoutes(router) {
   const access = permit('depts');
-  function form(res, record = {}, error, status = 200) {
-    res.status(status).page('dept-form', { title: record._id ? 'Edit dept' : 'Create dept', record, error });
-  }
+
   router.get(route, access, async (req, res) => {
-    const { panel, filter, values } = workspaceFilter(req.query, '/admin/depts', deptControls, deptFilter);
-    const results = await listPage({
-      model: Directory, filter, fields: 'name slug updatedAt',
-      sort: !values.sort || values.sort === 'name' ? byName('name') : byTime('updatedAt', values.sort),
-      query: req.query, panel,
+    const { panel, values } = workspaceFilter(req.query, '/admin/depts', deptControls);
+    const all = await deptCatalog();
+    const q = values.q?.toLowerCase() || '';
+    const filtered = all.filter((item) => !q || item.name.toLowerCase().includes(q));
+    filtered.sort((a, b) => values.sort === 'name'
+      ? collator.compare(a.name, b.name)
+      : b.count - a.count || collator.compare(a.name, b.name));
+    const requested = clean(req.query.page, 12);
+    const page = /^\d{1,4}$/.test(requested) ? Math.min(200, Math.max(1, Number(requested))) : 1;
+    const start = (page - 1) * pageSize;
+    const records = filtered.slice(start, start + pageSize);
+    const pager = {
+      page,
+      previous: page > 1 ? pageLink(panel, page - 1) : '',
+      next: filtered.length > start + pageSize && page < 200 ? pageLink(panel, page + 1) : '',
+    };
+    res.page('dept-list', {
+      title: 'Depts',
+      records,
+      pager,
+      workspaceFilters: panel,
+      statusMessage: clean(req.query.status, 40),
+      error: clean(req.query.error, 200),
     });
-    res.page('dept-list', { title: 'Depts', ...results, workspaceFilters: panel });
   });
-  router.get(route + '/new', access, (_req, res) => form(res));
-  router.get(route + '/:id/edit', access, async (req, res) => {
-    const record = await Directory.findOne({ ...deptFilter, _id: req.params.id }, 'name').lean();
-    if (!record) throw missingEntry();
-    return form(res, record);
-  });
-  async function save(req, res) {
-    const { id } = req.params;
-    const name = clean(req.body.name, 120);
-    const record = { _id: id, name };
-    const slug = slugify(name);
-    if (!slug) return form(res, record, 'Enter a dept name.', 422);
+
+  router.post(route + '/rename', access, async (req, res) => {
+    const currentName = clean(req.body.currentName, 240);
+    const nextName = clean(req.body.name, 120);
+    if (!currentName || !nextName || !slugify(nextName)) {
+      return res.redirect(303, '/admin/depts?error=' + encodeURIComponent('Enter a valid dept name using letters or numbers.'));
+    }
     try {
-      await auditable(req, id ? 'dept.updated' : 'dept.created', async (session) => {
+      await auditable(req, 'dept.updated', async (session) => {
         await taxonomyLock(session);
-        const current = id && await Directory.findOne({ ...deptFilter, _id: id }).session(session).lean();
-        if (id && !current) throw missingEntry();
-        if (await Directory.exists({ ...deptFilter, name, ...(id ? { _id: { $ne: id } } : {}) })
-          .collation({ locale: 'en', strength: 2 }).session(session)) {
-          throw workspaceError(409, 'This dept already exists.');
-        }
-        if (!current) return (await Directory.create([{ kind: deptKind, slug, name }], { session }))[0]._id;
-        await Directory.updateOne({ _id: id }, { $set: { name } }, { session });
-        await updateDeptAssignments(current.name, name, session);
-        return id;
+        const result = await Tender.updateMany(
+          { deletedAt: null, department: currentName },
+          { $set: { department: nextName } },
+          { session },
+        );
+        if (!result.matchedCount) throw workspaceError(404, 'No tenders match that dept.');
+        await SavedSearch.updateMany({ 'filters.department': currentName }, { $set: { 'filters.department': nextName } }, { session });
+        await Directory.updateMany({ kind: deptKind, name: currentName }, { $set: { name: nextName } }, { session });
+        return `${currentName}->${nextName}`;
       });
     } catch (error) {
-      if ([409, 422].includes(error.status)) return form(res, record, error.publicMessage, error.status);
-      if (error.code === 11000) return form(res, record, 'This dept name conflicts with an existing browse URL. Choose a different name.', 409);
+      if (error.status) return res.redirect(303, '/admin/depts?error=' + encodeURIComponent(error.publicMessage));
       throw error;
     }
-    res.redirect(303, '/admin/depts');
+    return res.redirect(303, '/admin/depts?status=renamed');
+  });
+
+  async function clearDepts(req, names) {
+    return auditable(req, 'dept.removed', async (session) => {
+      await taxonomyLock(session);
+      const result = await Tender.updateMany(
+        { deletedAt: null, department: { $in: names } },
+        { $set: { department: null } },
+        { session },
+      );
+      await Directory.deleteMany({ kind: deptKind, name: { $in: names } }, { session });
+      return result.modifiedCount ? `${result.modifiedCount} tender assignments` : null;
+    });
   }
-  router.post(route + '/new', access, save);
-  router.post(route + '/:id/edit', access, save);
-  registerDeleteRoutes(router, {
-    path: route, model: Directory, permission: access, name: 'dept', action: 'dept', base: deptFilter,
+
+  router.post(route + '/remove', access, async (req, res) => {
+    const name = clean(req.body.currentName, 240);
+    if (!name) return res.redirect(303, '/admin/depts?error=' + encodeURIComponent('Select a dept to clear.'));
+    await clearDepts(req, [name]);
+    return res.redirect(303, '/admin/depts?status=removed');
+  });
+
+  router.post(route + '/bulk-remove', access, async (req, res) => {
+    const names = [...new Set([req.body.items].flat().map((value) => clean(value, 240)).filter(Boolean))].slice(0, 100);
+    if (names.length) await clearDepts(req, names);
+    return res.redirect(303, '/admin/depts?status=removed');
   });
 }

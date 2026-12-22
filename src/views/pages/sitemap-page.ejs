@@ -1,0 +1,108 @@
+<div class="sitemap-page">
+  <section class="shell contact-hero" aria-labelledby="sitemap-title">
+    <%- include('../partials/breadcrumbs') %>
+    <h1 id="sitemap-title">Site map</h1>
+    <p>All public pages, tender browse filters, support guides, policies, and active tender notices available on <%= site.siteName %>.</p>
+  </section>
+
+  <div class="shell sitemap-grid">
+    <section class="sitemap-card" aria-labelledby="sitemap-main">
+      <h2 id="sitemap-main">Main pages</h2>
+      <ul class="sitemap-links">
+        <li><a href="/">Home</a></li>
+        <li><a href="/tenders">Search all tenders</a></li>
+        <li><a href="/tenders?closing=soon">Closing soon tenders</a></li>
+        <li><a href="/services">Services</a></li>
+        <li><a href="/pricing">Pricing &amp; packages</a></li>
+        <li><a href="/subscribe">Subscribe for tender updates</a></li>
+      </ul>
+    </section>
+
+    <section class="sitemap-card" aria-labelledby="sitemap-support">
+      <h2 id="sitemap-support">Company &amp; support</h2>
+      <ul class="sitemap-links">
+        <li><a href="/about">About us</a></li>
+        <li><a href="/help">Help &amp; FAQ</a></li>
+        <li><a href="/contact">Contact us</a></li>
+        <li><a href="/callback">Request a callback</a></li>
+        <li><a href="/login">Customer sign in</a></li>
+        <li><a href="/register">Create an account</a></li>
+      </ul>
+    </section>
+
+    <section class="sitemap-card" aria-labelledby="sitemap-policies">
+      <h2 id="sitemap-policies">Policies &amp; public pages</h2>
+      <ul class="sitemap-links">
+        <li><a href="/privacy">Privacy policy</a></li>
+        <li><a href="/terms">Terms of use</a></li>
+        <li><a href="/disclaimer">Disclaimer</a></li>
+        <li><a href="/refund-policy">Refund policy</a></li>
+        <li><a href="/dpdp-policy">DPDP Act policy</a></li>
+        <% for (const page of customPages) { %>
+          <li><a href="<%= page.href %>"><%= page.title %></a></li>
+        <% } %>
+      </ul>
+    </section>
+
+    <% if (states.length) { %>
+      <section class="sitemap-card" aria-labelledby="sitemap-states">
+        <h2 id="sitemap-states">Tenders by state</h2>
+        <ul class="sitemap-links">
+          <% for (const item of states) { %>
+            <li><a href="<%= item.href %>"><%= item.name %></a> <span class="muted tabular">(<%= item.count %>)</span></li>
+          <% } %>
+        </ul>
+      </section>
+    <% } %>
+
+    <% if (categories.length) { %>
+      <section class="sitemap-card" aria-labelledby="sitemap-categories">
+        <h2 id="sitemap-categories">Tenders by category</h2>
+        <ul class="sitemap-links">
+          <% for (const item of categories) { %>
+            <li><a href="<%= item.href %>"><%= item.name %></a> <span class="muted tabular">(<%= item.count %>)</span></li>
+          <% } %>
+        </ul>
+      </section>
+    <% } %>
+
+    <% if (departments.length) { %>
+      <section class="sitemap-card" aria-labelledby="sitemap-depts">
+        <h2 id="sitemap-depts">Tenders by department</h2>
+        <ul class="sitemap-links">
+          <% for (const item of departments) { %>
+            <li><a href="<%= item.href %>"><%= item.name %></a> <span class="muted tabular">(<%= item.count %>)</span></li>
+          <% } %>
+        </ul>
+      </section>
+    <% } %>
+
+    <section class="sitemap-card sitemap-card-wide" aria-labelledby="sitemap-notices">
+      <div class="sitemap-card-header">
+        <h2 id="sitemap-notices">Latest published tenders</h2>
+        <a href="/tenders" class="section-link">Browse all tenders <span aria-hidden="true">&#8594;</span></a>
+      </div>
+      <% if (!notices.length) { %>
+        <p class="muted">No published tender notices are currently active.</p>
+      <% } else { %>
+        <ul class="sitemap-notice-list">
+          <% for (const notice of notices) { %>
+            <li>
+              <a href="/tenders/<%= notice.slug %>"><%= notice.title %></a>
+              <span class="muted"><%= [notice.publicReference, notice.authority, [notice.city, notice.state].filter(Boolean).join(', ')].filter(Boolean).join(' · ') %></span>
+            </li>
+          <% } %>
+        </ul>
+      <% } %>
+    </section>
+
+    <section class="sitemap-card sitemap-card-wide" aria-labelledby="sitemap-technical">
+      <h2 id="sitemap-technical">Search engine &amp; machine directories</h2>
+      <ul class="sitemap-inline-links">
+        <li><a href="/sitemap.xml">XML sitemap (<code>/sitemap.xml</code>)</a></li>
+        <li><a href="/robots.txt">Robots policy (<code>/robots.txt</code>)</a></li>
+        <li><a href="/llms.txt">LLMs directory (<code>/llms.txt</code>)</a></li>
+      </ul>
+    </section>
+  </div>
+</div>

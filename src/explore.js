@@ -60,8 +60,8 @@ export const exploreDefaults = {
   ctaHref: '/tenders',
   sectionOrder: defaultHomeSectionOrder,
   cards: [
-    { title: 'By category', source: 'auto_category', limit: 20, itemsText: '' },
-    { title: 'By state', source: 'auto_state', limit: 20, itemsText: '' },
+    { title: 'By category', source: 'auto_category', itemsText: '' },
+    { title: 'By state', source: 'auto_state', itemsText: '' },
   ],
 };
 
@@ -79,8 +79,7 @@ const link = text('a link URL', 500).refine(safeLink, 'Use a link starting with 
 export const exploreCardSchema = z.object({
   title: text('a card heading', 80, true),
   source: z.enum(Object.keys(exploreSources)),
-  limit: z.coerce.number().int().min(1).max(200),
-  itemsText: text('table rows', 12000),
+  itemsText: text('table rows', 100000),
 }).superRefine((card, ctx) => {
   if (card.source === 'manual' && !parseManualItems(card.itemsText).length) {
     ctx.addIssue({ code: 'custom', message: `Add at least one row for "${card.title}" when using Custom table rows.` });
@@ -115,7 +114,6 @@ export function parseManualItems(itemsText = '') {
     if (!name) continue;
     const href = rawHref && safeLink(rawHref) ? rawHref : searchUrl({ q: name });
     rows.push({ name, href });
-    if (rows.length >= 200) break;
   }
   return rows;
 }
@@ -126,13 +124,11 @@ const listValue = (value) => value === undefined ? [] : Array.isArray(value) ? v
 export function parseExploreCards(body, prefix = 'card') {
   const titles = listValue(body[`${prefix}Title`]);
   const sources = listValue(body[`${prefix}Source`]);
-  const limits = listValue(body[`${prefix}Limit`]);
   const itemsTexts = listValue(body[`${prefix}ItemsText`]);
-  const lists = [titles, sources, limits, itemsTexts];
+  const lists = [titles, sources, itemsTexts];
   const cards = Array.from({ length: titles.length }, (_, i) => ({
     title: stringValue(titles[i]),
     source: stringValue(sources[i]) || 'manual',
-    limit: stringValue(limits[i]) || '20',
     itemsText: stringValue(itemsTexts[i]),
   }));
   const malformed = lists.some((list) => list.length !== titles.length || list.some((value) => typeof value !== 'string'));
@@ -165,13 +161,11 @@ export async function resolveExploreCards(config, visibility) {
     const manualRows = parseManualItems(card.itemsText);
     let autoRows = [];
     if (field) {
-      const limit = Math.min(200, Math.max(1, Number(card.limit) || 20));
       const values = await Tender.aggregate([
         { $match: { ...visibility, [field]: { $type: 'string', $ne: '' } } },
         { $group: { _id: '$' + field, count: { $sum: 1 } } },
         { $sort: { count: -1, _id: 1 } },
-        { $limit: limit },
-      ]).option({ maxTimeMS: 3000 });
+      ]).option({ maxTimeMS: 10000 });
       autoRows = values.map(({ _id: name }) => ({ name, href: searchUrl({ [field]: name }) }));
     }
     const items = card.source === 'manual' ? manualRows : [...autoRows, ...manualRows];

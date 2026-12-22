@@ -2,7 +2,7 @@
   <header class="workspace-header">
     <div>
       <h1><%= title %></h1>
-      <p>Visitors who subscribed via the website footer for tender digests and important updates.</p>
+      <p>Visitors who subscribed via the website footer for tender digests and important updates. Email links use <code><%= linkDomain %></code>.</p>
     </div>
     <div class="workspace-actions">
       <a class="button secondary" href="/admin/subscribers/export.csv<%= exportQuery ? '?' + exportQuery : '' %>">Export CSV</a>
@@ -30,7 +30,7 @@
     <div class="panel-header">
       <div>
         <h2 id="subscriber-broadcast-heading">Send announcement to active subscribers</h2>
-        <p class="muted">Queues a notice to every active subscriber with an automatic one-click unsubscribe link.</p>
+        <p class="muted">Sends an email notice to every active subscriber using <code><%= linkDomain %></code> links and an automatic one-click unsubscribe link.</p>
       </div>
     </div>
     <% if (broadcastError) { %><p class="form-error" role="alert"><%= broadcastError %></p><% } %>
@@ -45,7 +45,7 @@
         <textarea name="body" rows="4" maxlength="3000" required placeholder="Share highlights of newly published tenders, closing deadlines, or platform updates."><%= broadcastValues.body %></textarea>
       </label>
       <div>
-        <button class="button" type="submit">Queue announcement email</button>
+        <button class="button" type="submit">Send announcement email</button>
       </div>
     </form>
   </section>
@@ -104,4 +104,41 @@
   <% } %>
 
   <%- include('../partials/workspace-pagination') %>
+
+  <% if (deliveries && deliveries.length) { %>
+    <section class="workspace-panel section-space" aria-labelledby="subscriber-deliveries-heading">
+      <div class="panel-header">
+        <div>
+          <h2 id="subscriber-deliveries-heading">Recent email deliveries</h2>
+          <p class="muted">Shows delivery status and domain links for recent welcome, digest, and announcement emails.</p>
+        </div>
+      </div>
+      <div class="table-wrap" tabindex="0" role="region" aria-label="Recent subscriber email deliveries">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Email</th>
+              <th scope="col">Type</th>
+              <th scope="col">Link domain</th>
+              <th scope="col">Status</th>
+              <th scope="col">Outcome</th>
+              <th scope="col">Time</th>
+            </tr>
+          </thead>
+          <tbody>
+            <% for (const item of deliveries) { %>
+              <tr>
+                <td><%= item.subscriber?.email || 'Deleted subscriber' %></td>
+                <td><%= item.kind.replace('subscriber-', '') %></td>
+                <td><%= item.linkOrigin || linkDomain %></td>
+                <td><span class="badge badge-<%= item.status === 'sent' ? 'published' : item.status === 'failed' || item.status === 'skipped' ? 'rejected' : 'new' %>"><%= item.status %></span></td>
+                <td><%= item.outcome || (item.status === 'queued' ? 'Waiting for mail worker' : '—') %></td>
+                <td class="tabular"><%= formatDate(item.updatedAt || item.createdAt) %></td>
+              </tr>
+            <% } %>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  <% } %>
 </div>

@@ -4,7 +4,7 @@
       <h1><%= title %></h1>
       <p class="muted">Configure homepage Explore Opportunities, the Services page cards, and FAQ items from one place.</p>
     </div>
-    <a class="button secondary" href="<%= tab === 'services' ? '/services' : tab === 'faq' ? '/#home-faq-heading' : '/#discovery-heading' %>">View live section <span aria-hidden="true">&#8599;</span></a>
+    <a class="button secondary" href="<%= tab === 'services' ? '/services' : tab === 'about' ? '/about' : tab === 'faq' ? '/#home-faq-heading' : tab === 'pricing' ? '/pricing' : '/#discovery-heading' %>">View live section <span aria-hidden="true">&#8599;</span></a>
   </header>
 
   <nav class="settings-tabs" aria-label="Website sections">
@@ -41,7 +41,7 @@
           <% for (const [i, card] of values.cards.entries()) { %><%- include('../partials/explore-card-fields', { card, number: i + 1 }) %><% } %>
         </div>
         <p class="muted" data-service-empty <%= values.cards.length ? 'hidden' : '' %>>No explore cards. Add a card to display on the homepage.</p>
-        <template data-service-template><%- include('../partials/explore-card-fields', { card: { title: '', source: 'manual', limit: 20, itemsText: '' }, number: '' }) %></template>
+        <template data-service-template><%- include('../partials/explore-card-fields', { card: { title: '', source: 'manual', itemsText: '' }, number: '' }) %></template>
       </section>
       <section class="workspace-panel settings-block" data-order-editor>
         <div><h2>Homepage section order</h2><p class="muted">Move sections up or down to change their top-to-bottom order on the Homepage below the hero search.</p></div>
@@ -104,7 +104,7 @@
           <% for (const [i, card] of (values.exploreCards || []).entries()) { %><%- include('../partials/explore-card-fields', { card, number: i + 1, prefix: 'exploreCard' }) %><% } %>
         </div>
         <p class="muted" data-service-empty <%= (values.exploreCards || []).length ? 'hidden' : '' %>>No directory cards added yet. Add a card to display scrollable tables below How we can help.</p>
-        <template data-service-template><%- include('../partials/explore-card-fields', { card: { title: '', source: 'manual', limit: 20, itemsText: '' }, number: '', prefix: 'exploreCard' }) %></template>
+        <template data-service-template><%- include('../partials/explore-card-fields', { card: { title: '', source: 'manual', itemsText: '' }, number: '', prefix: 'exploreCard' }) %></template>
       </section>
       <section class="workspace-panel settings-block">
         <h2>Contact section</h2>
@@ -139,6 +139,142 @@
       <div class="publication-actions">
         <button class="button secondary" type="submit" name="action" value="save">Save draft</button>
         <button class="button" type="submit" name="action" value="publish">Publish services page</button>
+      </div>
+    </form>
+
+  <% } else if (tab === 'about') { %>
+    <section class="workspace-panel settings-block" aria-labelledby="about-media-heading">
+      <div class="service-editor-heading">
+        <div>
+          <h2 id="about-media-heading">About page canvas media &amp; team photos</h2>
+          <p class="muted">Upload a hero canvas image or video (.jpg, .png, .webp, .mp4, .webm, .mov) or team member photos, then select them in the sections below.</p>
+        </div>
+        <a class="button secondary" href="/about" target="_blank" rel="noopener">Preview About page ↗</a>
+      </div>
+      <form class="stack-form" method="post" action="/admin/sections/about/media" enctype="multipart/form-data">
+        <%- include('../partials/csrf') %>
+        <div class="settings-grid">
+          <label><span>Title / Alt text</span><input name="title" maxlength="120" placeholder="e.g. Golden Tender team &amp; workflow" required></label>
+          <label><span>Use as</span>
+            <select name="target">
+              <option value="canvas">Hero canvas (image or video)</option>
+              <option value="team">Team member photo (image only)</option>
+            </select>
+          </label>
+        </div>
+        <label><span>Upload file (JPG, PNG, WebP, MP4, WebM, MOV)</span><input type="file" name="file" accept=".jpg,.jpeg,.png,.webp,.mp4,.webm,.mov" required></label>
+        <div><button class="button secondary" type="submit">Upload media</button></div>
+      </form>
+      <% if (aboutMedia.length) { %>
+        <div class="about-media-library">
+          <% for (const item of aboutMedia) { %>
+            <div class="about-media-item">
+              <div class="about-media-thumb">
+                <% if (item.kind === 'video') { %>
+                  <video src="/page-media/about/<%= item._id %>" muted preload="metadata"></video>
+                <% } else { %>
+                  <img src="/page-media/about/<%= item._id %>" alt="<%= item.title %>">
+                <% } %>
+              </div>
+              <div class="about-media-meta">
+                <strong><%= item.title %></strong>
+                <small class="muted"><%= item.kind.toUpperCase() %> · <%= item.filename %></small>
+              </div>
+              <form method="post" action="/admin/sections/about/media/<%= item._id %>/delete">
+                <%- include('../partials/csrf') %>
+                <button class="button secondary button-sm danger-text" type="submit">Remove</button>
+              </form>
+            </div>
+          <% } %>
+        </div>
+      <% } %>
+    </section>
+
+    <form class="site-settings-form service-page-editor" method="post" action="<%= actionUrl %>">
+      <%- include('../partials/csrf') %>
+      <input type="hidden" name="tab" value="about">
+      <input type="hidden" name="revision" value="<%= revision %>">
+      <section class="workspace-panel settings-block">
+        <div class="service-editor-heading">
+          <div><h2>Hero: About Golden Tender &amp; Canvas</h2><p class="muted"><%= publishedAt ? 'Custom About page published' : 'Default About text currently active' %></p></div>
+        </div>
+        <label><span>Main heading</span><input name="heroHeading" required maxlength="120" value="<%= values.heroHeading %>"></label>
+        <label><span>Introduction paragraph</span><textarea name="heroBody" required rows="4" maxlength="2500"><%= values.heroBody %></textarea></label>
+        <div class="settings-grid">
+          <label><span>Canvas image or video (from uploaded media above)</span>
+            <select name="canvasMediaId">
+              <option value="">No canvas media</option>
+              <% for (const item of aboutMedia.filter((m) => ['image', 'video'].includes(m.kind))) { %>
+                <option value="<%= item._id %>" <%= String(values.canvasMediaId || '') === String(item._id) ? 'selected' : '' %>><%= item.title %> (<%= item.kind %>)</option>
+              <% } %>
+            </select>
+          </label>
+          <label><span>Canvas caption (optional)</span><input name="canvasCaption" maxlength="240" value="<%= values.canvasCaption || '' %>" placeholder="Short caption under image or video"></label>
+        </div>
+        <div class="settings-grid">
+          <label><span>Hero button label (optional)</span><input name="ctaLabel" maxlength="70" value="<%= values.ctaLabel || '' %>" placeholder="e.g. Search tenders"></label>
+          <label><span>Hero button link (optional)</span><input name="ctaHref" maxlength="500" value="<%= values.ctaHref || '' %>" placeholder="/tenders or https://..."></label>
+        </div>
+      </section>
+
+      <section class="workspace-panel settings-block">
+        <h2>Our mission</h2>
+        <label><span>Mission heading (leave blank to hide)</span><input name="missionHeading" maxlength="120" value="<%= values.missionHeading || '' %>"></label>
+        <label><span>Mission statement</span><textarea name="missionBody" rows="4" maxlength="2500"><%= values.missionBody || '' %></textarea></label>
+      </section>
+
+      <section class="workspace-panel settings-block" data-service-editor data-focus-name="offerTitle">
+        <div class="service-editor-heading">
+          <div><h2>What we offer</h2><p class="muted"><span data-service-count><%= (values.offerCards || []).length %></span> card(s) configured (no hardcoded cards)</p></div>
+          <button class="button secondary" type="button" data-service-add>Add offer card</button>
+        </div>
+        <label><span>Section heading (leave blank if unused)</span><input name="offerHeading" maxlength="120" value="<%= values.offerHeading || '' %>"></label>
+        <label><span>Section paragraph (optional)</span><textarea name="offerIntro" rows="2" maxlength="600"><%= values.offerIntro || '' %></textarea></label>
+        <div class="service-editor-list" data-service-list>
+          <% for (const [i, card] of (values.offerCards || []).entries()) { %><%- include('../partials/offer-card-fields', { card, number: i + 1 }) %><% } %>
+        </div>
+        <p class="muted" data-service-empty <%= (values.offerCards || []).length ? 'hidden' : '' %>>No offer cards added yet. Click "Add offer card" above to create cards.</p>
+        <template data-service-template><%- include('../partials/offer-card-fields', { card: { title: '', description: '', linkLabel: '', linkHref: '' }, number: '' }) %></template>
+      </section>
+
+      <section class="workspace-panel settings-block" data-card-editor data-focus-name="teamName">
+        <div class="service-editor-heading">
+          <div><h2>Our team</h2><p class="muted"><span data-service-count><%= (values.teamCards || []).length %></span> team member(s) configured</p></div>
+          <button class="button secondary" type="button" data-service-add>Add team member</button>
+        </div>
+        <label><span>Team section heading (leave blank if unused)</span><input name="teamHeading" maxlength="120" value="<%= values.teamHeading || '' %>"></label>
+        <label><span>Team introduction paragraph (optional)</span><textarea name="teamIntro" rows="2" maxlength="600"><%= values.teamIntro || '' %></textarea></label>
+        <div class="service-editor-list" data-service-list>
+          <% for (const [i, member] of (values.teamCards || []).entries()) { %><%- include('../partials/team-card-fields', { member, number: i + 1, mediaList: aboutMedia }) %><% } %>
+        </div>
+        <p class="muted" data-service-empty <%= (values.teamCards || []).length ? 'hidden' : '' %>>No team members added yet. Click "Add team member" above to add cards.</p>
+        <template data-service-template><%- include('../partials/team-card-fields', { member: { name: '', role: '', bio: '', photoId: '', linkLabel: '', linkHref: '' }, number: '', mediaList: aboutMedia }) %></template>
+      </section>
+
+      <section class="workspace-panel settings-block" data-order-editor>
+        <div><h2>About page section order</h2><p class="muted">Move sections up or down to change their order below the About hero.</p></div>
+        <div class="section-order-list" data-order-list>
+          <% for (const [i, sectionKey] of (values.sectionOrder || []).entries()) {
+            const meta = aboutSectionMeta[sectionKey] || { title: sectionKey, desc: '' };
+          %>
+            <div class="section-order-row" data-order-item>
+              <input type="hidden" name="sectionOrder" value="<%= sectionKey %>">
+              <div class="section-order-meta">
+                <span class="section-order-num" data-order-number><%= i + 1 %></span>
+                <div><strong><%= meta.title %></strong><% if (meta.desc) { %><small class="muted"><%= meta.desc %></small><% } %></div>
+              </div>
+              <div class="service-card-editor-actions">
+                <button class="button secondary button-sm" type="button" data-order-move="up">Move up</button>
+                <button class="button secondary button-sm" type="button" data-order-move="down">Move down</button>
+              </div>
+            </div>
+          <% } %>
+        </div>
+      </section>
+
+      <div class="publication-actions">
+        <button class="button secondary" type="submit" name="action" value="save">Save draft</button>
+        <button class="button" type="submit" name="action" value="publish">Publish about page</button>
       </div>
     </form>
 

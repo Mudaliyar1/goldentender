@@ -136,7 +136,8 @@ export const directoryControls = (types) => [
   ...dates('updatedAt', 'Last updated'), sortControl({ name: 'Name A–Z', ...sortModes }),
 ];
 export const deptControls = [
-  keyword(['name']), ...dates('updatedAt', 'Last updated'), sortControl({ name: 'Name A–Z', ...sortModes }),
+  textFilter('q', 'Dept name', () => null),
+  sortControl({ count: 'Most used', name: 'Name A–Z' }),
 ];
 export const tenderCategoryControls = [
   textFilter('q', 'Category or subcategory', () => null),

@@ -70,6 +70,7 @@ function parseUpload(field, multiple, { fieldSize = 6000 } = {}) {
 }
 export const tenderUploads = (req, res, next) => req.is('multipart/form-data') ? parseUpload('files', true)(req, res, next) : next();
 export const contentUploads = (req, res, next) => req.is('multipart/form-data') ? parseUpload('files', true, { fieldSize: 65_536 })(req, res, next) : next();
+export const aboutMediaUpload = (req, res, next) => req.is('multipart/form-data') ? parseUpload('file', false, { fieldSize: 16_384 })(req, res, next) : next();
 export const paymentProofUpload = (req, res, next) => req.is('multipart/form-data') ? parseUpload('paymentProof', false, { fieldSize: 16_384 })(req, res, next) : next();
 export const attachmentFields = 'label filename mediaType size scan released';
 export function formatAttachmentSize(size) {
@@ -89,6 +90,17 @@ const documentTypes = {
   docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
 };
 const imageTypes = { jpg: 'jpeg', jpeg: 'jpeg', png: 'png', webp: 'webp' };
+const videoTypes = { mp4: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime' };
+
+async function validVideo(extension, file) {
+  const handle = await open(file.path, 'r');
+  try {
+    const head = Buffer.alloc(Math.min(16, file.size));
+    await handle.read(head, 0, head.length, 0);
+    if (extension === 'webm') return head.length >= 4 && head[0] === 0x1a && head[1] === 0x45 && head[2] === 0xdf && head[3] === 0xa3;
+    return head.length >= 8 && head.subarray(4, 8).toString('ascii') === 'ftyp';
+  } finally { await handle.close(); }
+}
 
 function wordArchive(path) {
   return new Promise(resolve => yauzl.open(path, { lazyEntries: true, strictFileNames: true }, (error, zip) => {
@@ -124,7 +136,8 @@ export function uploadError(message, status = 422) {
 
 async function stageFile(path, filename, size, mediaType, purpose = 'tenders') {
   if (cloudMediaEnabled()) {
-    try { return await stageCloudMedia(createReadStream(path), { filename, size, resourceType: mediaType.startsWith('image/') ? 'image' : 'raw', purpose }); }
+    const resourceType = mediaType.startsWith('image/') ? 'image' : mediaType.startsWith('video/') ? 'video' : 'raw';
+    try { return await stageCloudMedia(createReadStream(path), { filename, size, resourceType, purpose }); }
     catch (error) { throw uploadError(error.publicMessage || 'Cloudinary could not store the file. Try again.', error.status || 503); }
   }
   if (!allowsLegacyMedia()) throw uploadError('Cloudinary media storage is not configured on the server.', 503);
@@ -172,7 +185,7 @@ export async function removeAttachmentData(filter, session) {
   return result;
 }
 
-async function prepareFile(file, label, purpose = 'tenders') {
+async function prepareFile(file, label, purpose = 'tenders', { allowVideo = false } = {}) {
     const dot = file.originalname.lastIndexOf('.');
     const extension = dot > 0 ? file.originalname.slice(dot + 1).toLowerCase() : '';
     const basename = clean(file.originalname.slice(0, dot).replace(/\p{Cc}/gu, ''), 150) || 'tender-file';
@@ -195,8 +208,12 @@ async function prepareFile(file, label, purpose = 'tenders') {
         if (normalized) await removeTemp(normalized);
         throw uploadError('Choose a valid static JPG, PNG or WebP photo.');
       }
+    } else if (allowVideo && Object.hasOwn(videoTypes, extension)) {
+      if (!await validVideo(extension, file)) throw uploadError('Choose a valid MP4, WebM or MOV video file.');
+      mediaType = videoTypes[extension];
+      scan = 'clean';
     } else if (!Object.hasOwn(documentTypes, extension) || !await validDocument(extension, file)) {
-      throw uploadError('Choose a valid PDF, DOC, DOCX, JPG, PNG or WebP file.');
+      throw uploadError(allowVideo ? 'Choose a valid JPG, PNG, WebP, MP4, WebM or MOV file.' : 'Choose a valid PDF, DOC, DOCX, JPG, PNG or WebP file.');
     }
     try {
       const size = (await stat(path)).size;
@@ -205,10 +222,10 @@ async function prepareFile(file, label, purpose = 'tenders') {
     } finally { if (normalized) await removeTemp(normalized); }
 }
 
-export async function prepareAttachments(files = [], label = '', { purpose = 'tenders' } = {}) {
+export async function prepareAttachments(files = [], label = '', { purpose = 'tenders', allowVideo = false } = {}) {
   const prepared = [];
   try {
-    for (const file of files) prepared.push(await prepareFile(file, label, purpose));
+    for (const file of files) prepared.push(await prepareFile(file, label, purpose, { allowVideo }));
     return prepared;
   } catch (error) {
     await discardAttachments(prepared);

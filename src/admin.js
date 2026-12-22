@@ -18,11 +18,11 @@ import { allocateTenderReference, createPublicSlug, previewTenderReference, refr
 import { accountControls, auditControls, buildTenderControls, byName, byTime, contentControls, directoryControls, enquiryControls,
   importControls, importRowControls, listPage, workspaceFilter } from './workspace-filters.js';
 
-export const contentTitles = { about: 'About', help: 'Help and FAQ', privacy: 'Privacy', terms: 'Terms', disclaimer: 'Disclaimer',
+export const contentTitles = { help: 'Help and FAQ', privacy: 'Privacy', terms: 'Terms', disclaimer: 'Disclaimer',
   'refund-policy': 'Refund policy', 'dpdp-policy': 'DPDP Act policy' };
 const editableContentTitles = { ...contentTitles, 'homepage-testimonials': 'Homepage testimonials' };
 export const reservedContentSlugs = new Set([
-  ...Object.keys(editableContentTitles), 'homepage-explore', 'homepage-faq', 'services', 'pricing', 'website-pricing', 'tenders', 'browse', 'contact', 'callback', 'subscribe',
+  ...Object.keys(editableContentTitles), 'about', 'homepage-explore', 'homepage-faq', 'services', 'pricing', 'website-pricing', 'tenders', 'browse', 'contact', 'callback', 'subscribe', 'site-map',
   'login', 'register', 'logout', 'recover', 'resend', 'reset', 'verify', 'verify-code',
   'unsubscribe', 'account', 'admin', 'super-admin', 'salesman', 'staff', 'staff-auth', 'staff-invite',
   'api', 'auth', 'assets', 'sitemaps', 'page-media', 'healthz', 'robots.txt', 'sitemap.xml', 'sitemap.txt',
@@ -210,7 +210,7 @@ export function adminRouter(config) {
         Object.assign(errors, deptErrors(data));
         if (Object.keys(errors).length) return null;
         if (data.department) {
-          const deptMap = await ensureDepts([data.department], session, req.user._id);
+          const deptMap = await ensureDepts([data.department], session);
           data.department = deptMap.get(data.department.toLowerCase()) || data.department;
         }
         if (!id) {
@@ -310,15 +310,17 @@ export function adminRouter(config) {
       previous: page > 1 ? link(page - 1) : '',
       next: rows.length > start + rowSize && page < 200 ? link(page + 1) : '',
     };
+    const correctionCount = run.rows.filter((row) => row.outcome === 'correction').length;
     res.page('admin-import', {
-      title: run.name, run: { _id: run._id, status: run.status, rows: rows.slice(start, start + rowSize) },
+      title: run.name, run: { _id: run._id, status: run.status, rows: rows.slice(start, start + rowSize), correctionCount },
       records: [], pager, workspaceFilters: panel,
     });
   });
   router.post('/imports/:id/commit', importAccess, guard('IMPORT'), async (req, res) => runImport(req, res, async () => {
     const selected = [req.body.correction].flat().filter((value) => typeof value === 'string' && /^\d{1,4}$/.test(value));
     const publish = req.body.publish === 'yes';
-    const run = await commitImport(req.params.id, req.user._id, new Set(selected.map(Number)), { publish });
+    const applyAllCorrections = req.body.applyAllCorrections === 'yes';
+    const run = await commitImport(req.params.id, req.user._id, new Set(selected.map(Number)), { publish, applyAllCorrections });
     if (!run) return missing(res);
     res.redirect(303, `/admin/imports/${req.params.id}`);
   }));
@@ -406,6 +408,7 @@ export function adminRouter(config) {
       ...results, workspaceFilters: panel });
   });
 
+  router.get('/content/about', contentAccess, (_req, res) => res.redirect(303, '/admin/sections?tab=about'));
   router.get('/content', contentAccess, async (req, res) => {
     const { panel, values } = workspaceFilter(req.query, '/admin/content', contentControls);
     const records = await Content.find({}, 'slug title body draftTitle draftBody seoTitle draftSeoTitle seoDescription draftSeoDescription isCustom showInFooter footerGroup format media publishedAt updatedAt').sort({ createdAt: -1 }).lean();

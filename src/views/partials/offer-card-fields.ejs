@@ -1,0 +1,14 @@
+<fieldset class="service-editor-card" data-service-card>
+  <legend>Offer item <span data-service-number><%= number %></span></legend>
+  <div class="service-card-editor-actions">
+    <button class="button secondary button-sm" type="button" data-service-move="up">Move up</button>
+    <button class="button secondary button-sm" type="button" data-service-move="down">Move down</button>
+    <button class="button secondary button-sm danger-text" type="button" data-service-remove>Remove</button>
+  </div>
+  <label><span>Card heading</span><input name="offerTitle" maxlength="100" value="<%= card.title %>" required placeholder="e.g. Verified procurement index"></label>
+  <label><span>Description</span><textarea name="offerDescription" rows="3" maxlength="600" required placeholder="Describe what you offer here."><%= card.description %></textarea></label>
+  <div class="settings-grid">
+    <label><span>Button label (optional)</span><input name="offerLabel" maxlength="70" value="<%= card.linkLabel %>" placeholder="Learn more"></label>
+    <label><span>Button link (optional)</span><input name="offerHref" maxlength="500" value="<%= card.linkHref %>" placeholder="/tenders or https://..."></label>
+  </div>
+</fieldset>

@@ -29,9 +29,9 @@
         <summary>Excel / CSV column structure</summary>
         <div class="detail-body">
           <% if (depts.length) { %>
-            <p class="muted">Active Depts for the <code>department</code> column: <%= depts.map((d) => d.name).join(', ') %>.</p>
+            <p class="muted">Existing departments from tenders for the <code>department</code> column: <%= depts.map((d) => d.name).join(', ') %> (or enter any new department name).</p>
           <% } else { %>
-            <p class="muted">No Depts configured yet. Leave <code>department</code> blank or add one under <a href="/admin/depts">Depts</a> first.</p>
+            <p class="muted">Enter any department name in the <code>department</code> column (for example GeM or PWD). Departments added on tenders appear automatically under <a href="/admin/depts">Depts</a>.</p>
           <% } %>
           <div class="table-card">
             <div class="table-wrap" tabindex="0" role="region" aria-label="Import column structure">
@@ -74,8 +74,15 @@
       <%- include('../partials/workspace-filters') %>
       <% if (!run.rows.length) { %><p class="empty">No rows match these filters.</p><% } %>
       <% if (run.status === 'preview' && workspaceFilters.count) { %><p class="muted">Filters change the rows shown here. Committing still processes all new rows and selected corrections.</p><% } %>
+      <% const pageHasCorrections = run.status === 'preview' && run.rows.some((row) => row.outcome === 'correction'); %>
       <form method="post" action="/admin/imports/<%= run._id %>/commit" class="stack-form">
         <%- include('../partials/csrf') %>
+        <% if (pageHasCorrections) { %>
+          <div class="bulk-toolbar">
+            <label class="checkbox"><input type="checkbox" data-select-all="import-corrections"> Select all corrections on this page</label>
+            <span class="muted" data-bulk-count="import-corrections"></span>
+          </div>
+        <% } %>
         <div class="table-card">
           <div class="table-wrap" tabindex="0" role="region" aria-label="Import rows">
             <table>
@@ -89,7 +96,7 @@
                     <td>
                       <% if (row.errors.length) { %><ul class="text-list"><% for (const error of row.errors) { %><li><%= error %></li><% } %></ul><% } %>
                       <% if (row.match) { %><a href="/admin/tenders/<%= row.match %>">Review existing notice</a><% } %>
-                      <% if (row.outcome === 'correction') { %><label class="checkbox"><input type="checkbox" name="correction" value="<%= row.number %>"> Apply correction</label><% } %>
+                      <% if (row.outcome === 'correction') { %><label class="checkbox"><input type="checkbox" name="correction" value="<%= row.number %>" data-bulk-item="import-corrections"> Apply correction</label><% } %>
                     </td>
                   </tr>
                 <% } %>
@@ -98,6 +105,9 @@
           </div>
         </div>
         <% if (run.status === 'preview') { %>
+          <% if (run.correctionCount > 0) { %>
+            <label class="checkbox"><input type="checkbox" name="applyAllCorrections" value="yes" data-apply-all-corrections> Apply all <%= run.correctionCount %> corrections across every row</label>
+          <% } %>
           <label class="checkbox"><input type="checkbox" name="publish" value="yes"> Publish new valid tenders immediately</label>
           <div><button class="button" type="submit">Commit new rows and selected corrections</button></div>
         <% } %>
