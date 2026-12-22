@@ -57,7 +57,7 @@
       <div class="attendance-day-split <%= !dayActivity.actions.length ? 'is-empty-actions' : '' %>">
         <div>
           <div class="attendance-section-label"><h3>Active work timeline</h3><span class="muted"><%= dayActivity.windows.length %> <%= dayActivity.windows.length === 1 ? 'period' : 'periods' %></span></div>
-          <p class="attendance-timeline-help muted">Times shown in IST. Scheduled lunch is a break whether the employee is online or away.</p>
+          <p class="attendance-timeline-help muted">Times shown in IST. Brief departures within the configured away timeout count as continuous attendance. Scheduled lunch is always a break.</p>
           <% if (!dayActivity.windows.length) { %><p class="empty">No active sessions recorded on <%= dayActivity.day.fullLabel %>.</p><% } else { %>
             <ul class="attendance-timeline" aria-label="Activity periods on <%= dayActivity.day.fullLabel %>">
               <% for (const win of dayActivity.windows) { %>
@@ -93,7 +93,7 @@
     <div class="metric-card"><dt>Monthly work target</dt><dd><%= workDuration(record.scheduledMs) %></dd></div>
   </dl>
   <section class="workspace-panel attendance-month-panel" data-attendance-live="month">
-    <div class="panel-header attendance-panel-heading"><div><h2>Daily attendance</h2><p class="muted">Default target without a shift <%= duration(company.policy.dailyMinutes) %> · Away timeout <%= company.policy.idleMinutes %>m · All times in IST</p></div><span class="muted attendance-auto-refresh">Live updates every 5 seconds</span></div>
+    <div class="panel-header attendance-panel-heading"><div><h2>Daily attendance</h2><p class="muted">Default target without a shift <%= duration(company.policy.dailyMinutes) %> · Away timeout <%= company.idleLabel %> · All times in IST</p></div><span class="muted attendance-auto-refresh">Live updates every 5 seconds</span></div>
     <div class="table-card"><div class="table-wrap" role="region" aria-label="Daily attendance calendar" tabindex="0"><table class="attendance-table attendance-days">
       <thead><tr><th scope="col">Date</th><th scope="col">Schedule</th><th scope="col">Attendance</th><th scope="col">First sign-in</th><th scope="col">Last sign-out</th><th scope="col">First / last activity</th><th scope="col">Work time</th><th scope="col">Activity</th></tr></thead>
       <tbody><% for (const day of record.days) { %><tr class="<%= day.key === selectedDate ? 'attendance-selected-row' : day.key === range.today ? 'attendance-today' : '' %>">

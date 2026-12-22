@@ -478,10 +478,12 @@ if (workspaceAccess) {
 const attendancePresence = document.querySelector('[data-attendance-csrf]');
 if (attendancePresence) {
   let sendingPresence = false;
-  let wasVisible = !document.hidden;
+  let focused = document.hasFocus();
+  const isPresent = () => !document.hidden && focused && document.hasFocus();
+  let wasPresent = isPresent();
   let pendingPresence = null;
   const sendPresence = async (leaving = false) => {
-    if ((!leaving && document.hidden) || !window.navigator.onLine) return;
+    if ((!leaving && !isPresent()) || !window.navigator.onLine) return;
     if (sendingPresence) {
       pendingPresence = leaving;
       return;
@@ -490,7 +492,7 @@ if (attendancePresence) {
     try {
       await window.fetch('/api/attendance/presence', {
         method: 'POST', cache: 'no-store', keepalive: leaving,
-        body: new window.URLSearchParams({ _csrf: attendancePresence.dataset.attendanceCsrf }),
+        body: new window.URLSearchParams({ _csrf: attendancePresence.dataset.attendanceCsrf, activity: leaving ? 'away' : 'active' }),
       });
     } catch {
       // A visible tab will retry on its next heartbeat.
@@ -499,26 +501,33 @@ if (attendancePresence) {
       if (pendingPresence !== null) {
         const leavingTab = pendingPresence;
         pendingPresence = null;
-        sendPresence(leavingTab && document.hidden);
+        sendPresence(leavingTab && !isPresent());
       }
     }
   };
-  const visibilityChanged = () => {
-    const visible = !document.hidden;
-    if (visible || wasVisible) sendPresence(!visible);
-    wasVisible = visible;
+  const presenceChanged = () => {
+    const present = isPresent();
+    if (present || wasPresent) sendPresence(!present);
+    wasPresent = present;
   };
+  // Some browsers do not dispatch blur consistently when another desktop app covers the window.
+  const checkApplicationFocus = () => {
+    focused = document.hasFocus();
+    if (isPresent() !== wasPresent) presenceChanged();
+  };
+  window.setInterval(checkApplicationFocus, 1000);
   window.setInterval(() => sendPresence(), 10_000);
-  document.addEventListener('visibilitychange', visibilityChanged);
-  window.addEventListener('pageshow', visibilityChanged);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) focused = document.hasFocus(); presenceChanged(); });
+  window.addEventListener('pageshow', () => { focused = document.hasFocus(); presenceChanged(); });
   window.addEventListener('pagehide', () => {
-    if (wasVisible) {
-      wasVisible = false;
+    if (wasPresent) {
+      wasPresent = false;
       sendPresence(true);
     }
   });
   window.addEventListener('online', () => sendPresence());
-  window.addEventListener('focus', () => sendPresence());
+  window.addEventListener('focus', () => { focused = true; presenceChanged(); });
+  window.addEventListener('blur', () => { focused = false; presenceChanged(); });
   sendPresence();
 }
 

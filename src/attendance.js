@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { AttendanceHoliday, AttendancePolicy, AttendanceSession, Audit, User, staffRoles } from './db.js';
-import { defaultAttendancePolicy, observeAttendance, resolveIdleMinutes } from './attendance-records.js';
+import { defaultAttendancePolicy, idleTimeoutInput, idleTimeoutUnits, maxIdleMinutes, observeAttendance, resolveIdleMinutes } from './attendance-records.js';
 import { classifyWindows, classifyWork, dateKey, dayMs, dayStart, indiaOffset, loadShiftContext, scheduledDay, shiftLunchLabel, shiftTimeLabel, validDate } from './attendance-shifts.js';
 import { buildTablePdf } from './pdf.js';
 import { objectId, permit, requireUser, roleLabel } from './security.js';
@@ -93,11 +93,13 @@ function attendanceExportRange(query, now = new Date()) {
 async function calendar(range) {
   const [policy, holidays, first] = await Promise.all([
     AttendancePolicy.findById('company').lean(),
-    AttendanceHoliday.find({ _id: { $gte: dateKey(new Date(range.start.getTime() - 2 * dayMs)), $lt: dateKey(range.end) } }).sort({ _id: 1 }).lean(),
+    AttendanceHoliday.find({ _id: { $lt: dateKey(range.end) } }).sort({ _id: 1 }).lean(),
     AttendanceSession.findOne({}, 'firstSeenAt').sort({ firstSeenAt: 1 }).lean(),
   ]);
   const idleMinutes = resolveIdleMinutes(policy);
   const schedule = { ...defaultAttendancePolicy, ...(policy || {}), idleMinutes };
+  const timeout = idleTimeoutInput(schedule);
+  const idleLabel = `${timeout.amount.toLocaleString('en-IN', { maximumFractionDigits: 3 })} ${timeout.amount === 1 ? timeout.unit.slice(0, -1) : timeout.unit}`;
   const holidayMap = new Map(holidays.map(holiday => [holiday._id, holiday.name]));
   const days = [];
   for (let time = range.start.getTime(); time < range.end.getTime(); time += dayMs) {
@@ -109,8 +111,40 @@ async function calendar(range) {
     days.push({ key, start, end: new Date(time + dayMs), weekday, number: Number(key.slice(-2)), label: dayLabel(start), fullLabel: fullDayLabel(start), holiday, working });
   }
   const trackingDates = [policy?.trackingStartedAt, first?.firstSeenAt].filter(Boolean).sort((a, b) => a - b);
-  return { policy: schedule, idleMs: idleMinutes * 60_000, holidays: holidays.filter(holiday => holiday._id >= dateKey(range.start)),
+  return { policy: schedule, idleMs: idleMinutes * 60_000, idleLabel, holidays: holidays.filter(holiday => holiday._id >= dateKey(range.start)),
     holidayKeys: new Set(holidays.map(holiday => holiday._id)), days, trackingFrom: trackingDates.length ? dateKey(trackingDates[0]) : range.today };
+}
+
+function attendanceSessions(employee, sessions, company, range, shifts) {
+  const schedules = new Map();
+  function lunchOn(start) {
+    if (!schedules.has(start)) {
+      const key = dateKey(new Date(start));
+      const day = { key, start: new Date(start), end: new Date(start + dayMs) };
+      schedules.set(start, scheduledDay(employee._id, day, company, shifts).lunch);
+    }
+    return schedules.get(start);
+  }
+  function graceEnd(departure, returned) {
+    let deadline = departure + company.idleMs;
+    // A scheduled lunch pauses the countdown, including lunch in an overnight shift.
+    for (let start = dayStart(dateKey(new Date(departure))).getTime(); start < Math.min(deadline, returned); start += dayMs) {
+      for (const [from, to] of lunchOn(start)) {
+        if (from <= deadline && to > departure) deadline += to - Math.max(from, departure);
+      }
+    }
+    return Math.min(deadline, returned);
+  }
+  return sessions.map(session => {
+    const segments = (session.segments || []).map(segment => ({ ...segment })).sort((a, b) => a.from - b.from);
+    for (let index = 1; index < segments.length; index++) {
+      const previous = segments[index - 1], next = segments[index];
+      const departure = previous.to.getTime(), returned = next.from.getTime();
+      if (departure >= returned || returned < range.start.getTime() || departure >= range.end.getTime()) continue;
+      previous.to = new Date(graceEnd(departure, Math.min(returned, range.end.getTime())));
+    }
+    return { ...session, segments };
+  });
 }
 
 function intervalsOnDay(sessions, day) {
@@ -166,8 +200,10 @@ function trackedMilliseconds(intervals) {
 
 function monthlyRecord(employee, sessions, company, range, shifts) {
   const joined = dateKey(employee.verifiedAt || employee.createdAt || range.start);
+  const adjustedSessions = attendanceSessions(employee, sessions, company, range, shifts);
   const days = company.days.map(day => {
-    const intervals = intervalsOnDay(sessions, day);
+    const intervals = intervalsOnDay(adjustedSessions, day);
+    const windows = dayWindows(adjustedSessions, day);
     const within = value => value && value >= day.start && value < day.end;
     const logins = sessions.map(session => session.loginAt).filter(within).sort((a, b) => a - b);
     const logouts = sessions.map(session => session.signedOutAt).filter(within).sort((a, b) => a - b);
@@ -181,7 +217,7 @@ function monthlyRecord(employee, sessions, company, range, shifts) {
     const elapsedWorking = day.working && eligible && day.key < range.today;
     const status = present ? 'Present' : day.key < joined ? 'Not joined' : day.holiday ? 'Holiday' : !day.working ? 'Weekly off'
       : day.key > range.today ? 'Upcoming' : day.key === range.today ? 'Today' : eligible ? 'No activity' : 'Untracked';
-    return { ...day, ...breakdown, schedule, countLunch, present, status, elapsedWorking, intervalsCount: intervals.length, login: logins[0], logout: logouts.at(-1),
+    return { ...day, ...breakdown, schedule, countLunch, windows, present, status, elapsedWorking, intervalsCount: windows.length, login: logins[0], logout: logouts.at(-1),
       firstActivity, lastActivity };
   });
   const totals = Object.fromEntries(['trackedMs', 'regularMs', 'overtimeMs', 'workedMs', 'lunchMs', 'lunchActivityMs'].map(field => [field, days.reduce((sum, day) => sum + day[field], 0)]));
@@ -200,18 +236,27 @@ async function monthSessions(ids, range) {
 
 async function livePresence(employees, now, company, shifts) {
   const today = company.days.find(day => day.key === dateKey(now));
-  const yesterdayStart = new Date(today.start.getTime() - dayMs);
-  const yesterday = { key: dateKey(yesterdayStart), start: yesterdayStart, end: today.start,
-    working: company.policy.workingDays.includes(new Date(yesterdayStart.getTime() + indiaOffset).getUTCDay()) && !company.holidayKeys.has(dateKey(yesterdayStart)) };
   const current = now.getTime();
+  const trackingFloor = Math.min(today.start.getTime(), dayStart(company.trackingFrom).getTime());
+  const presenceDays = new Map();
+  function presenceDay(time) {
+    if (!presenceDays.has(time)) {
+      const start = new Date(time), key = dateKey(start);
+      presenceDays.set(time, { key, start, end: new Date(time + dayMs), working: company.policy.workingDays.includes(new Date(time + indiaOffset).getUTCDay()) && !company.holidayKeys.has(key) });
+    }
+    return presenceDays.get(time);
+  }
   const cutoffs = new Map(), lunch = new Set();
   for (const employee of employees) {
     const id = String(employee._id);
-    const windows = [...scheduledDay(employee._id, yesterday, company, shifts).lunch, ...scheduledDay(employee._id, today, company, shifts).lunch];
-    if (!employee.suspendedAt && windows.some(([from, to]) => current >= from && current < to)) lunch.add(id);
-    // Pause the away timeout over completed scheduled lunch windows.
     let cutoff = current - company.idleMs;
-    for (const [from, to] of [...windows].reverse()) if (to <= current && to >= cutoff) cutoff -= to - from;
+    // Look back across calendar days, including overnight shifts, so a multi-day grace pauses for each scheduled lunch.
+    for (let time = today.start.getTime(); time >= trackingFloor && time + dayMs >= cutoff; time -= dayMs) {
+      const day = presenceDay(time);
+      const windows = scheduledDay(employee._id, day, company, shifts).lunch;
+      if (!employee.suspendedAt && windows.some(([from, to]) => current >= from && current < to)) lunch.add(id);
+      for (const [from, to] of [...windows].reverse()) if (to <= current && to >= cutoff) cutoff -= to - from;
+    }
     cutoffs.set(id, cutoff);
   }
   const earliest = Array.from(cutoffs.values()).reduce((minimum, cutoff) => Math.min(minimum, cutoff), current - company.idleMs);
@@ -256,7 +301,7 @@ export function attendanceRouter() {
   const write = guard('STAFF_WRITE');
   router.post('/api/attendance/presence', async (req, res) => {
     if (!staffRoles.includes(req.user?.role)) return res.status(401).json({ error: 'Sign in required' });
-    await observeAttendance(req, req.user, { idleMs: res.locals.attendanceIdleMs });
+    await observeAttendance(req, req.user, { idleMs: res.locals.attendanceIdleMs, away: req.body?.activity === 'away' });
     return res.status(204).end();
   });
 
@@ -503,7 +548,8 @@ export function attendanceRouter() {
       ...(presence ? { presence } : {}),
     }).toString();
     const dayTotals = selectedDay ? matching.map(employee => {
-      const intervals = intervalsOnDay(byEmployee.get(String(employee._id)) || [], selectedDay);
+      const sessions = attendanceSessions(employee, byEmployee.get(String(employee._id)) || [], company, selectedDay, shifts);
+      const intervals = intervalsOnDay(sessions, selectedDay);
       return { ...classifyWork(intervals, scheduledDay(employee._id, selectedDay, company, shifts), now), present: intervals.length > 0 };
     }) : [];
     res.page('attendance-list', { title: 'Employee attendance', range, rows, company, search, role, presence,
@@ -528,20 +574,23 @@ export function attendanceRouter() {
   const showSettings = async (req, res, { status = 200, error = '' } = {}) => {
     const range = monthRange(req.query.month || req.body?.month);
     const company = await calendar(range);
-    res.status(status).page('attendance-settings', { title: 'Attendance settings', range, company, dayNames, error,
+    res.status(status).page('attendance-settings', { title: 'Attendance settings', range, company, dayNames, error, idleTimeout: idleTimeoutInput(company.policy), maxIdleMinutes,
       saved: req.query.saved === '1', ...renderFields });
   };
   router.get(settingsPath, ...settingsAccess, (req, res) => showSettings(req, res));
   router.post(settingsPath, ...settingsAccess, write, async (req, res) => {
     const days = [req.body.workingDays ?? []].flat().map(Number);
     const minutes = Number(req.body.dailyHours) * 60;
-    const idleMinutes = req.body.idleMinutes === undefined ? defaultAttendancePolicy.idleMinutes : Number(req.body.idleMinutes);
+    const idleUnit = req.body.idleAmount === undefined ? 'minutes' : req.body.idleUnit;
+    const idleAmount = req.body.idleAmount ?? req.body.idleMinutes ?? defaultAttendancePolicy.idleMinutes;
+    const idleMinutes = typeof idleUnit === 'string' && Object.hasOwn(idleTimeoutUnits, idleUnit) && (typeof idleAmount === 'string' || typeof idleAmount === 'number')
+      ? Number(idleAmount) * idleTimeoutUnits[idleUnit] : NaN;
     if (days.some(day => !Number.isInteger(day) || day < 0 || day > 6) || !Number.isInteger(minutes) || minutes < 15 || minutes > 1440
-      || !Number.isInteger(idleMinutes) || idleMinutes < 1 || idleMinutes > 120) {
-      return showSettings(req, res, { status: 422, error: 'Choose valid working days, daily hours (0.25–24), and away timeout (1–120 minutes).' });
+      || !Number.isSafeInteger(idleMinutes) || idleMinutes < 1 || idleMinutes > maxIdleMinutes) {
+      return showSettings(req, res, { status: 422, error: 'Choose valid working days, daily hours (0.25–24), and an away timeout from 1 minute to 365 days.' });
     }
     await auditable(req, 'attendance.policy.updated', async session => {
-      await AttendancePolicy.updateOne({ _id: 'company' }, { $set: { workingDays: [...new Set(days)], dailyMinutes: minutes, idleMinutes } }, { session, upsert: true });
+      await AttendancePolicy.updateOne({ _id: 'company' }, { $set: { workingDays: [...new Set(days)], dailyMinutes: minutes, idleMinutes, idleUnit } }, { session, upsert: true });
       return 'company';
     });
     res.redirect(303, settingsPath + '?' + new URLSearchParams({ month: monthRange(req.body.month).month, saved: '1' }));
@@ -585,7 +634,7 @@ export function attendanceRouter() {
     const actionLink = page => `${listPath}?${new URLSearchParams({ month: range.month, date: activeDate, actionPage: String(page) })}#recorded-actions`;
     const dayActivity = selectedDay ? {
       day: selectedDay,
-      windows: classifyWindows(dayWindows(sessions, selectedDay), selectedDay.schedule, now, selectedDay.countLunch),
+      windows: classifyWindows(selectedDay.windows, selectedDay.schedule, now, selectedDay.countLunch),
       actions: dayActions,
       actionCount,
       actionPagination: { page: actionPage, pages: actionPages, previous: actionPage > 1 ? actionLink(actionPage - 1) : '', next: actionPage < actionPages ? actionLink(actionPage + 1) : '' },

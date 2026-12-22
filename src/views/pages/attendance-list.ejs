@@ -68,7 +68,7 @@
         <h2><%= selectedDay ? `Daily employee activity · ${selectedDay.fullLabel}` : 'Monthly attendance register' %></h2>
         <p class="muted"><%= selectedDay ? `${dateActionCount.toLocaleString('en-IN')} actions logged · Sign-in, work and lunch time for the selected day.` : 'See each employee’s attendance and total work time for the selected month.' %></p>
       </div>
-      <span class="muted attendance-auto-refresh">Away timeout: <%= company.policy.idleMinutes %>m · Live updates every 5s</span>
+      <span class="muted attendance-auto-refresh">Away timeout: <%= company.idleLabel %> · Live updates every 5s</span>
     </div>
     <% if (!rows.length) { %><p class="empty">No employees match these filters.</p><% } else if (selectedDay) { %>
       <div class="table-card"><div class="table-wrap" role="region" aria-label="Daily employee activity register" tabindex="0"><table class="attendance-table">

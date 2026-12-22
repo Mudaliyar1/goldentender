@@ -2152,24 +2152,33 @@ test('attendance records sign-ins, sign-outs, offline gaps, overlapping work and
   await Audit.create({ actor: staffUser._id, action: 'tender.published', target: 'tender-nov-02', detail: 'Published test notice', createdAt: new Date('2026-11-02T09:04:00+05:30') });
 
   await post(root, '/admin/attendance/settings', '/admin/attendance/settings', { month: '2026-11', workingDays: ['1','2','3','4','5'], dailyHours: '7.5', idleMinutes: '0' }, 422);
+  const workSchedule = { month: '2026-11', workingDays: ['1','2','3','4','5'], dailyHours: '7.5' };
+  await post(root, '/admin/attendance/settings', '/admin/attendance/settings', { ...workSchedule, idleAmount: '3', idleUnit: 'hours' });
+  assert.equal((await AttendancePolicy.findById('company').lean()).idleMinutes, 180);
+  await post(root, '/admin/attendance/settings', '/admin/attendance/settings', { ...workSchedule, idleAmount: '2', idleUnit: 'days' });
+  const longPolicy = await AttendancePolicy.findById('company').lean();
+  assert.equal(longPolicy.idleMinutes, 2880);
+  assert.equal(longPolicy.idleUnit, 'days');
+  await root.get('/admin/attendance/settings').expect(200).expect(/value="days" selected/).expect(/name="idleAmount"[^>]*value="2"/);
+  await post(root, '/admin/attendance/settings', '/admin/attendance/settings', { ...workSchedule, idleAmount: '366', idleUnit: 'days' }, 422);
   await post(root, '/admin/attendance/settings', '/admin/attendance/settings', { month: '2026-11', workingDays: ['1','2','3','4','5'], dailyHours: '7.5', idleMinutes: '2' });
   await post(root, '/admin/attendance/settings', '/admin/attendance/settings/holiday', { date: '2026-11-02', name: 'Company Foundation Day', action: 'save' });
   await root.get('/admin/attendance/settings?month=2026-11').expect(200).expect(/Company Foundation Day/).expect(/value="7.5"/).expect(/value="2"/);
   const detail = await root.get(`/admin/attendance/${staffUser._id}?month=2026-11&date=2026-11-02`).expect(200);
   assert.match(detail.text, /Company Foundation Day/);
-  assert.match(detail.text, /23 min/);
+  assert.match(detail.text, /24 min/);
   assert.match(detail.text, /10 min/);
   assert.match(detail.text, /7 hr 30 min/);
   assert.match(detail.text, /Activity for Mon, 02 Nov, 2026/);
   assert.match(detail.text, /Active work timeline/);
   assert.match(detail.text, /Inactive time/);
-  assert.match(detail.text, /3 min 30 sec/);
-  assert.match(detail.text, /2 min/);
+  assert.match(detail.text, /<dt>Recorded work time<\/dt><dd>4 min 30 sec<\/dd>/);
+  assert.match(detail.text, /<dt>Inactive time<\/dt><dd class="tabular">1 min<\/dd>/);
   assert.match(detail.text, /Published test notice/);
   assert.match(detail.text, /Session history/);
   assert.match(detail.text, /Signed out/);
-  await root.get('/admin/attendance').query({ month: '2026-11', q: staffUser.email }).expect(200).expect(/23 min/).expect(/View details/);
-  await root.get('/admin/attendance').query({ date: '2026-11-02', q: staffUser.email }).expect(200).expect(/Daily employee activity/).expect(/3 min/).expect(/View day activity/);
+  await root.get('/admin/attendance').query({ month: '2026-11', q: staffUser.email }).expect(200).expect(/24 min/).expect(/View details/);
+  await root.get('/admin/attendance').query({ date: '2026-11-02', q: staffUser.email }).expect(200).expect(/Daily employee activity/).expect(/4 min 30 sec/).expect(/View day activity/);
   const shortFrom = new Date('2026-11-05T12:16:45+05:30'), shortTo = new Date('2026-11-05T12:17:05+05:30');
   const instant = new Date('2026-11-05T12:17:45+05:30');
   await AttendanceSession.insertMany([{ from: shortFrom, to: shortTo }, { from: instant, to: instant }].map((segment, index) => ({
@@ -2185,6 +2194,21 @@ test('attendance records sign-ins, sign-outs, offline gaps, overlapping work and
   assert.doesNotMatch(shortDay.text, /Session sign-in ·/);
   await root.get(`/admin/attendance/${staffUser._id}?date=2026-11-04`).expect(200).expect(/Session started before midnight/);
 
+  // Switching away for seconds within one session cannot fragment the attendance report.
+  const graceDayStart = new Date('2026-11-06T12:00:00+05:30');
+  const gracePeriods = [[0, 10], [32, 40], [48, 60], [297, 310]].map(([from, to]) => ({
+    from: new Date(graceDayStart.getTime() + from * 1000), to: new Date(graceDayStart.getTime() + to * 1000),
+  }));
+  await AttendanceSession.create({ _id: 'attendance-grace-timeline', user: staffUser._id, role: 'staff', version: staffUser.sessionVersion,
+    loginAt: gracePeriods[0].from, firstSeenAt: gracePeriods[0].from, lastSeenAt: gracePeriods.at(-1).to, segments: gracePeriods });
+  await post(root, '/admin/attendance/settings', '/admin/attendance/settings', { ...workSchedule, idleAmount: '1', idleUnit: 'minutes' });
+  const graceDay = await root.get(`/admin/attendance/${staffUser._id}?date=2026-11-06`).expect(200);
+  assert.match(graceDay.text, /<dt>Recorded work time<\/dt><dd>2 min 13 sec<\/dd>/);
+  assert.match(graceDay.text, /<dt>Inactive time<\/dt><dd class="tabular">2 min 57 sec<\/dd>/);
+  assert.equal((graceDay.text.match(/class="attendance-period is-inactive"/g) || []).length, 1);
+  await post(root, '/admin/attendance/settings', '/admin/attendance/settings', { ...workSchedule, idleAmount: '2', idleUnit: 'minutes' });
+  await root.get(`/admin/attendance/${staffUser._id}?date=2026-11-06`).expect(200).expect(/<dt>Inactive time<\/dt><dd class="tabular">1 min 57 sec<\/dd>/);
+
   // Staff AFK past configured idleMinutes (2m) shows Offline until new activity resumes, and X-Attendance-Refresh does not fake activity.
   await AttendanceSession.deleteMany({ user: staffUser._id });
   assert.equal((await login(staff, staffUser.email)).status, 303);
@@ -2196,6 +2220,31 @@ test('attendance records sign-ins, sign-outs, offline gaps, overlapping work and
   await root.get('/admin/attendance').query({ q: staffUser.email, presence: 'offline' }).expect(200).expect(/attendance-staff@example.org/);
   await post(staff, '/staff/attendance', '/api/attendance/presence', {}, 204);
   await root.get('/admin/attendance').query({ q: staffUser.email, presence: 'online' }).expect(200).expect(/attendance-staff@example.org/);
+
+  // Leaving immediately starts the configured grace from departure, without adding away time to work intervals.
+  await post(root, '/admin/attendance/settings', '/admin/attendance/settings', { ...workSchedule, idleAmount: '10', idleUnit: 'minutes' });
+  const graceStart = new Date(Date.now() - 9 * 60_000);
+  const departed = new Date(graceStart.getTime() + 500);
+  const quick = { sessionID: liveSession._id, session: { attendanceKey: liveSession._id, authenticatedAt: graceStart.getTime() }, user: staffUser };
+  await AttendanceSession.updateOne({ _id: liveSession._id }, { $set: { loginAt: graceStart, firstSeenAt: graceStart, lastSeenAt: graceStart, awayAt: null, segments: [{ from: graceStart, to: graceStart }] } });
+  await observeAttendance(quick, staffUser, { now: departed, away: true, idleMs: 600_000 });
+  await observeAttendance(quick, staffUser, { now: new Date(departed.getTime() + 1000), away: true, idleMs: 600_000 });
+  const away = await AttendanceSession.findById(liveSession._id).lean();
+  assert.equal(away.lastSeenAt.getTime(), departed.getTime());
+  assert.equal(away.segments[0].to - away.segments[0].from, 500);
+  await root.get('/admin/attendance').query({ q: staffUser.email, presence: 'online' }).expect(200).expect(/attendance-staff@example.org/);
+  await observeAttendance(quick, staffUser, { now: new Date(), idleMs: 600_000 });
+  const returned = await AttendanceSession.findById(liveSession._id).lean();
+  assert.equal(returned.segments.length, 2);
+  assert.equal(returned.awayAt, null);
+  const expiredAt = new Date(Date.now() - 601_000);
+  await AttendanceSession.updateOne({ _id: liveSession._id }, { $set: { lastSeenAt: expiredAt, awayAt: expiredAt } });
+  await root.get('/admin/attendance').query({ q: staffUser.email, presence: 'offline' }).expect(200).expect(/attendance-staff@example.org/);
+  await post(root, '/admin/attendance/settings', '/admin/attendance/settings', { ...workSchedule, idleAmount: '2', idleUnit: 'days' });
+  await AttendanceSession.updateOne({ _id: liveSession._id }, { $set: { lastSeenAt: new Date(Date.now() - 47 * 60 * 60_000) } });
+  await root.get('/admin/attendance').query({ q: staffUser.email, presence: 'online' }).expect(200).expect(/attendance-staff@example.org/);
+  await AttendanceSession.updateOne({ _id: liveSession._id }, { $set: { lastSeenAt: new Date(Date.now() - 49 * 60 * 60_000) } });
+  await root.get('/admin/attendance').query({ q: staffUser.email, presence: 'offline' }).expect(200).expect(/attendance-staff@example.org/);
 
   await post(root, '/admin/attendance/settings?month=2026-11', '/admin/attendance/settings/holiday', { date: '2026-11-02', action: 'remove' });
   assert.equal(await AttendanceHoliday.exists({ _id: '2026-11-02' }), null);
@@ -2297,6 +2346,13 @@ test('super administrators configure dated shifts, lunch breaks and separate ove
   assert.match(offlineLunch.text, /<dt>Inactive time<\/dt><dd class="tabular">1 hr<\/dd>/);
   assert.equal((offlineLunch.text.match(/class="attendance-period is-lunch"/g) || []).length, 1);
   assert.equal((offlineLunch.text.match(/class="attendance-period is-inactive"/g) || []).length, 2);
+  const lunchGracePeriods = [['2026-11-09T12:58:00+05:30', '2026-11-09T12:59:00+05:30'], ['2026-11-09T14:02:00+05:30', '2026-11-09T14:03:00+05:30']]
+    .map(([from, to]) => ({ from: new Date(from), to: new Date(to) }));
+  await AttendanceSession.create({ _id: 'shift-lunch-grace', user: adminUser._id, role: adminUser.role, version: adminUser.sessionVersion,
+    loginAt: lunchGracePeriods[0].from, firstSeenAt: lunchGracePeriods[0].from, lastSeenAt: lunchGracePeriods.at(-1).to, segments: lunchGracePeriods });
+  const lunchGrace = await root.get('/admin/attendance/' + adminUser._id).query({ date: '2026-11-09' }).expect(200);
+  assertHours(lunchGrace, '5 min', '0 min', '5 min', '1 hr');
+  assert.match(lunchGrace.text, /<dt>Inactive time<\/dt><dd class="tabular">0 min<\/dd>/);
   const noActivity = await root.get('/admin/attendance/' + adminUser._id).query({ date: '2026-11-06' }).expect(200);
   assertHours(noActivity, '0 min', '0 min', '0 min', '1 hr');
   assert.match(noActivity.text, /class="attendance-period is-lunch"/);
@@ -2318,7 +2374,7 @@ test('scheduled lunch status overrides both offline and online presence and paus
   const indiaNow = new Date(now.getTime() + 330 * 60_000);
   const minute = indiaNow.getUTCHours() * 60 + indiaNow.getUTCMinutes();
   const relative = offset => (minute + offset + 1440) % 1440;
-  const effectiveFrom = new Date(indiaNow.getTime() - 86_400_000).toISOString().slice(0, 10);
+  const effectiveFrom = new Date(indiaNow.getTime() - 2 * 86_400_000).toISOString().slice(0, 10);
   const version = { effectiveFrom, startMinute: relative(-60), endMinute: relative(60), lunchStartMinute: relative(-10), lunchEndMinute: relative(10) };
   const shift = await AttendanceShift.create({ name: 'Live lunch test', nameKey: 'live lunch test', versions: [version] });
   t.after(async () => {
@@ -2348,6 +2404,11 @@ test('scheduled lunch status overrides both offline and online presence and paus
   await setLastSeen(21);
   assert.match((await report('online')).text, /attendance-presence is-online/);
   await setLastSeen(30);
+  assert.match((await report('offline')).text, /<dt>Offline now<\/dt><dd>1<\/dd>/);
+  await AttendancePolicy.updateOne({ _id: 'company' }, { $set: { idleMinutes: 1440, idleUnit: 'days' } });
+  await setLastSeen(1440 + 25);
+  assert.match((await report('online')).text, /attendance-presence is-online/);
+  await setLastSeen(1440 + 45);
   assert.match((await report('offline')).text, /<dt>Offline now<\/dt><dd>1<\/dd>/);
 });
 

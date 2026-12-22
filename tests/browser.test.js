@@ -516,6 +516,7 @@ test('employee and manager attendance show understandable activity periods on de
     const manager = await testUser('attendance-browser-manager@example.org', 'admin');
     employee.verifiedAt = new Date('2026-11-01T00:00:00+05:30');
     await employee.save();
+    await AttendancePolicy.updateOne({ _id: 'company' }, { $set: { idleMinutes: 1, idleUnit: 'minutes' } }, { upsert: true });
     const periods = [
       ['2026-11-01T23:59:50+05:30', '2026-11-02T00:00:10+05:30'],
       ['2026-11-02T00:01:05+05:30', '2026-11-02T00:02:05+05:30'],
@@ -539,8 +540,8 @@ test('employee and manager attendance show understandable activity periods on de
       await page.getByRole('heading', { name: title, exact: true }).waitFor();
       await page.getByText('Recorded work time', { exact: true }).waitFor();
       assert.equal(await page.locator('.attendance-period.is-active').count(), 3);
-      assert.equal(await page.locator('.attendance-period.is-inactive').count(), 3);
-      assert.equal(await page.locator('.attendance-period.is-instant').count(), 1);
+      assert.equal(await page.locator('.attendance-period.is-inactive').count(), 2);
+      assert.equal(await page.locator('.attendance-period.is-instant').count(), 0);
       await page.getByText('12:16:50 am – 12:17:10 am', { exact: true }).waitFor();
       assert.doesNotMatch(await page.locator('#day-activity').textContent(), /0h 0m|Session sign-in ·/);
       for (const width of [1280, 320]) {
@@ -572,8 +573,12 @@ test('attendance stays live on a visible staff tab and updates the manager witho
       const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
       await context.addInitScript(() => {
         let hidden = false;
+        let focused = true;
         Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
+        Object.defineProperty(document, 'hasFocus', { configurable: true, value: () => focused });
         window.changeAttendanceTabVisibility = value => { hidden = value; document.dispatchEvent(new window.Event('visibilitychange')); };
+        window.changeAttendanceTabFocus = value => { focused = value; window.dispatchEvent(new window.Event(value ? 'focus' : 'blur')); };
+        window.changeAttendanceTabFocusSilently = value => { focused = value; };
       });
       const loginPage = await context.request.get(origin + '/login');
       const result = await context.request.post(origin + '/login', { maxRedirects: 0, form: { email: account.email, password, _csrf: csrfToken(await loginPage.text()) } });
@@ -603,19 +608,28 @@ test('attendance stays live on a visible staff tab and updates the manager witho
     }, { email: employee.email, previous: initialWork }, { timeout: 12_000 });
 
     await row.getByRole('link', { name: 'View details' }).focus();
-    await Promise.all([heartbeat(staffPage), staffPage.evaluate(() => window.changeAttendanceTabVisibility(true))]);
+    // Switching to a desktop application can leave the tab visible and omit a blur event.
+    const departure = staffPage.waitForResponse(response => response.url() === origin + '/api/attendance/presence'
+      && response.status() === 204 && response.request().postData()?.includes('activity=away'), { timeout: 15_000 });
+    await Promise.all([departure, staffPage.evaluate(() => window.changeAttendanceTabFocusSilently(false))]);
     await staffPage.waitForTimeout(500);
-    const stale = new Date(Date.now() - 61_000);
-    await AttendanceSession.updateOne({ _id: before._id }, { $set: { loginAt: stale, firstSeenAt: stale, lastSeenAt: stale, segments: [{ from: stale, to: stale }] } });
-    await row.getByText('Offline', { exact: true }).waitFor({ timeout: 12_000 });
+    const departed = await AttendanceSession.findById(before._id).lean();
+    assert.ok(departed.awayAt instanceof Date);
+    assert.equal(departed.awayAt.getTime(), departed.lastSeenAt.getTime());
+    await row.getByText('Online', { exact: true }).waitFor();
+    assert.equal(await staffPage.evaluate(() => document.hidden), false);
+    await staffPage.waitForTimeout(15_000);
+    await row.getByText('Online', { exact: true }).waitFor({ timeout: 5_000 });
+    assert.equal((await AttendanceSession.findById(before._id).lean()).lastSeenAt.getTime(), departed.lastSeenAt.getTime());
+    await row.getByText('Offline', { exact: true }).waitFor({ timeout: 70_000 });
+    assert.ok(Date.now() - departed.lastSeenAt.getTime() >= 60_000);
     assert.equal(await managerPage.evaluate(() => window.attendancePageMarker), 'still-open');
-    await staffPage.waitForTimeout(10_500);
-    assert.equal((await AttendanceSession.findById(before._id).lean()).lastSeenAt.getTime(), stale.getTime());
+    assert.equal((await AttendanceSession.findById(before._id).lean()).lastSeenAt.getTime(), departed.lastSeenAt.getTime());
 
-    await Promise.all([heartbeat(staffPage), staffPage.evaluate(() => window.changeAttendanceTabVisibility(false))]);
+    await Promise.all([heartbeat(staffPage), staffPage.evaluate(() => window.changeAttendanceTabFocus(true))]);
     await row.getByText('Online', { exact: true }).waitFor({ timeout: 12_000 });
     assert.equal(await managerPage.evaluate(() => window.attendancePageMarker), 'still-open');
-    assert.ok((await AttendanceSession.findById(before._id).lean()).lastSeenAt > stale);
+    assert.ok((await AttendanceSession.findById(before._id).lean()).lastSeenAt > departed.lastSeenAt);
     await staffContext.close();
     await managerContext.close();
   } finally {

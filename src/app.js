@@ -194,7 +194,8 @@ export function createApp(config, options = {}) {
     csrf(req, res, next);
   });
   app.use(async (req, res, next) => {
-    const workspaceActivity = /^\/(?:admin|super-admin|staff|salesman|account)(?:\/|$)/i.test(req.path) && req.get('x-attendance-refresh') !== '1';
+    const documentNavigation = req.method === 'GET' && req.get('sec-fetch-dest') === 'document';
+    const workspaceActivity = (/^\/(?:admin|super-admin|staff|salesman|account)(?:\/|$)/i.test(req.path) || documentNavigation) && req.get('x-attendance-refresh') !== '1';
     if (req.user && staffRoles.includes(req.user.role) && (workspaceActivity || req.path === '/api/attendance/presence' || req.path === '/logout')) {
       res.locals.attendanceIdleMs = await getAttendanceIdleMs();
       if (workspaceActivity) await recordAttendance(req, req.user, { idleMs: res.locals.attendanceIdleMs });
