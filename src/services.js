@@ -1,13 +1,10 @@
 import { z } from 'zod';
 import { Content } from './db.js';
-import { permit } from './security.js';
-import { guard } from './traffic.js';
+import { exploreCardSchema, parseExploreCards } from './explore.js';
 import { urlSafe } from './tenders.js';
 import { auditable, workspaceError } from './workspace-data.js';
 
 const slug = 'services';
-const route = '/admin/services';
-export const maxServiceCards = 12;
 
 export const serviceDefaults = {
   heading: 'Tender discovery and support.',
@@ -19,6 +16,9 @@ export const serviceDefaults = {
     { title: 'Saved tenders and email updates', description: 'Sign in to organize your shortlist, save searches and opt in to email updates that match your preferred tender criteria.', linkLabel: 'Sign in to your account', linkHref: '/login' },
     { title: 'Account and enquiry support', description: 'Get help with your account, tender searches and general enquiries through our contact and callback services.', linkLabel: 'Contact support', linkHref: '/contact' },
   ],
+  exploreHeading: '',
+  exploreIntro: '',
+  exploreCards: [],
   showCallout: true,
   calloutHeading: 'Need help finding an opportunity?',
   calloutText: 'Tell us about your business and the tenders you are looking for.',
@@ -44,7 +44,10 @@ const serviceSchema = z.object({
   heading: text('a page heading', 120, true),
   intro: text('an introduction', 600, true),
   cardsHeading: text('a services section heading', 100, true),
-  cards: z.array(cardSchema).max(maxServiceCards, 'Use up to ' + maxServiceCards + ' service cards.'),
+  cards: z.array(cardSchema),
+  exploreHeading: text('a directory section heading', 120),
+  exploreIntro: text('a directory section description', 400),
+  exploreCards: z.array(exploreCardSchema).default([]),
   showCallout: z.boolean(),
   calloutHeading: text('a callout heading', 120),
   calloutText: text('a callout description', 400),
@@ -62,65 +65,71 @@ function pageInput(body) {
   const labels = listValue(body.cardLabel);
   const links = listValue(body.cardHref);
   const lists = [titles, descriptions, labels, links];
-  const count = Math.min(titles.length, maxServiceCards + 1);
-  const cards = Array.from({ length: count }, (_, i) => ({
+  const cards = Array.from({ length: titles.length }, (_, i) => ({
     title: stringValue(titles[i]), description: stringValue(descriptions[i]),
     linkLabel: stringValue(labels[i]), linkHref: stringValue(links[i]),
   }));
+  const parsedExplore = parseExploreCards(body, 'exploreCard');
   const values = {
     heading: stringValue(body.heading), intro: stringValue(body.intro), cardsHeading: stringValue(body.cardsHeading), cards,
+    exploreHeading: stringValue(body.exploreHeading),
+    exploreIntro: stringValue(body.exploreIntro),
+    exploreCards: parsedExplore.cards,
     showCallout: body.showCallout === 'on',
     calloutHeading: stringValue(body.calloutHeading), calloutText: stringValue(body.calloutText),
     calloutLabel: stringValue(body.calloutLabel), calloutHref: stringValue(body.calloutHref),
   };
-  const malformed = lists.some(list => list.length !== titles.length || list.some(value => typeof value !== 'string'));
+  const malformed = parsedExplore.malformed || lists.some(list => list.length !== titles.length || list.some(value => typeof value !== 'string'));
   return { values, malformed };
 }
 
 export async function readServices() {
   const record = await Content.findOne({ slug, publishedAt: { $ne: null } }, 'servicePublished').lean();
-  return record?.servicePublished || serviceDefaults;
+  return record?.servicePublished ? { ...serviceDefaults, ...record.servicePublished } : serviceDefaults;
 }
 
-export function registerServicesRoutes(router) {
-  const access = permit('services');
-  const render = (res, record, values = record?.serviceDraft || record?.servicePublished || serviceDefaults, error = '', status = 200, saved = '') =>
-    res.status(status).page('admin-services', { title: 'Services page', values, revision: record?.serviceRevision || 0,
-      publishedAt: record?.publishedAt, serviceError: error, saved, maxServiceCards });
+export async function loadServicesState() {
+  const record = await Content.findOne({ slug }, 'serviceDraft servicePublished serviceRevision publishedAt').lean();
+  const stored = record?.serviceDraft || record?.servicePublished;
+  return {
+    record,
+    values: stored ? { ...serviceDefaults, ...stored } : serviceDefaults,
+    revision: record?.serviceRevision || 0,
+    publishedAt: record?.publishedAt,
+  };
+}
 
-  router.get('/services', access, async (req, res) => {
-    const record = await Content.findOne({ slug }, 'serviceDraft servicePublished serviceRevision publishedAt').lean();
-    const saved = req.query.saved === 'published' ? 'Services page published.' : req.query.saved === 'draft' ? 'Service draft saved.' : '';
-    return render(res, record, undefined, '', 200, saved);
-  });
-  router.post('/services', access, guard('STAFF_WRITE'), async (req, res) => {
-    const record = await Content.findOne({ slug }, 'serviceDraft servicePublished serviceRevision publishedAt').lean();
-    const { values, malformed } = pageInput(req.body);
-    const validation = serviceSchema.safeParse(values);
-    if (malformed || !validation.success || !['save', 'publish'].includes(req.body.action)) {
-      const error = malformed ? 'Service card fields are incomplete. Reload the editor and try again.'
-        : !validation.success ? validation.error.issues[0].message : 'Choose Save draft or Publish.';
-      return render(res, record, values, error, 422);
-    }
-    const revision = typeof req.body.revision === 'string' && /^\d{1,12}$/.test(req.body.revision) ? Number(req.body.revision) : -1;
-    if (revision !== (record?.serviceRevision || 0)) throw workspaceError(409, 'The services page changed. Reload the editor before saving again.');
-    const page = validation.data;
-    const publishing = req.body.action === 'publish';
-    try {
-      const saved = await auditable(req, publishing ? 'services.published' : 'services.draft-saved', async session => {
-        const data = { slug, draftTitle: page.heading, draftBody: page.intro, serviceDraft: page };
-        if (publishing) Object.assign(data, { title: page.heading, body: page.intro, servicePublished: page, publishedAt: new Date() });
-        const filter = record && record.serviceRevision === undefined
-          ? { slug, serviceRevision: { $exists: false } } : { slug, serviceRevision: revision };
-        const result = await Content.updateOne(filter,
-          { $set: data, $inc: { serviceRevision: 1 } }, { upsert: !record, session });
-        return result.matchedCount || result.upsertedCount ? slug : null;
-      });
-      if (!saved) throw workspaceError(409, 'The services page changed. Reload the editor before saving again.');
-    } catch (error) {
-      if (error.code === 11000) throw workspaceError(409, 'The services page changed. Reload the editor before saving again.');
-      throw error;
-    }
-    res.redirect(303, route + '?saved=' + (publishing ? 'published' : 'draft'));
-  });
+export async function saveServicesState(req) {
+  const record = await Content.findOne({ slug }, 'serviceDraft servicePublished serviceRevision publishedAt').lean();
+  const { values, malformed } = pageInput(req.body);
+  const validation = serviceSchema.safeParse(values);
+  if (malformed || !validation.success || !['save', 'publish'].includes(req.body.action)) {
+    const error = malformed ? 'Service card fields are incomplete. Reload the editor and try again.'
+      : !validation.success ? validation.error.issues[0].message : 'Choose Save draft or Publish.';
+    return {
+      ok: false,
+      error,
+      state: { record, values, revision: record?.serviceRevision || 0, publishedAt: record?.publishedAt },
+    };
+  }
+  const revision = typeof req.body.revision === 'string' && /^\d{1,12}$/.test(req.body.revision) ? Number(req.body.revision) : -1;
+  if (revision !== (record?.serviceRevision || 0)) throw workspaceError(409, 'The services page changed. Reload the editor before saving again.');
+  const page = validation.data;
+  const publishing = req.body.action === 'publish';
+  try {
+    const saved = await auditable(req, publishing ? 'services.published' : 'services.draft-saved', async session => {
+      const data = { slug, draftTitle: page.heading, draftBody: page.intro, serviceDraft: page };
+      if (publishing) Object.assign(data, { title: page.heading, body: page.intro, servicePublished: page, publishedAt: new Date() });
+      const filter = record && record.serviceRevision === undefined
+        ? { slug, serviceRevision: { $exists: false } } : { slug, serviceRevision: revision };
+      const result = await Content.updateOne(filter,
+        { $set: data, $inc: { serviceRevision: 1 } }, { upsert: !record, session });
+      return result.matchedCount || result.upsertedCount ? slug : null;
+    });
+    if (!saved) throw workspaceError(409, 'The services page changed. Reload the editor before saving again.');
+  } catch (error) {
+    if (error.code === 11000) throw workspaceError(409, 'The services page changed. Reload the editor before saving again.');
+    throw error;
+  }
+  return { ok: true, publishing };
 }

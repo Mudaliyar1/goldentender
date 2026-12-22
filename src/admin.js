@@ -12,7 +12,7 @@ import { registerCategoryRoutes, tenderCategorySuggestions } from './categories.
 import { deptCatalog, deptErrors, deptKind, ensureDepts, registerDeptRoutes } from './depts.js';
 import { auditable, registerDeleteRoutes, taxonomyLock } from './workspace-data.js';
 import { registerSiteSettings } from './site-settings.js';
-import { registerServicesRoutes } from './services.js';
+import { registerSectionRoutes } from './sections.js';
 import { allocateTenderReference, createPublicSlug, previewTenderReference, refreshTenderReference } from './tender-references.js';
 import { accountControls, auditControls, byName, byTime, contentControls, directoryControls, enquiryControls,
   importControls, importRowControls, listPage, tenderControls, workspaceFilter } from './workspace-filters.js';
@@ -21,7 +21,7 @@ export const contentTitles = { about: 'About', help: 'Help and FAQ', privacy: 'P
   'refund-policy': 'Refund policy', 'dpdp-policy': 'DPDP Act policy' };
 const editableContentTitles = { ...contentTitles, 'homepage-testimonials': 'Homepage testimonials' };
 export const reservedContentSlugs = new Set([
-  ...Object.keys(editableContentTitles), 'services', 'tenders', 'browse', 'contact', 'callback',
+  ...Object.keys(editableContentTitles), 'homepage-explore', 'homepage-faq', 'services', 'tenders', 'browse', 'contact', 'callback',
   'login', 'register', 'logout', 'recover', 'resend', 'reset', 'verify', 'verify-code',
   'unsubscribe', 'account', 'admin', 'super-admin', 'salesman', 'staff', 'staff-auth', 'staff-invite',
   'api', 'auth', 'assets', 'sitemaps', 'page-media', 'healthz', 'robots.txt', 'sitemap.xml', 'sitemap.txt',
@@ -68,7 +68,7 @@ export function adminRouter(config) {
   registerDeptRoutes(router);
   registerCategoryRoutes(router);
   registerSiteSettings(router);
-  registerServicesRoutes(router);
+  registerSectionRoutes(router);
   registerDeleteRoutes(router, {
     path: '/tenders', model: Tender, permission: tenderAccess, name: 'tender', action: 'tender', label: 'title',
     async onDelete(record, session) {

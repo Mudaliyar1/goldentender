@@ -1,0 +1,43 @@
+<div class="workspace-page">
+  <header class="workspace-header">
+    <div>
+      <h1><%= title %></h1>
+      <p class="muted">Configure the homepage Explore Opportunities heading, paragraph, and scrollable cards. Live sources pull published tender values automatically, and you can also add custom table rows or extra cards.</p>
+    </div>
+    <a class="button secondary" href="/#discovery-heading">View homepage <span aria-hidden="true">&#8599;</span></a>
+  </header>
+  <% if (saved) { %><p class="settings-feedback" role="status"><%= saved %></p><% } %>
+  <% if (exploreError) { %><p class="form-error" role="alert"><%= exploreError %></p><% } %>
+  <form class="site-settings-form service-page-editor" method="post" action="/admin/explore" data-card-editor data-max-cards="<%= maxExploreCards %>" data-focus-name="cardTitle">
+    <%- include('../partials/csrf') %>
+    <input type="hidden" name="revision" value="<%= revision %>">
+    <section class="workspace-panel settings-block">
+      <div class="service-editor-heading">
+        <div><h2>Section heading &amp; text</h2><p class="muted"><%= publishedAt ? 'Custom configuration published' : 'Default configuration currently active' %></p></div>
+      </div>
+      <label><span>Section heading</span><input name="heading" required maxlength="120" value="<%= values.heading %>"></label>
+      <label><span>Section paragraph</span><textarea name="intro" required rows="3" maxlength="400"><%= values.intro %></textarea></label>
+      <div class="settings-grid">
+        <label><span>Button label</span><input name="ctaLabel" required maxlength="70" value="<%= values.ctaLabel %>"></label>
+        <label><span>Button link</span><input name="ctaHref" required maxlength="500" value="<%= values.ctaHref %>" placeholder="/tenders"></label>
+      </div>
+    </section>
+
+    <section class="workspace-panel settings-block">
+      <div class="service-editor-heading">
+        <div><h2>Explore cards</h2><p class="muted"><span data-service-count><%= values.cards.length %></span> of <%= maxExploreCards %> cards</p></div>
+        <button class="button secondary" type="button" data-service-add>Add explore card</button>
+      </div>
+      <div class="service-editor-list" data-service-list>
+        <% for (const [i, card] of values.cards.entries()) { %><%- include('../partials/explore-card-fields', { card, number: i + 1 }) %><% } %>
+      </div>
+      <p class="muted" data-service-empty <%= values.cards.length ? 'hidden' : '' %>>No explore cards. Add a card to display on the homepage.</p>
+      <template data-service-template><%- include('../partials/explore-card-fields', { card: { title: '', source: 'manual', limit: 20, itemsText: '' }, number: '' }) %></template>
+    </section>
+
+    <div class="publication-actions">
+      <button class="button secondary" type="submit" name="action" value="save">Save draft</button>
+      <button class="button" type="submit" name="action" value="publish">Publish to homepage</button>
+    </div>
+  </form>
+</div>

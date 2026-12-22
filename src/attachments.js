@@ -295,7 +295,9 @@ export const legacyAttachmentStream = file => file.storageId ? bucket().openDown
 async function scanFile(executable, file) {
   const stream = await attachmentStream(file);
   const child = spawn(executable, ['--no-summary', '--alert-exceeds-max=yes', '--max-filesize=2048M', '--max-scansize=2048M', '-'],
-    { shell: false, windowsHide: true, stdio: ['pipe', 'ignore', 'ignore'] });
+    { shell: false, windowsHide: true, stdio: ['pipe', 'ignore', 'pipe'] });
+  let errOutput = '';
+  child.stderr?.on('data', (chunk) => { if (errOutput.length < 2048) errOutput += chunk.toString('utf8'); });
   const timeout = setTimeout(() => child.kill(), 180_000);
   const exit = new Promise((resolve, reject) => {
     child.once('error', reject);
@@ -305,7 +307,26 @@ async function scanFile(executable, file) {
     const [code, complete] = await Promise.all([exit, pipeline(stream, child.stdin).then(() => true, () => false)]);
     if (code === 1) return 'blocked';
     if (code === 0 && complete) return 'clean';
-    throw new Error('Scanner failed or did not receive the complete file.');
+    const detail = errOutput.replace(/\s+/g, ' ').trim().slice(0, 200);
+    throw new Error(`ClamAV exited ${code}${detail ? `: ${detail}` : ' or did not receive complete file'}`);
+  } finally { clearTimeout(timeout); }
+}
+
+async function runDefenderScan(executable, path) {
+  const child = spawn(executable, ['-Scan', '-ScanType', '3', '-File', path, '-DisableRemediation'], {
+    shell: false, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let output = '';
+  const capture = (chunk) => { if (output.length < 4096) output += chunk.toString('utf8'); };
+  child.stdout?.on('data', capture);
+  child.stderr?.on('data', capture);
+  const timeout = setTimeout(() => child.kill(), 180_000);
+  try {
+    const code = await new Promise((resolve, reject) => {
+      child.once('error', reject);
+      child.once('close', resolve);
+    });
+    return { code, output: output.replace(/\s+/g, ' ').trim() };
   } finally { clearTimeout(timeout); }
 }
 
@@ -315,18 +336,17 @@ async function scanWithDefender(executable, file) {
   const path = join(tmpdir(), 'golden-tender-scan-' + randomUUID() + '.' + safeExtension);
   try {
     await pipeline(await attachmentStream(file), createWriteStream(path, { flags: 'wx' }));
-    const child = spawn(executable, ['-Scan', '-ScanType', '3', '-File', path, '-DisableRemediation'], {
-      shell: false, windowsHide: true, stdio: 'ignore',
-    });
-    const timeout = setTimeout(() => child.kill(), 180_000);
-    try {
-      const code = await new Promise((resolve, reject) => {
-        child.once('error', reject);
-        child.once('close', resolve);
-      });
-      if (code !== 0) throw new Error('Microsoft Defender did not report a clean scan.');
-      return 'clean';
-    } finally { clearTimeout(timeout); }
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const { code, output } = await runDefenderScan(executable, path);
+      if (code === 0) return 'clean';
+      if (code === 2 && /found threats?|\bthreat\b/i.test(output)) return 'blocked';
+      if (attempt === 0 && /0x80070020|sharing|locked|busy/i.test(output)) {
+        await delay(300);
+        continue;
+      }
+      const summary = output.slice(0, 240);
+      throw new Error(`Defender exited ${code}${summary ? `: ${summary}` : ''}`);
+    }
   } finally { await removeTemp(path); }
 }
 
@@ -337,7 +357,7 @@ async function scanDocument(config, file) {
 export async function scanPendingAttachments(config, limit = 5) {
   if (!config.scanner) return { scanned: 0, released: 0, failed: 0 };
   const counts = { scanned: 0, released: 0, failed: 0 };
-  const filter = { scan: 'quarantined', $or: [{ scanAttemptedAt: null }, { scanAttemptedAt: { $lt: new Date(Date.now() - 15 * 60_000) } }] };
+  const filter = { scan: 'quarantined', $or: [{ scanAttemptedAt: null }, { scanAttemptedAt: { $lt: new Date(Date.now() - 2 * 60_000) } }] };
   if (config.scannerKind !== 'defender') filter.size = { $lte: 2 * 1024 * mb };
   for (let i = 0; i < limit; i++) {
     const file = await Attachment.findOneAndUpdate(filter, { $set: { scanAttemptedAt: new Date() } }, { sort: { createdAt: 1 }, returnDocument: 'after' }).select('+bytes');
@@ -356,7 +376,7 @@ export async function scanPendingAttachments(config, limit = 5) {
       }
     } catch (error) {
       counts.failed++;
-      console.error('Attachment scan did not complete', error.code || error.name);
+      console.error('Attachment scan did not complete', error.code || error.publicMessage || error.message || error.name);
     }
   }
   return counts;
@@ -470,7 +490,8 @@ export function attachmentRouter(config) {
         req.setTimeout(0);
         const scan = await scanDocument(config, file);
         values = { scan, scannedAt: new Date(), released: scan === 'clean' && action === 'scan-release' };
-      } catch {
+      } catch (error) {
+        console.error('Manual attachment scan did not complete', error.code || error.publicMessage || error.message || error.name);
         return feedback(res, 'The scanner did not complete. This document remains in quarantine.', 503);
       }
     } else filter.scan = 'clean';

@@ -15,8 +15,8 @@
             </div>
           </div>
           <h3><a href="<%= href %>"><%= item.title %></a></h3>
-          <p class="tender-authority"><%= item.authority || 'Issuing authority not specified' %><% if (item.department) { %><span class="tender-dept"><%= item.department %></span><% } %></p>
-          <% if (item.category || item.type) { %><div class="tender-classification"><% if (item.category) { %><span><%= item.category %></span><% } %><% if (item.type) { %><span><%= item.type %></span><% } %></div><% } %>
+          <p class="tender-authority"><span class="tender-auth-text"><strong>Authority:</strong> <%= item.authority || 'Not specified' %></span><% if (item.department) { %><span class="tender-dept"><strong>Dept:</strong> <%= item.department %></span><% } %></p>
+          <% if (item.category || item.type) { %><div class="tender-classification"><% if (item.category) { %><span><strong>Category:</strong> <%= item.category %></span><% } %><% if (item.type) { %><span><strong>Type:</strong> <%= item.type %></span><% } %></div><% } %>
         </div>
         <dl class="tender-card-data">
             <div class="tender-fact"><dt>Location</dt><dd><%= location || 'Not specified' %></dd></div>

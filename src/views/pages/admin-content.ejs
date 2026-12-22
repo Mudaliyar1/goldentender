@@ -4,7 +4,9 @@
       <h1><%= title %></h1>
       <p class="muted">Create new public pages or update built-in pages using Markdown, SEO metadata, images and downloadable documents. Published custom pages automatically appear in the footer and sitemap.</p>
     </div>
-    <% if (can('services')) { %><a class="button secondary" href="/admin/services">Edit services page</a><% } %>
+    <div class="workspace-actions">
+      <% if (can('explore') || can('services') || can('content')) { %><a class="button secondary" href="/admin/sections">Edit Website sections</a><% } %>
+    </div>
   </header>
 
   <% if (saved) { %>

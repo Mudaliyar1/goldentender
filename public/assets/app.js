@@ -242,14 +242,15 @@ if (brandLayout) {
   updatePreview();
 }
 
-const serviceEditor = document.querySelector('[data-service-editor]');
-if (serviceEditor) {
-  const list = serviceEditor.querySelector('[data-service-list]');
-  const template = serviceEditor.querySelector('[data-service-template]');
-  const add = serviceEditor.querySelector('[data-service-add]');
-  const count = serviceEditor.querySelector('[data-service-count]');
-  const empty = serviceEditor.querySelector('[data-service-empty]');
-  const maxCards = Number(serviceEditor.dataset.maxCards);
+for (const cardEditor of document.querySelectorAll('[data-service-editor], [data-card-editor]')) {
+  const list = cardEditor.querySelector('[data-service-list]');
+  const template = cardEditor.querySelector('[data-service-template]');
+  const add = cardEditor.querySelector('[data-service-add]');
+  const count = cardEditor.querySelector('[data-service-count]');
+  const empty = cardEditor.querySelector('[data-service-empty]');
+  const rawMax = Number(cardEditor.dataset.maxCards);
+  const maxCards = Number.isFinite(rawMax) && rawMax > 0 ? rawMax : Infinity;
+  const focusName = cardEditor.dataset.focusName || 'cardTitle';
   const updateCards = () => {
     const cards = [...list.querySelectorAll('[data-service-card]')];
     cards.forEach((card, index) => {
@@ -266,7 +267,7 @@ if (serviceEditor) {
     const card = template.content.firstElementChild.cloneNode(true);
     list.append(card);
     updateCards();
-    card.querySelector('input[name="cardTitle"]').focus();
+    card.querySelector(`input[name="${focusName}"]`)?.focus();
   });
   list.addEventListener('click', event => {
     const action = event.target.closest('button[data-service-move], button[data-service-remove]');
@@ -626,4 +627,61 @@ if (document.querySelector('[data-live-region]')) {
     if (!document.hidden) void refreshLiveRegions();
   });
   window.addEventListener('online', () => void refreshLiveRegions());
+}
+
+// Smoothly auto-scroll overflowing Explore cards while pausing whenever the user scrolls, hovers or focuses.
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+const autoScrollState = new WeakMap();
+function attachAutoScroll(box) {
+  if (autoScrollState.has(box)) return;
+  const state = { paused: false, manualUntil: 0, pauseUntil: 0, acc: 0, expectedTop: box.scrollTop };
+  autoScrollState.set(box, state);
+  box.addEventListener('mouseenter', () => { state.paused = true; });
+  box.addEventListener('mouseleave', () => { state.paused = false; });
+  box.addEventListener('focusin', () => { state.paused = true; });
+  box.addEventListener('focusout', () => { state.paused = false; });
+  box.addEventListener('touchstart', () => { state.manualUntil = Date.now() + 2500; }, { passive: true });
+  box.addEventListener('wheel', () => { state.manualUntil = Date.now() + 2500; }, { passive: true });
+  box.addEventListener('scroll', () => {
+    if (Math.abs(box.scrollTop - state.expectedTop) > 2) {
+      state.manualUntil = Date.now() + 2500;
+      state.expectedTop = box.scrollTop;
+      state.acc = 0;
+    }
+  }, { passive: true });
+}
+function scanAutoScrollBoxes() {
+  for (const box of document.querySelectorAll('[data-auto-scroll]')) attachAutoScroll(box);
+}
+scanAutoScrollBoxes();
+if (!reducedMotion.matches && document.querySelector('[data-auto-scroll]')) {
+  let lastFrame = window.performance.now();
+  const stepAutoScroll = (now) => {
+    const dt = Math.min(100, Math.max(0, now - lastFrame));
+    lastFrame = now;
+    const wall = Date.now();
+    for (const box of document.querySelectorAll('[data-auto-scroll]')) {
+      attachAutoScroll(box);
+      const state = autoScrollState.get(box);
+      const maxScroll = box.scrollHeight - box.clientHeight;
+      if (maxScroll <= 2 || document.hidden || state.paused || wall < state.manualUntil || wall < state.pauseUntil) continue;
+      if (box.scrollTop >= maxScroll - 1) {
+        box.scrollTop = 0;
+        state.expectedTop = 0;
+        state.acc = 0;
+        state.pauseUntil = wall + 1200;
+        continue;
+      }
+      state.acc += (dt / 1000) * 24;
+      if (state.acc >= 1) {
+        const px = Math.floor(state.acc);
+        state.acc -= px;
+        box.scrollTop = Math.min(maxScroll, box.scrollTop + px);
+        state.expectedTop = box.scrollTop;
+        if (box.scrollTop >= maxScroll - 1) state.pauseUntil = wall + 1200;
+      }
+    }
+    window.requestAnimationFrame(stepAutoScroll);
+  };
+  window.requestAnimationFrame(stepAutoScroll);
 }

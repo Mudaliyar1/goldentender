@@ -1,0 +1,24 @@
+<% const namePrefix = typeof prefix !== 'undefined' && prefix ? prefix : 'card'; %>
+<fieldset class="service-editor-card" data-service-card>
+  <legend>Explore card <span data-service-number><%= number %></span></legend>
+  <div class="service-card-editor-actions">
+    <button class="button secondary button-sm" type="button" data-service-move="up">Move up</button>
+    <button class="button secondary button-sm" type="button" data-service-move="down">Move down</button>
+    <button class="button secondary button-sm danger-text" type="button" data-service-remove>Remove card</button>
+  </div>
+  <div class="settings-grid">
+    <label><span>Card heading</span><input name="<%= namePrefix %>Title" maxlength="80" value="<%= card.title %>" placeholder="e.g. By category" required></label>
+    <label><span>Data source</span>
+      <select name="<%= namePrefix %>Source">
+        <% for (const [key, label] of Object.entries(exploreSources)) { %>
+          <option value="<%= key %>" <%= card.source === key ? 'selected' : '' %>><%= label %></option>
+        <% } %>
+      </select>
+    </label>
+  </div>
+  <label><span>Live rows limit (for live tender sources, 1–50)</span><input type="number" name="<%= namePrefix %>Limit" min="1" max="50" value="<%= card.limit || 20 %>" required></label>
+  <label>
+    <span>Table rows (one per line: <code>Display Label</code> or <code>Display Label | /tenders?category=Civil</code>)</span>
+    <textarea name="<%= namePrefix %>ItemsText" rows="4" maxlength="12000" placeholder="Civil Works | /tenders?category=Civil+Works&#10;Water Supply | /tenders?category=Water+Supply"><%= card.itemsText || '' %></textarea>
+  </label>
+</fieldset>

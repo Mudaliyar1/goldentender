@@ -13,29 +13,34 @@ const feature = (key, label, description, href, { defaultRoles = [], section = '
 });
 export const permissionGroups = [
   { title: 'Tender operations', features: [
-    feature('tenders', 'Tender register', 'View, create, edit, publish and manage tender documents.', '/admin/tenders', { defaultRoles: operations, section: 'Operations', navLabel: 'Tenders', extraLinks: [{ label: 'Old tenders', href: '/admin/tenders?lifecycle=old', variant: 'old' }] }),
-    feature('imports', 'Imports and exports', 'Import tender files and export tender records.', '/admin/imports', { defaultRoles: operations, section: 'Operations', navLabel: 'Imports' }),
-    feature('directory', 'Directory', 'Manage directory entries.', '/admin/directory', { defaultRoles: operations, section: 'Operations' }),
-    feature('depts', 'Departments', 'Manage tender departments.', '/admin/depts', { defaultRoles: operations, section: 'Operations', navLabel: 'Depts' }),
-    feature('categories', 'Categories', 'Manage tender categories and subcategories.', '/admin/categories', { defaultRoles: operations, section: 'Operations' }),
+    feature('tenders', 'Tender register', 'View, create, edit, publish and manage tender documents.', '/admin/tenders', { defaultRoles: operations, section: 'Tenders & Catalog', navLabel: 'Tenders', extraLinks: [{ label: 'Old tenders', href: '/admin/tenders?lifecycle=old', variant: 'old' }] }),
+    feature('imports', 'Imports and exports', 'Import tender files and export tender records.', '/admin/imports', { defaultRoles: operations, section: 'Tenders & Catalog', navLabel: 'Imports' }),
+    feature('directory', 'Directory', 'Manage directory entries.', '/admin/directory', { defaultRoles: operations, section: 'Tenders & Catalog' }),
+    feature('depts', 'Departments', 'Manage tender departments.', '/admin/depts', { defaultRoles: operations, section: 'Tenders & Catalog', navLabel: 'Depts' }),
+    feature('categories', 'Categories', 'Manage tender categories and subcategories.', '/admin/categories', { defaultRoles: operations, section: 'Tenders & Catalog' }),
   ] },
   { title: 'Customer and sales operations', features: [
-    feature('enquiries', 'Enquiries', 'View, assign, update and manage contact and callback requests.', '/admin/enquiries', { defaultRoles: operations, section: 'Operations' }),
-    feature('client-submit', 'Manage clients', 'Submit and manage their own client onboarding requests.', '/staff/clients', { defaultRoles: [...operations, 'salesman'], section: 'Operations' }),
-    feature('client-review', 'Client requests', 'Review and approve or reject client onboarding requests.', '/admin/client-requests', { defaultRoles: administrators }),
-    feature('salesmen', 'Salesmen', 'Create salesmen and view their activity.', '/admin/salesmen', { defaultRoles: administrators }),
+    feature('enquiries', 'Enquiries', 'View, assign, update and manage contact and callback requests.', '/admin/enquiries', { defaultRoles: operations, section: 'Sales & Clients' }),
+    feature('client-submit', 'Manage clients', 'Submit and manage their own client onboarding requests.', '/staff/clients', { defaultRoles: [...operations, 'salesman'], section: 'Sales & Clients' }),
+    feature('client-review', 'Client requests', 'Review and approve or reject client onboarding requests.', '/admin/client-requests', { defaultRoles: administrators, section: 'Sales & Clients' }),
+    feature('salesmen', 'Salesmen', 'Create salesmen and view their activity.', '/admin/salesmen', { defaultRoles: administrators, section: 'Sales & Clients' }),
   ] },
-  { title: 'Administration', features: [
-    feature('accounts', 'Accounts', 'View and manage customer accounts.', '/admin/accounts', { defaultRoles: administrators }),
-    feature('team', 'Staff access', 'Manage eligible staff accounts within the role hierarchy.', '/admin/team', { defaultRoles: administrators }),
-    feature('attendance', 'Attendance management', 'View company attendance and employee work-hour records.', '/admin/attendance', { defaultRoles: administrators, navLabel: 'Employee attendance' }),
-    feature('attendance-shifts', 'Shifts and lunch breaks', 'Create, edit and assign employee shifts and scheduled lunch breaks.', '/admin/attendance/shifts'),
-    feature('attendance-settings', 'Attendance settings', 'Configure working days, holidays, work targets and the offline timeout.', '/admin/attendance/settings'),
-    feature('content', 'Public content', 'Edit and publish general website content.', '/admin/content', { defaultRoles: administrators }),
-    feature('services', 'Services page', 'Edit, reorder and publish website service cards.', '/admin/services'),
-    feature('audit', 'Audit history', 'View the administrative audit register.', '/admin/audit', { defaultRoles: administrators }),
-    feature('settings', 'Website settings', 'Manage branding, contact settings and maintenance.', '/admin/settings', { defaultRoles: administrators }),
-    feature('storage', 'Storage overview', 'View live database and Cloudinary media storage usage. Data cleanup and capacity changes require Super Admin access.', '/admin/storage', { navLabel: 'Storage', extraLinks: [{ label: 'Cloudinary storage', href: '/admin/storage/cloudinary' }] }),
+  { title: 'Team and attendance', features: [
+    feature('accounts', 'Accounts', 'View and manage customer accounts.', '/admin/accounts', { defaultRoles: administrators, section: 'Team & Attendance' }),
+    feature('team', 'Staff access', 'Manage eligible staff accounts within the role hierarchy.', '/admin/team', { defaultRoles: administrators, section: 'Team & Attendance' }),
+    feature('attendance', 'Attendance management', 'View company attendance and employee work-hour records.', '/admin/attendance', { defaultRoles: administrators, section: 'Team & Attendance', navLabel: 'Employee attendance' }),
+    feature('attendance-shifts', 'Shifts and lunch breaks', 'Create, edit and assign employee shifts and scheduled lunch breaks.', '/admin/attendance/shifts', { section: 'Team & Attendance' }),
+    feature('attendance-settings', 'Attendance settings', 'Configure working days, holidays, work targets and the offline timeout.', '/admin/attendance/settings', { section: 'Team & Attendance' }),
+  ] },
+  { title: 'Website and content', features: [
+    feature('content', 'Public content', 'Edit and publish general website content and FAQ.', '/admin/content', { defaultRoles: administrators, section: 'Website & Content' }),
+    feature('explore', 'Explore opportunities', 'Customize homepage Explore Opportunities heading, cards, and scrollable rows.', '/admin/sections?tab=explore', { section: 'Website & Content', navLabel: 'Website sections' }),
+    feature('services', 'Services page', 'Edit, reorder and publish website service cards.', '/admin/sections?tab=services', { section: 'Website & Content', navLabel: 'Website sections' }),
+    feature('settings', 'Website settings', 'Manage branding, contact settings and maintenance.', '/admin/settings', { defaultRoles: administrators, section: 'Website & Content' }),
+  ] },
+  { title: 'System and storage', features: [
+    feature('storage', 'Storage overview', 'View live database and Cloudinary media storage usage. Data cleanup and capacity changes require Super Admin access.', '/admin/storage', { section: 'System & Storage', navLabel: 'Storage' }),
+    feature('audit', 'Audit history', 'View the administrative audit register.', '/admin/audit', { defaultRoles: administrators, section: 'System & Storage' }),
   ] },
 ];
 const workspaceFeatures = permissionGroups.flatMap(group => group.features);
@@ -74,15 +79,25 @@ export function can(user, permission) {
 }
 export function workspaceNavigation(user, path = '', oldView = false) {
   const route = link => link.href.split('?')[0];
+  const normalizedPath = ['/admin/explore', '/admin/services'].includes(path) ? '/admin/sections' : path;
   const matched = workspaceFeatures.flatMap(feature => feature.links.map(route))
-    .filter(href => path === href || path.startsWith(href + '/')).sort((a, b) => b.length - a.length)[0];
+    .filter(href => normalizedPath === href || normalizedPath.startsWith(href + '/')).sort((a, b) => b.length - a.length)[0];
   const visible = workspaceFeatures.filter(feature => can(user, feature.key));
-  return [...new Set(workspaceFeatures.map(feature => feature.section))].map(section => ({
-    title: section,
-    links: visible.filter(feature => feature.section === section).flatMap(feature => feature.links.map(link => ({
-      ...link, active: route(link) === matched && (link.variant === 'old' ? oldView : !oldView || !feature.links.some(item => item.variant === 'old')),
-    }))),
-  })).filter(group => group.links.length);
+  return [...new Set(workspaceFeatures.map(feature => feature.section))].map(section => {
+    const seen = new Set();
+    const links = visible.filter(feature => feature.section === section).flatMap(feature => feature.links)
+      .filter(link => {
+        const key = `${route(link)}:${link.variant || ''}`;
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      })
+      .map(link => ({
+        ...link,
+        active: route(link) === matched && (link.variant === 'old' ? oldView : !oldView || !visible.some(f => f.links.some(item => item.variant === 'old' && route(item) === route(link)))),
+      }));
+    return { title: section, links };
+  }).filter(group => group.links.length);
 }
 export const isStaff = (user) => can(user, 'staff');
 export const staffProfile = (user) => isStaff(user) ? staffProfiles[user.role] : undefined;

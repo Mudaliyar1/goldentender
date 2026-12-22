@@ -150,7 +150,10 @@ export function createApp(config, options = {}) {
       && !['/robots.txt', '/sitemap.xml', '/sitemap.txt', '/llms.txt', '/llms-full.txt'].includes(req.path);
     return browserPage ? pageLimit(req, res, next) : next();
   });
-  app.use(express.urlencoded({ extended: false, limit: '48kb', parameterLimit: 150 }));
+  app.use((req, res, next) => {
+    const richForm = req.method === 'POST' && /^\/admin\/(?:explore|services|sections)\/?$/i.test(req.path);
+    return express.urlencoded({ extended: false, limit: richForm ? '512kb' : '48kb', parameterLimit: richForm ? 5000 : 150 })(req, res, next);
+  });
   const store = options.store || MongoStore.create({ client: mongoose.connection.getClient(), dbName: config.database,
     collectionName: 'sessions', ttl: 60 * 60 * 12, autoRemove: config.production ? 'disabled' : 'native' });
   store.on('error', () => console.error('Session store error'));

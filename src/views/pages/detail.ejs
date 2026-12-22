@@ -13,8 +13,13 @@
           <% if (tender.demo) { %><span class="demo-label">Fictional demo</span><% } %>
         </div>
         <h1><%= tender.title %></h1>
-        <p class="notice-authority"><%= tender.authority || 'Issuing authority not specified' %><% if (location) { %><span class="notice-location"><%= location %></span><% } %></p>
-        <% if (tender.department || tender.category || tender.type) { %><ul class="notice-classification" aria-label="Tender classification"><% for (const value of [tender.department, tender.category, tender.type].filter(Boolean)) { %><li><%= value %></li><% } %></ul><% } %>
+        <p class="notice-authority"><span><strong>Issuing authority:</strong> <%= tender.authority || 'Not specified' %></span><% if (location) { %><span class="notice-location"><strong>Location:</strong> <%= location %></span><% } %></p>
+        <% if (tender.department || tender.category || tender.subcategory || tender.type) { %><ul class="notice-classification" aria-label="Tender classification">
+          <% if (tender.department) { %><li><strong>Department:</strong> <%= tender.department %></li><% } %>
+          <% if (tender.category) { %><li><strong>Category:</strong> <%= tender.category %></li><% } %>
+          <% if (tender.subcategory) { %><li><strong>Subcategory:</strong> <%= tender.subcategory %></li><% } %>
+          <% if (tender.type) { %><li><strong>Tender type:</strong> <%= tender.type %></li><% } %>
+        </ul><% } %>
       </div>
       <div class="notice-header-actions"><%- include('../partials/save-tender') %><a class="button" href="#documents">Documents (<%= attachments.length %>)</a></div>
     </div>
@@ -66,7 +71,7 @@
         <div><dt>Status</dt><dd><span class="tender-status status-<%= tender.status %>"><%= tender.status %></span></dd></div>
         <div><dt>Published on <%= site.siteName %></dt><dd><% if (tender.publishedAt) { %><time datetime="<%= tender.publishedAt.toISOString() %>"><%= formatDate(tender.publishedAt) %></time><% } else { %>Not specified<% } %></dd></div>
       </dl>
-      <% if (browseLinks.length) { %><div class="notice-related"><h3>Browse related tenders</h3><nav aria-label="Related tender listings"><% for (const entry of browseLinks) { %><a href="<%= entry.href %>"><%= entry.name %> <span aria-hidden="true">→</span></a><% } %></nav></div><% } %>
+      <% if (browseLinks.length) { %><div class="notice-related"><h3>Browse related tenders</h3><nav aria-label="Related tender listings"><% for (const entry of browseLinks) { %><a href="<%= entry.href %>"><span><strong><%= entry.label %>:</strong> <%= entry.name %></span> <span aria-hidden="true">→</span></a><% } %></nav></div><% } %>
     </aside>
   </div>
 </div>

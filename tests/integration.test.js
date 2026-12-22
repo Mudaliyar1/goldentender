@@ -1686,7 +1686,10 @@ test('redesigned homepage, expanded about us, and dpdp act policy page render cl
   assert.match(home.text, /Ready to win your next tender\?/);
   assert.match(home.text, /Request a free callback/);
   assert.match(home.text, /Chat on WhatsApp/);
-  assert.doesNotMatch(home.text, /What is EMD\?/);
+  assert.match(home.text, /class="shell home-faq home-section"/);
+  assert.match(home.text, /What is a tender\?/);
+  assert.match(home.text, /What is EMD\?/);
+  assert.match(home.text, /"@type":"FAQPage"/);
   assert.doesNotMatch(home.text, /home-testimonials/);
   assert.doesNotMatch(home.text, /Privacy standard|DPDP Act, 2023 Compliance/);
   assert.match(home.text, /href="\/dpdp-policy"/);
@@ -2687,4 +2690,141 @@ test('excel import automatically adds new depts into dept management and links t
   const deptsPage = await staffAgent.get('/admin/depts').expect(200);
   assert.match(deptsPage.text, /CPWD Excel Dept/);
   assert.match(deptsPage.text, /RailTel Excel Dept/);
+});
+
+test('tender details display clear field labels and super admin manages dynamic scrollable Explore cards', async (t) => {
+  const app = createApp({ ...runtime.config, indexing: true }, { store: new MemoryStore() });
+  const rootAgent = request.agent(app);
+  const adminAgent = request.agent(app);
+  const superAdmin = await testUser('explore-root@example.org', 'superadmin');
+  const admin = await testUser('explore-admin@example.org', 'admin');
+  await login(rootAgent, superAdmin.email);
+  await login(adminAgent, admin.email);
+
+  const tender = await Tender.create({
+    title: 'Label Verification Water Supply Notice',
+    slug: 'label-verification-water-supply',
+    reference: 'LBL-101',
+    authority: 'Maharashtra PWD',
+    department: 'GeM',
+    category: 'Civil Works',
+    subcategory: 'Water Supply',
+    type: 'Open Tender',
+    state: 'Maharashtra',
+    city: 'Pune',
+    noticeDate: new Date().toISOString(),
+    closingDate: new Date(Date.now() + 7 * 86400_000).toISOString(),
+    publishedAt: new Date(),
+    publication: 'published',
+    status: 'open',
+  });
+  t.after(async () => {
+    await Tender.deleteOne({ _id: tender._id });
+    await Content.deleteOne({ slug: 'homepage-explore' });
+  });
+
+  // 1. Detail page displays explicit labels on top meta row, classification list, and sidebar related links.
+  const detail = await request(app).get(`/tenders/${tender.slug}`).expect(200);
+  assert.match(detail.text, /<strong>Issuing authority:<\/strong> Maharashtra PWD/);
+  assert.match(detail.text, /<strong>Location:<\/strong> Pune, Maharashtra/);
+  assert.match(detail.text, /<strong>Department:<\/strong> GeM/);
+  assert.match(detail.text, /<strong>Category:<\/strong> Civil Works/);
+  assert.match(detail.text, /<strong>Subcategory:<\/strong> Water Supply/);
+  assert.match(detail.text, /<strong>Tender type:<\/strong> Open Tender/);
+  assert.match(detail.text, /<strong>State:<\/strong> Maharashtra/);
+  assert.match(detail.text, /<strong>City or district:<\/strong> Pune/);
+
+  // 2. Non-permitted admin cannot access /admin/explore; superadmin can customize heading, paragraph, cards & rows.
+  await adminAgent.get('/admin/explore').expect(403);
+  await rootAgent.get('/admin/explore').expect(200).expect(/Explore opportunities/);
+
+  await post(rootAgent, '/admin/explore', '/admin/explore', {
+    revision: '0',
+    heading: 'Browse active sectors',
+    intro: 'Scroll through live tenders by department, state or custom track.',
+    ctaLabel: 'Explore all notices',
+    ctaHref: '/tenders',
+    cardTitle: ['By category', 'By state', 'Special procurement tracks'],
+    cardSource: ['auto_category', 'auto_state', 'manual'],
+    cardLimit: ['20', '20', '20'],
+    cardItemsText: ['', '', 'Metro Rail Works | /tenders?q=Metro\nSmart Grid Meters | /tenders?q=Meter'],
+    action: 'publish',
+  });
+
+  const home = await request(app).get('/').expect(200);
+  assert.match(home.text, /Browse active sectors/);
+  assert.match(home.text, /Scroll through live tenders by department, state or custom track\./);
+  assert.match(home.text, /Special procurement tracks/);
+  assert.match(home.text, /Metro Rail Works/);
+  assert.match(home.text, /Smart Grid Meters/);
+  assert.match(home.text, /class="home-directory-list" data-auto-scroll/);
+  assert.doesNotMatch(home.text, /home-directory-count/);
+  assert.ok(await Audit.exists({ action: 'explore.published' }));
+
+  // 3. Unified tabbed /admin/sections supports >12 Explore cards, >12 Service cards, and FAQ editing.
+  t.after(async () => {
+    await Content.deleteMany({ slug: { $in: ['services', 'homepage-faq'] } });
+  });
+  await rootAgent.get('/admin/sections?tab=explore').expect(200).expect(/Services page/).expect(/FAQ section/);
+  const manyExplore = Array.from({ length: 15 }, (_, i) => `Sector Group ${i + 1}`);
+  await post(rootAgent, '/admin/sections?tab=explore', '/admin/sections', {
+    tab: 'explore',
+    revision: '1',
+    heading: 'Browse active sectors',
+    intro: 'All custom groups.',
+    ctaLabel: 'Search tenders',
+    ctaHref: '/tenders',
+    cardTitle: manyExplore,
+    cardSource: manyExplore.map(() => 'manual'),
+    cardLimit: manyExplore.map(() => '20'),
+    cardItemsText: manyExplore.map((name) => `${name} Item | /tenders?q=${encodeURIComponent(name)}`),
+    action: 'publish',
+  });
+  const homeMany = await request(app).get('/').expect(200);
+  assert.match(homeMany.text, /Sector Group 15/);
+
+  const manyServices = Array.from({ length: 15 }, (_, i) => `Service Tier ${i + 1}`);
+  await post(rootAgent, '/admin/sections?tab=services', '/admin/sections', {
+    tab: 'services',
+    revision: '0',
+    heading: 'Expanded support plans',
+    intro: 'Unlimited service cards supported.',
+    cardsHeading: 'All services',
+    cardTitle: manyServices,
+    cardDescription: manyServices.map((name) => `Details for ${name}.`),
+    cardLabel: manyServices.map(() => ''),
+    cardHref: manyServices.map(() => ''),
+    exploreHeading: 'Explore tender sectors from services',
+    exploreIntro: 'Scroll through active procurement sectors.',
+    exploreCardTitle: ['Live Categories', 'Curated Service Portals'],
+    exploreCardSource: ['auto_category', 'manual'],
+    exploreCardLimit: ['20', '20'],
+    exploreCardItemsText: ['', 'GeM Onboarding | /tenders?department=GeM\nMSME Exemption | /tenders?q=MSME'],
+    calloutHeading: 'Help',
+    calloutText: 'Ask our team.',
+    calloutLabel: 'Contact',
+    calloutHref: '/contact',
+    action: 'publish',
+  });
+  const servicesLive = await request(app).get('/services').expect(200);
+  assert.match(servicesLive.text, /Service Tier 15/);
+  assert.match(servicesLive.text, /Explore tender sectors from services/);
+  assert.match(servicesLive.text, /Curated Service Portals/);
+  assert.match(servicesLive.text, /GeM Onboarding/);
+  assert.match(servicesLive.text, /class="home-directory-list" data-auto-scroll/);
+  assert.ok(servicesLive.text.indexOf('All services') < servicesLive.text.indexOf('Explore tender sectors from services'));
+
+  await post(rootAgent, '/admin/sections?tab=faq', '/admin/sections', {
+    tab: 'faq',
+    revision: '0',
+    heading: 'Bidder FAQ',
+    intro: 'Quick answers before bidding.',
+    cardTitle: ['Is GST registration needed?'],
+    cardText: ['Most government tenders require GST registration where applicable.'],
+    cardLabel: ['Ask our team'],
+    cardHref: ['/contact'],
+    action: 'publish',
+  });
+  await request(app).get('/').expect(200).expect(/Bidder FAQ/).expect(/Is GST registration needed\?/);
+  await request(app).get('/help').expect(200).expect(/Is GST registration needed\?/);
 });

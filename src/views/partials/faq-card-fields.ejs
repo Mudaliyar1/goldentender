@@ -1,0 +1,14 @@
+<fieldset class="service-editor-card" data-service-card>
+  <legend>FAQ item <span data-service-number><%= number %></span></legend>
+  <div class="service-card-editor-actions">
+    <button class="button secondary button-sm" type="button" data-service-move="up">Move up</button>
+    <button class="button secondary button-sm" type="button" data-service-move="down">Move down</button>
+    <button class="button secondary button-sm danger-text" type="button" data-service-remove>Remove FAQ</button>
+  </div>
+  <label><span>Question</span><input name="cardTitle" maxlength="200" value="<%= card.title %>" placeholder="e.g. What is EMD?" required></label>
+  <label><span>Answer</span><textarea name="cardText" rows="3" maxlength="2000" required><%= card.text %></textarea></label>
+  <div class="settings-grid">
+    <label><span>Link label (optional)</span><input name="cardLabel" maxlength="70" value="<%= card.link || '' %>" placeholder="Search published tenders"></label>
+    <label><span>Link URL (optional)</span><input name="cardHref" maxlength="500" value="<%= card.href || '' %>" placeholder="/tenders or https://..."></label>
+  </div>
+</fieldset>

@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { setInterval, clearInterval } from 'node:timers';
+import { setTimeout as delay } from 'node:timers/promises';
 import cloudinary from 'cloudinary';
 import mongoose from 'mongoose';
 import { Attachment, BrandingVersion, Content, MediaAsset, SiteSettings } from './db.js';
@@ -39,9 +40,29 @@ export function cloudinaryProvider(credentials) {
       const url = api.utils.private_download_url(asset.publicId, asset.resourceType === 'raw' ? '' : asset.format, {
         ...options, resource_type: asset.resourceType, type: 'authenticated', expires_at: Math.floor(Date.now() / 1000) + 600,
       });
-      const response = await fetch(url, { signal: AbortSignal.timeout(10 * 60_000) });
-      if (!response.ok || !response.body) throw new Error('Cloudinary media could not be retrieved.');
-      return Readable.fromWeb(response.body);
+      let lastError;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          const response = await fetch(url, { signal: AbortSignal.timeout(10 * 60_000) });
+          if (response.ok && response.body) return Readable.fromWeb(response.body);
+          const cldError = response.headers.get('x-cld-error') || '';
+          const message = `Cloudinary media HTTP ${response.status}${cldError ? `: ${cldError}` : ''}`;
+          if ((response.status === 429 || response.status >= 500) && attempt === 0) {
+            lastError = new Error(message);
+            await delay(300);
+            continue;
+          }
+          throw new Error(message);
+        } catch (error) {
+          lastError = error;
+          if (attempt === 0 && error.name !== 'AbortError' && !String(error.message).startsWith('Cloudinary media HTTP 40')) {
+            await delay(300);
+            continue;
+          }
+          throw error;
+        }
+      }
+      throw lastError || new Error('Cloudinary media could not be retrieved.');
     },
     async remove(asset) {
       const result = await api.uploader.destroy(asset.publicId, { ...options, resource_type: asset.resourceType, type: 'authenticated', invalidate: true, timeout: 60_000 });

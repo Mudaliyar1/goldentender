@@ -74,19 +74,19 @@
     </ol>
   </section>
 
-  <% if (discoveryGroups.length) { %>
-  <section class="shell home-discovery home-section" aria-labelledby="discovery-heading">
+  <% if (explore?.cards?.length) { %>
+  <section class="shell home-discovery home-section" aria-labelledby="discovery-heading" data-live-region="home-explore" data-live-signature="<%= [explore.heading, explore.intro, explore.ctaLabel, explore.ctaHref, ...explore.cards.map(c => `${c.title}:${c.items.map(i => `${i.name}=${i.href}`).join(',')}`)].join('|') %>">
     <div class="home-section-heading">
-      <div><h2 id="discovery-heading">Explore opportunities</h2><p>Find published tenders in the sectors and regions that matter to you.</p></div>
-      <a href="/tenders" class="home-section-link">Search all tenders <span aria-hidden="true">&#8594;</span></a>
+      <div><h2 id="discovery-heading"><%= explore.heading %></h2><p><%= explore.intro %></p></div>
+      <a href="<%= explore.ctaHref %>" class="home-section-link"><%= explore.ctaLabel %> <span aria-hidden="true">&#8594;</span></a>
     </div>
     <div class="home-directory-grid">
-      <% for (const group of discoveryGroups) { %>
+      <% for (const card of explore.cards) { %>
         <div class="home-directory">
-          <div class="home-directory-heading"><h3><%= group.kind === 'category' ? 'By category' : 'By state' %></h3></div>
-          <ul>
-            <% for (const entry of group.values) { %>
-              <li><a href="<%= searchUrl({ [group.kind]: entry.name }) %>"><strong><%= entry.name %></strong><span class="home-directory-count"><%= entry.count.toLocaleString('en-IN') %> <%= entry.count === 1 ? 'notice' : 'notices' %></span><span class="home-directory-arrow" aria-hidden="true">&#8250;</span></a></li>
+          <div class="home-directory-heading"><h3><%= card.title %></h3></div>
+          <ul class="home-directory-list" data-auto-scroll>
+            <% for (const entry of card.items) { %>
+              <li><a href="<%= entry.href %>"><strong><%= entry.name %></strong><span class="home-directory-arrow" aria-hidden="true">&#8250;</span></a></li>
             <% } %>
           </ul>
         </div>
@@ -107,6 +107,31 @@
       </div>
     </div>
   </section>
+
+  <% if (faq?.items?.length) { %>
+  <section class="shell home-faq home-section" aria-labelledby="home-faq-heading">
+    <div class="home-faq-container">
+      <div class="home-faq-header">
+        <h2 id="home-faq-heading"><%= faq.heading %></h2>
+        <% if (faq.intro) { %><p><%= faq.intro %></p><% } %>
+      </div>
+      <div class="help-accordion">
+        <% for (const [index, guide] of faq.items.entries()) { %>
+          <details class="help-question" <%= index === 0 ? 'open' : '' %>>
+            <summary><span><%= guide.title %></span><span class="help-toggle" aria-hidden="true"></span></summary>
+            <div class="help-answer">
+              <p><%= guide.text %></p>
+              <% if (guide.href && guide.link) { %><a class="help-answer-link" href="<%= guide.href %>"><%= guide.link %> <span aria-hidden="true">&#8594;</span></a><% } %>
+            </div>
+          </details>
+        <% } %>
+      </div>
+      <div class="home-faq-footer">
+        <a href="/help" class="home-section-link">View Help &amp; FAQ <span aria-hidden="true">&#8594;</span></a>
+      </div>
+    </div>
+  </section>
+  <% } %>
 
   <section class="shell home-support-section home-section" aria-labelledby="support-heading">
     <div class="home-support">

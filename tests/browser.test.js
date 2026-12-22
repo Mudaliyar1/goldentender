@@ -325,7 +325,8 @@ test('desktop and mobile discovery, responsive navigation, saving and dashboard'
         await workspace.locator('.attendance-calendar').screenshot({ path: 'var/screens/attendance-calendar-1280.png' });
         await activeContext.close();
         await workspace.setViewportSize({ width: 1280, height: 900 });
-        await workspace.getByRole('navigation', { name: 'Workspace' }).getByRole('link', { name: 'Services page' }).click();
+        await workspace.getByRole('navigation', { name: 'Workspace' }).getByRole('link', { name: 'Website sections' }).click();
+        await workspace.getByRole('navigation', { name: 'Website sections' }).getByRole('link', { name: 'Services page' }).click();
         await workspace.getByLabel('Hero heading', { exact: true }).fill('Browser service page');
         const serviceCards = workspace.locator('[data-service-list] [data-service-card]');
         await serviceCards.first().getByRole('button', { name: 'Remove card' }).click();

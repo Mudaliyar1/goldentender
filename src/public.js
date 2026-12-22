@@ -3,6 +3,8 @@ import { z } from 'zod';
 import { Attachment, Content, Directory, Enquiry, Tender } from './db.js';
 import { contentTitles, parseTestimonials, reservedContentSlugs } from './admin.js';
 import { readServices } from './services.js';
+import { readExploreConfig, resolveExploreCards } from './explore.js';
+import { readFaq } from './faq.js';
 import { emailField, nameField } from './auth.js';
 import { can, objectId } from './security.js';
 import { guard } from './traffic.js';
@@ -11,7 +13,6 @@ import { attachmentFields, formatAttachmentSize, sendAttachment, sendContentMedi
 import { markdownToPlainText, renderMarkdown } from './markdown.js';
 import { createSeo, geoMeta, seoScope } from './seo.js';
 
-const homeDirectory = ['category', 'state'];
 const parentField = { city: 'state', subcategory: 'category' };
 const homeCrumb = { href: '/', name: 'Home' };
 const tenderCrumb = { href: '/tenders', name: 'Tenders' };
@@ -100,16 +101,6 @@ function homeSearchHint(value) {
 }
 const parsePageNumber = (value) => typeof value === 'string' && /^[1-9]\d{0,3}$/.test(value) ? Math.min(200, Number(value)) : 1;
 
-async function homeGroups(visibility) {
-  return Promise.all(homeDirectory.map(async kind => {
-    const values = await Tender.aggregate([
-      { $match: { ...visibility, [kind]: { $type: 'string', $ne: '' } } },
-      { $group: { _id: '$' + kind, count: { $sum: 1 } } }, { $sort: { count: -1, _id: 1 } }, { $limit: 4 },
-    ]).option({ maxTimeMS: 3000 });
-    return { kind, values: values.map(({ _id: name, count }) => ({ name, count })) };
-  }));
-}
-
 async function homeTenderStats(now, production) {
   const knownValue = { $and: [{ $eq: ['$value.currency', 'INR'] }, { $isNumber: '$value.minor' }, { $gte: ['$value.minor', 0] }] };
   const [stats] = await Tender.aggregate([
@@ -134,7 +125,7 @@ function relatedTenderLinks(tender, record) {
       const parent = parentField[field];
       const filters = { [field]: tender[field] };
       if (parent && tender[parent] && tender[parent] === record[parent]) filters[parent] = tender[parent];
-      return { name: tender[field], href: searchUrl(filters) };
+      return { label: textFilters[field] || field, name: tender[field], href: searchUrl(filters) };
     });
 }
 
@@ -167,12 +158,14 @@ export function publicRouter(config) {
     const closingWindowMs = res.locals.site?.closingSoonMs || 48 * 3_600_000;
     const homeScope = { ...scope, ...closingSoonScope(now, closingWindowMs) };
     const page = parsePageNumber(req.query.page);
-    const [notices, totalCount, groups, stats, testimonialContent] = await Promise.all([
+    const exploreConfig = await readExploreConfig();
+    const [notices, totalCount, exploreCards, stats, testimonialContent, faq] = await Promise.all([
       Tender.find(homeScope, listFields).sort({ closingAt: 1, publishedAt: -1, _id: -1 }).skip((page - 1) * homePageSize).limit(homePageSize).lean(),
       Tender.countDocuments(homeScope).maxTimeMS(3000),
-      homeGroups(scope),
+      resolveExploreCards(exploreConfig, scope),
       homeTenderStats(now, config.production),
       Content.findOne({ slug: 'homepage-testimonials', publishedAt: { $ne: null } }, 'title body').lean(),
+      readFaq(),
     ]);
     const pages = Math.min(200, Math.ceil(totalCount / homePageSize));
     const pager = pages > 1 || page > 1 ? {
@@ -181,14 +174,24 @@ export function publicRouter(config) {
     } : null;
     const publicNotices = notices.map(publicNotice);
     const suggestionPhrases = [...new Set([
-      ...(groups[0]?.values || []).map(category => category.name),
+      ...(exploreCards[0]?.items || []).map(entry => entry.name),
       ...publicNotices.map(record => record.title),
     ].filter(Boolean).map(homeSearchHint).filter(Boolean))];
     suggestionPhrases.sort((first, second) => Number(second.includes(' ')) - Number(first.includes(' ')));
     res.page('home', { title: 'Find tenders in India', description: 'Search Indian tender notices by keyword, reference, location or issuing authority.',
       canonical: '/', index: indexed(req), notices: publicNotices,
-      suggestionPhrases, pager, stats, discoveryGroups: groups.filter(group => group.values.length),
-      testimonials: parseTestimonials(testimonialContent?.body) || [], testimonialTitle: testimonialContent?.title || 'Customer testimonials', section: 'home' });
+      suggestionPhrases, pager, stats, explore: { ...exploreConfig, cards: exploreCards }, faq,
+      testimonials: parseTestimonials(testimonialContent?.body) || [], testimonialTitle: testimonialContent?.title || 'Customer testimonials',
+      jsonLd: faq?.items?.length ? {
+        '@type': 'FAQPage',
+        name: faq.heading,
+        mainEntity: faq.items.map((item) => ({
+          '@type': 'Question',
+          name: item.title,
+          acceptedAnswer: { '@type': 'Answer', text: item.text },
+        })),
+      } : null,
+      section: 'home' });
   });
   router.get('/api/tender-suggestions', guard('SEARCH'), async (req, res) => {
     const q = clean(req.query.q, 80);
@@ -301,18 +304,25 @@ export function publicRouter(config) {
 
   router.get('/services', async (req, res) => {
     const services = await readServices();
+    const scope = { ...visibility(), deletedAt: null };
+    const exploreCards = services.exploreCards?.length
+      ? await resolveExploreCards({ cards: services.exploreCards }, scope)
+      : [];
     res.page('services', { title: 'Services', description: services.intro.replace(/\s+/g, ' ').slice(0, 160),
-      canonical: '/services', index: indexed(req), section: 'services', services,
+      canonical: '/services', index: indexed(req), section: 'services', services, exploreCards,
       breadcrumbs: [homeCrumb, { href: '/services', name: 'Services' }] });
   });
   for (const [slug, defaultTitle] of Object.entries(contentTitles)) {
     router.get(`/${slug}`, async (req, res) => {
-      const content = await Content.findOne({ slug, publishedAt: { $ne: null } }, 'title body format seoTitle seoDescription media publishedAt updatedAt').lean();
+      const [content, liveFaq] = await Promise.all([
+        Content.findOne({ slug, publishedAt: { $ne: null } }, 'title body format seoTitle seoDescription media publishedAt updatedAt').lean(),
+        slug === 'help' ? readFaq() : Promise.resolve(null),
+      ]);
       const body = content?.body || contentDefaults[slug] || 'This policy is awaiting approval and publication.';
       const useMarkdown = Boolean(content?.body) && content?.format !== 'text';
       const bodyHtml = useMarkdown ? renderMarkdown(body) : '';
       const media = content?.media || [];
-      const sections = contentSections[slug] || [];
+      const sections = slug === 'help' ? (liveFaq?.items || guides) : (contentSections[slug] || []);
       const pageHeading = content?.title || defaultTitle;
       const seoTitle = content?.seoTitle || pageHeading;
       const description = content?.seoDescription || markdownToPlainText(body).slice(0, 160);
