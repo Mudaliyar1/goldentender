@@ -361,17 +361,12 @@
     <input type="hidden" name="revision" value="<%= values.revision %>">
     <section class="workspace-panel settings-block gradient-settings" aria-labelledby="gradient-settings-title">
       <div class="branding-section-heading">
-        <div><h2 id="gradient-settings-title">Website gradients</h2><p class="muted">Customize each surface independently with a live preview. Choose a gradient, solid color or liquid glass effect.</p></div>
+        <div><h2 id="gradient-settings-title">Website gradients</h2><p class="muted">Customize each surface with a live preview. Restore clean backgrounds to return cards and hero sections to solid defaults.</p></div>
         <a class="button secondary button-sm" href="/" target="_blank" rel="noopener">Preview website ↗</a>
-      </div>
-      <div class="glass-preset-banner">
-        <div><strong>Amber glass for cards</strong><p>Apply coordinated glass finishes to tender, pricing, testimonial, service and information cards. Save to publish.</p></div>
-        <button type="button" class="button secondary" data-apply-glass-preset>Apply glass preset to cards</button>
-        <span class="glass-preset-status" role="status" data-glass-preset-status></span>
       </div>
       <div class="gradient-editor-grid">
         <% for (const [index, group] of gradientGroups.entries()) { const config = values.gradients[group.key]; %>
-          <details class="gradient-editor-card" data-gradient-card="<%= group.key %>" <% if (glassCardPresets[group.key]) { %>data-glass-preset="<%= JSON.stringify(glassCardPresets[group.key]) %>"<% } %> data-gradient-default-start="<%= group.defaults.start %>" data-gradient-default-end="<%= group.defaults.end %>" data-gradient-default-angle="<%= group.defaults.angle %>" <%= index === 0 || errors[group.key] ? 'open' : '' %>>
+          <details class="gradient-editor-card" data-gradient-card="<%= group.key %>" data-gradient-default-type="<%= group.defaults.type %>" data-gradient-default-start="<%= group.defaults.start %>" data-gradient-default-end="<%= group.defaults.end %>" data-gradient-default-angle="<%= group.defaults.angle %>" <%= index === 0 || errors[group.key] ? 'open' : '' %>>
             <summary>
               <span class="gradient-editor-label"><strong><%= group.title %></strong><small><%= group.description %></small></span>
               <span class="gradient-swatch" data-gradient-preview aria-hidden="true"></span>
@@ -400,7 +395,6 @@
                 <small>Glass is most visible over a varied background. Blur affects the content behind the surface.</small>
               </div>
               <div class="workspace-actions">
-                <% if (glassCardPresets[group.key]) { %><button type="button" class="button secondary button-sm" data-apply-card-glass>Apply glass preset</button><% } %>
                 <button type="button" class="button secondary button-sm" data-gradient-reset>Reset this card</button></div>
               <% if (errors[group.key]) { %><p class="field-error"><%= errors[group.key] %></p><% } %>
             </div>
@@ -409,7 +403,7 @@
       </div>
       <div class="publication-actions">
         <button class="button" type="submit">Save &amp; apply gradients</button>
-        <button class="button secondary" type="submit" formaction="/admin/settings/gradients/reset" formnovalidate>Restore default gradients</button>
+        <button class="button secondary" type="submit" formaction="/admin/settings/gradients/reset" formnovalidate>Restore clean backgrounds</button>
       </div>
     </section>
   </form>

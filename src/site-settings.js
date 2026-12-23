@@ -8,7 +8,7 @@ import { AccessLock, BrandingVersion, SiteSettings, ThemeVersion } from './db.js
 import { hasEmojiOrControl } from './auth.js';
 import { csrf, permit } from './security.js';
 import { guard } from './traffic.js';
-import { glassCardPresets, glassSurfaceSelectors, gradientCss, gradientGroups, resolveGradients, validateGradients } from './gradients.js';
+import { cleanSurfaceColors, glassSurfaceSelectors, gradientCss, gradientGroups, resolveGradients, validateGradients } from './gradients.js';
 import { urlSafe } from './tenders.js';
 import { auditable, missingEntry, workspaceError } from './workspace-data.js';
 import { allowsLegacyMedia, cloudMediaEnabled, discardCloudMedia, mediaMatches, mediaUnavailable, openCloudMedia, queueCloudMedia, removeBrandingVersion, retainCloudMedia, stageCloudMedia } from './media.js';
@@ -464,7 +464,7 @@ export function registerSiteSettings(router) {
       brandDimensions, brandPositions, brandVersions,
       themeColorFields, themeFontSuggestions, themeVersions,
       gradientGroups,
-      glassCardPresets, seasonalThemes,
+      cleanSurfaceColors, seasonalThemes,
     });
   };
   const superAdmin = (req, res, next) => req.user.role === 'superadmin' ? next()
@@ -530,7 +530,7 @@ export function registerSiteSettings(router) {
       : req.query.saved === 'theme-restored' ? 'Switched to selected theme version.'
       : req.query.saved === 'theme-deleted' ? 'Theme version deleted.'
       : req.query.saved === 'gradients' ? 'Website gradients saved.'
-      : req.query.saved === 'gradients-reset' ? 'Default gradients restored.'
+      : req.query.saved === 'gradients-reset' ? 'Clean card and hero backgrounds restored.'
       : req.query.saved === 'logo' ? 'Logo settings saved.' : req.query.saved === 'details' ? 'Website settings saved.'
       : req.query.saved === 'closing' ? 'Closing soon window saved.'
       : req.query.saved === 'two-factor' ? 'Two-factor authentication settings saved.' : req.query.saved === 'attachments' ? 'Tender upload limits saved.' : '',
@@ -709,7 +709,9 @@ export function registerSiteSettings(router) {
     const revision = brandRevision(req.body);
     try {
       const target = await auditable(req, 'site.gradients.reset', async session => {
-        const result = await SiteSettings.updateOne({ _id: id, revision }, { $set: { gradients: {} }, $inc: { revision: 1 } }, { upsert: revision === 0, session });
+        const result = await SiteSettings.updateOne({ _id: id, revision }, { $set: Object.fromEntries(gradientGroups
+          .filter(({ key }) => cleanSurfaceColors[key])
+          .map(({ key, defaults }) => [`gradients.${key}`, defaults])), $inc: { revision: 1 } }, { upsert: revision === 0, session });
         return result.matchedCount || result.upsertedCount ? id : null;
       });
       if (!target) throw brandConflict();

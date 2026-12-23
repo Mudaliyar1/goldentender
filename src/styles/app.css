@@ -34,15 +34,15 @@
 }
 
 :root {
-  --surface-gradient-home-hero: linear-gradient(135deg, #FFFFFF, #FFEBBF);
-  --surface-gradient-services-hero: linear-gradient(135deg, #FFFFFF, #FFEBBF);
-  --surface-gradient-about-hero: linear-gradient(135deg, #FFFFFF, #FFEBBF);
-  --surface-gradient-help-hero: linear-gradient(135deg, #FFFFFF, #FFEBBF);
-  --surface-gradient-contact-hero: linear-gradient(135deg, #FFFFFF, #FFEBBF);
-  --surface-gradient-pricing-hero: linear-gradient(135deg, #FFFFFF, #FFEBBF);
-  --surface-gradient-search-hero: linear-gradient(135deg, #FFFFFF, #FFEBBF);
-  --surface-gradient-tender-hero: linear-gradient(135deg, #FFFFFF, #FFEBBF);
-  --surface-gradient-content-hero: linear-gradient(135deg, #FFFFFF, #FFEBBF);
+  --surface-gradient-home-hero: linear-gradient(#FFFFFF, #FFFFFF);
+  --surface-gradient-services-hero: linear-gradient(#FFFFFF, #FFFFFF);
+  --surface-gradient-about-hero: linear-gradient(#FFFFFF, #FFFFFF);
+  --surface-gradient-help-hero: linear-gradient(#FFFFFF, #FFFFFF);
+  --surface-gradient-contact-hero: linear-gradient(#FFFFFF, #FFFFFF);
+  --surface-gradient-pricing-hero: linear-gradient(#FFFFFF, #FFFFFF);
+  --surface-gradient-search-hero: linear-gradient(#FFFFFF, #FFFFFF);
+  --surface-gradient-tender-hero: linear-gradient(#FFFFFF, #FFFFFF);
+  --surface-gradient-content-hero: linear-gradient(#FFFFFF, #FFFFFF);
   --surface-gradient-tender-card: linear-gradient(135deg, #FFFFFF, #F8F9FA);
   --surface-gradient-tender-summary: linear-gradient(110deg, #F5F6F8, #ECEFF2);
   --surface-gradient-testimonial: linear-gradient(135deg, #FFFFFF, #F3F5F7);

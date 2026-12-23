@@ -1,5 +1,22 @@
+export const cleanCardColors = {
+  'tender-card': '#FFFFFF', 'tender-summary': '#F2F3F5',
+  testimonial: '#FFFFFF', 'pricing-card': '#FFFFFF',
+  'service-card': '#FFFFFF', 'info-card': '#FFFFFF',
+};
+
+// Restoring clean backgrounds includes the public hero sections.
+export const cleanSurfaceColors = {
+  ...cleanCardColors,
+  'home-hero': '#FFFFFF', 'services-hero': '#FFFFFF', 'about-hero': '#FFFFFF',
+  'help-hero': '#FFFFFF', 'contact-hero': '#FFFFFF', 'pricing-hero': '#FFFFFF',
+  'search-hero': '#FFFFFF', 'tender-hero': '#FFFFFF', 'content-hero': '#FFFFFF',
+};
+
 const definition = (key, title, description, start, end, angle = 135, dark = false) => ({
-  key, title, description, dark, defaults: { type: 'linear', start, end, angle },
+  key, title, description, dark,
+  defaults: cleanSurfaceColors[key]
+    ? { type: 'solid', start: cleanSurfaceColors[key], end: cleanSurfaceColors[key], angle }
+    : { type: 'linear', start, end, angle },
 });
 
 export const gradientGroups = [
@@ -21,16 +38,6 @@ export const gradientGroups = [
   definition('forms', 'Search and form panels', 'Search header, account, sign-in and enquiry forms.', '#FFFFFF', '#F8F9FA'),
   definition('callout', 'Call-to-action panels', 'Dark support and free callback banners.', '#252525', '#363D44', 115, true),
 ];
-
-// Coordinated finishes for the card surfaces. Each remains independently editable.
-export const glassCardPresets = {
-  'tender-card': { start: '#FFFFFF', end: '#FCE8C5', angle: 120, blur: 18, opacity: 78, shine: 48 },
-  'tender-summary': { start: '#FFF8E9', end: '#E9EFF8', angle: 110, blur: 16, opacity: 76, shine: 38 },
-  testimonial: { start: '#FFFFFF', end: '#F5E4D0', angle: 145, blur: 22, opacity: 70, shine: 50 },
-  'pricing-card': { start: '#FFFDF7', end: '#F6DFB4', angle: 130, blur: 20, opacity: 80, shine: 48 },
-  'service-card': { start: '#FFFFFF', end: '#E6EDF8', angle: 135, blur: 20, opacity: 72, shine: 44 },
-  'info-card': { start: '#FFFFFF', end: '#F8EACF', angle: 125, blur: 18, opacity: 74, shine: 44 },
-};
 
 const types = ['linear', 'radial', 'solid', 'glass'];
 const glassDefaults = { blur: 16, opacity: 72, shine: 35 };
@@ -60,7 +67,10 @@ export function resolveGradients(stored = {}) {
     const legacyHero = legacyHeroEnds[key] && saved?.type === 'linear'
       && hex(saved.start) === '#FFFFFF' && hex(saved.end) === legacyHeroEnds[key]
       && (angle(saved.angle) ?? 135) === 135;
-    const value = legacyHero ? defaults : saved ?? (glassCardPresets[key] ? { type: 'glass', ...glassCardPresets[key] } : undefined);
+    const previousGoldDefault = key.endsWith('-hero') && saved?.type === 'linear'
+      && hex(saved.start) === '#FFFFFF' && hex(saved.end) === '#FFEBBF'
+      && (angle(saved.angle) ?? 135) === 135;
+    const value = legacyHero || previousGoldDefault ? defaults : saved;
     return [key, {
       type: types.includes(value?.type) ? value.type : defaults.type,
       start: hex(value?.start) || defaults.start,

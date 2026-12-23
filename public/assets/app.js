@@ -830,25 +830,11 @@ for (const card of document.querySelectorAll('[data-gradient-card]')) {
       update();
     });
   }
-  const applyGlassPreset = () => {
-    if (!card.dataset.glassPreset) return;
-    const preset = JSON.parse(card.dataset.glassPreset);
-    type.value = 'glass';
-    angle.value = preset.angle;
-    for (const field of glassFields) field.value = preset[field.dataset.glassField];
-    for (const field of colors) {
-      field.value = preset[field.dataset.gradientColor];
-      pickerFor(field).value = field.value;
-    }
-    update();
-  };
-  card.addEventListener('apply-glass-preset', applyGlassPreset);
-  card.querySelector('[data-apply-card-glass]')?.addEventListener('click', applyGlassPreset);
   for (const field of glassFields) field.addEventListener('input', update);
   type.addEventListener('change', update);
   angle.addEventListener('input', update);
   card.querySelector('[data-gradient-reset]').addEventListener('click', () => {
-    type.value = 'linear';
+    type.value = card.dataset.gradientDefaultType || 'linear';
     for (const field of glassFields) field.value = { blur: 16, opacity: 72, shine: 35 }[field.dataset.glassField];
     angle.value = card.dataset.gradientDefaultAngle;
     for (const field of colors) {
@@ -860,13 +846,6 @@ for (const card of document.querySelectorAll('[data-gradient-card]')) {
   card.addEventListener('invalid', () => { card.open = true; }, true);
   update();
 }
-
-document.querySelector('[data-apply-glass-preset]')?.addEventListener('click', () => {
-  const cards = [...document.querySelectorAll('[data-glass-preset]')];
-  for (const card of cards) card.dispatchEvent(new Event('apply-glass-preset'));
-  const status = document.querySelector('[data-glass-preset-status]');
-  if (status) status.textContent = 'Glass preset applied to ' + cards.length + ' sections. Save & apply gradients to publish.';
-});
 
 // Website theme editor: sync color pickers with hex inputs and live-update theme preview.
 const themeEditor = document.querySelector('[data-theme-editor]');
