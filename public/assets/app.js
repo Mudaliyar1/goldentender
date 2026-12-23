@@ -1073,3 +1073,150 @@ for (const input of document.querySelectorAll('input[type="password"]')) {
   }
   wrapper.appendChild(toggle);
 }
+
+for (const canvas of document.querySelectorAll('[data-about-canvas]')) {
+  const bg = canvas.dataset.canvasBg;
+  const fit = canvas.dataset.canvasFit;
+  const width = Number(canvas.dataset.canvasWidth);
+  const height = Number(canvas.dataset.canvasHeight);
+  const padding = Number(canvas.dataset.canvasPadding);
+  if (bg && /^#[0-9a-fA-F]{6}$/.test(bg)) canvas.style.setProperty('--about-canvas-bg', bg);
+  if (fit === 'contain' || fit === 'cover') canvas.style.setProperty('--about-canvas-fit', fit);
+  if (Number.isFinite(width) && width >= 40 && width <= 100) canvas.style.setProperty('--about-canvas-width', `${width}%`);
+  if (Number.isFinite(height) && height >= 160 && height <= 640) canvas.style.setProperty('--about-canvas-height', `${height}px`);
+  if (Number.isFinite(padding) && padding >= 0 && padding <= 64) canvas.style.setProperty('--about-canvas-padding', `${padding}px`);
+}
+
+for (const picker of document.querySelectorAll('[data-color-picker]')) {
+  const target = document.querySelector(`[data-color-input="${picker.dataset.colorPicker}"]`);
+  if (!target) continue;
+  picker.addEventListener('input', () => {
+    target.value = picker.value.toUpperCase();
+    target.dispatchEvent(new window.Event('input', { bubbles: true }));
+  });
+  target.addEventListener('input', () => {
+    if (/^#[0-9a-fA-F]{6}$/.test(target.value.trim())) picker.value = target.value.trim();
+  });
+}
+
+const aboutPreview = document.querySelector('[data-about-canvas-preview]');
+if (aboutPreview) {
+  const control = (name) => document.querySelector(`[data-canvas-control="${name}"]`);
+  const readout = (name) => document.querySelector(`[data-slider-readout="${name}"]`);
+  const mediaEl = control('media');
+  const captionEl = control('caption');
+  const bgEl = control('bg');
+  const fitEl = control('fit');
+  const widthEl = control('width');
+  const heightEl = control('height');
+  const paddingEl = control('padding');
+  const previewImg = aboutPreview.querySelector('[data-preview-img]');
+  const previewVideo = aboutPreview.querySelector('[data-preview-video]');
+  const previewCaption = aboutPreview.querySelector('[data-preview-caption]');
+  const previewEmpty = document.querySelector('[data-preview-empty]');
+  const previewMeta = document.querySelector('[data-preview-dimensions]');
+
+  const syncAboutPreview = () => {
+    const bg = bgEl && /^#[0-9a-fA-F]{6}$/.test(bgEl.value.trim()) ? bgEl.value.trim().toUpperCase() : '#FFFFFF';
+    const fit = fitEl?.value === 'cover' ? 'cover' : 'contain';
+    const width = Number(widthEl?.value || 100);
+    const height = Number(heightEl?.value || 320);
+    const padding = Number(paddingEl?.value ?? 16);
+
+    aboutPreview.style.setProperty('--about-canvas-bg', bg);
+    aboutPreview.style.setProperty('--about-canvas-fit', fit);
+    aboutPreview.style.setProperty('--about-canvas-width', `${width}%`);
+    aboutPreview.style.setProperty('--about-canvas-height', `${height}px`);
+    aboutPreview.style.setProperty('--about-canvas-padding', `${padding}px`);
+
+    if (readout('width')) readout('width').textContent = `${width}%`;
+    if (readout('height')) readout('height').textContent = `${height}px`;
+    if (readout('padding')) readout('padding').textContent = `${padding}px`;
+    if (previewMeta) previewMeta.textContent = `${width}% × ${height}px · ${fit} · ${bg}`;
+
+    const opt = mediaEl?.selectedOptions?.[0];
+    const url = opt?.dataset?.mediaUrl || '';
+    const kind = opt?.dataset?.mediaKind || '';
+    const title = opt?.dataset?.mediaTitle || 'Canvas preview';
+    const hasMedia = Boolean(url && (kind === 'image' || kind === 'video'));
+    aboutPreview.hidden = !hasMedia;
+    if (previewEmpty) previewEmpty.hidden = hasMedia;
+    if (previewImg) {
+      previewImg.hidden = kind !== 'image';
+      if (kind === 'image' && previewImg.getAttribute('src') !== url) previewImg.setAttribute('src', url);
+      previewImg.alt = title;
+    }
+    if (previewVideo) {
+      previewVideo.hidden = kind !== 'video';
+      if (kind === 'video' && previewVideo.getAttribute('src') !== url) previewVideo.setAttribute('src', url);
+    }
+    if (previewCaption) {
+      const cap = captionEl?.value?.trim() || '';
+      previewCaption.textContent = cap;
+      previewCaption.hidden = !cap;
+    }
+  };
+
+  for (const el of [mediaEl, captionEl, bgEl, fitEl, widthEl, heightEl, paddingEl]) {
+    if (!el) continue;
+    el.addEventListener('input', syncAboutPreview);
+    el.addEventListener('change', syncAboutPreview);
+  }
+  syncAboutPreview();
+}
+
+const teamLightbox = document.querySelector('[data-team-lightbox]');
+const teamTriggers = [...document.querySelectorAll('[data-team-lightbox-open]')];
+if (teamLightbox && teamTriggers.length) {
+  const imgEl = teamLightbox.querySelector('[data-lightbox-img]');
+  const nameEl = teamLightbox.querySelector('[data-lightbox-name]');
+  const roleEl = teamLightbox.querySelector('[data-lightbox-role]');
+  const counterEl = teamLightbox.querySelector('[data-lightbox-counter]');
+  const prevBtn = teamLightbox.querySelector('[data-lightbox-prev]');
+  const nextBtn = teamLightbox.querySelector('[data-lightbox-next]');
+  const closeBtn = teamLightbox.querySelector('[data-lightbox-close]');
+  let activeIndex = 0;
+
+  const showSlide = (index) => {
+    activeIndex = (index + teamTriggers.length) % teamTriggers.length;
+    const item = teamTriggers[activeIndex];
+    if (imgEl) {
+      imgEl.src = item.dataset.photoUrl || '';
+      imgEl.alt = item.dataset.photoAlt || item.dataset.memberName || 'Team member';
+    }
+    if (nameEl) nameEl.textContent = item.dataset.memberName || '';
+    if (roleEl) roleEl.textContent = item.dataset.memberRole || '';
+    if (counterEl) counterEl.textContent = teamTriggers.length > 1 ? `${activeIndex + 1} / ${teamTriggers.length}` : '';
+    if (prevBtn) prevBtn.hidden = teamTriggers.length < 2;
+    if (nextBtn) nextBtn.hidden = teamTriggers.length < 2;
+  };
+
+  const openLightbox = (index) => {
+    showSlide(index);
+    teamLightbox.hidden = false;
+    document.body.style.overflow = 'hidden';
+    closeBtn?.focus({ preventScroll: true });
+  };
+
+  const closeLightbox = () => {
+    teamLightbox.hidden = true;
+    document.body.style.overflow = '';
+    teamTriggers[activeIndex]?.focus({ preventScroll: true });
+  };
+
+  for (const [index, trigger] of teamTriggers.entries()) {
+    trigger.addEventListener('click', () => openLightbox(index));
+  }
+  prevBtn?.addEventListener('click', () => showSlide(activeIndex - 1));
+  nextBtn?.addEventListener('click', () => showSlide(activeIndex + 1));
+  closeBtn?.addEventListener('click', closeLightbox);
+  teamLightbox.addEventListener('click', (event) => {
+    if (event.target === teamLightbox) closeLightbox();
+  });
+  document.addEventListener('keydown', (event) => {
+    if (teamLightbox.hidden) return;
+    if (event.key === 'Escape') closeLightbox();
+    else if (event.key === 'ArrowLeft' && teamTriggers.length > 1) showSlide(activeIndex - 1);
+    else if (event.key === 'ArrowRight' && teamTriggers.length > 1) showSlide(activeIndex + 1);
+  });
+}

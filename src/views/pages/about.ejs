@@ -11,9 +11,17 @@
       <% } %>
     </div>
     <% if (about.canvasMedia) { %>
-      <figure class="about-canvas">
+      <figure
+        class="about-canvas"
+        data-about-canvas
+        data-canvas-bg="<%= about.canvasBgColor || '#FFFFFF' %>"
+        data-canvas-fit="<%= about.canvasFit || 'contain' %>"
+        data-canvas-width="<%= about.canvasWidth ?? 100 %>"
+        data-canvas-height="<%= about.canvasHeight ?? 320 %>"
+        data-canvas-padding="<%= about.canvasPadding ?? 16 %>"
+      >
         <% if (about.canvasMedia.kind === 'video') { %>
-          <video class="about-canvas-media" controls playsinline preload="metadata" aria-label="<%= about.canvasMedia.title %>">
+          <video class="about-canvas-media about-canvas-video" controls playsinline preload="metadata" aria-label="<%= about.canvasMedia.title %>">
             <source src="<%= about.canvasMedia.url %>" type="<%= about.canvasMedia.mediaType %>">
           </video>
         <% } else { %>
@@ -74,25 +82,52 @@
               const initials = member.name.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0].toUpperCase()).join('');
             %>
               <article class="about-team-card">
-                <div class="about-team-head">
-                  <div class="about-team-media">
-                    <% if (member.photoUrl) { %>
+                <div class="about-team-avatar-wrap">
+                  <% if (member.photoUrl) { %>
+                    <button
+                      type="button"
+                      class="about-team-media about-team-avatar-btn"
+                      data-team-lightbox-open
+                      data-photo-url="<%= member.photoUrl %>"
+                      data-photo-alt="<%= member.photoAlt %>"
+                      data-member-name="<%= member.name %>"
+                      data-member-role="<%= member.role %>"
+                      aria-label="View full photo of <%= member.name %>"
+                      title="Click to view full photo"
+                    >
                       <img src="<%= member.photoUrl %>" alt="<%= member.photoAlt %>" loading="lazy">
-                    <% } else { %>
-                      <div class="about-team-initials" aria-hidden="true"><%= initials || 'GT' %></div>
-                    <% } %>
-                  </div>
+                    </button>
+                  <% } else { %>
+                    <div class="about-team-media about-team-initials-wrap">
+                      <span class="about-team-initials" aria-hidden="true"><%= initials || 'GT' %></span>
+                    </div>
+                  <% } %>
+                </div>
+                <div class="about-team-body">
                   <div class="about-team-title">
                     <h3><%= member.name %></h3>
                     <p class="about-team-role"><%= member.role %></p>
                   </div>
+                  <% if (member.bio) { %><p class="about-team-bio preserve"><%= member.bio %></p><% } %>
+                  <% if (member.linkLabel && member.linkHref) { %>
+                    <a class="service-card-link about-team-link" href="<%= member.linkHref %>"<% if (member.linkHref.startsWith('https://')) { %> target="_blank" rel="noopener noreferrer"<% } %>><%= callbackActionLabel(member.linkLabel) %> <span aria-hidden="true">&#8594;</span></a>
+                  <% } %>
                 </div>
-                <% if (member.bio) { %><p class="about-team-bio preserve"><%= member.bio %></p><% } %>
-                <% if (member.linkLabel && member.linkHref) { %>
-                  <a class="service-card-link" href="<%= member.linkHref %>"<% if (member.linkHref.startsWith('https://')) { %> target="_blank" rel="noopener noreferrer"<% } %>><%= callbackActionLabel(member.linkLabel) %> <span aria-hidden="true">&#8594;</span></a>
-                <% } %>
               </article>
             <% } %>
+          </div>
+          <div class="team-lightbox" data-team-lightbox hidden role="dialog" aria-modal="true" aria-label="Team member photo preview">
+            <button type="button" class="team-lightbox-close" data-lightbox-close aria-label="Close photo preview">&times;</button>
+            <button type="button" class="team-lightbox-nav team-lightbox-prev" data-lightbox-prev aria-label="Previous photo">&#8249;</button>
+            <figure class="team-lightbox-figure">
+              <img class="team-lightbox-img" data-lightbox-img src="" alt="">
+              <figcaption class="team-lightbox-caption">
+                <strong data-lightbox-name></strong>
+                <span data-lightbox-role></span>
+                <small data-lightbox-counter></small>
+              </figcaption>
+            </figure>
+            <button type="button" class="team-lightbox-nav team-lightbox-next" data-lightbox-next aria-label="Next photo">&#8250;</button>
           </div>
         <% } %>
       </section>

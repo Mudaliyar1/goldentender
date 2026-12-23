@@ -23,6 +23,11 @@ export const aboutDefaults = {
   ctaHref: '',
   canvasMediaId: '',
   canvasCaption: '',
+  canvasBgColor: '#FFFFFF',
+  canvasFit: 'contain',
+  canvasWidth: 100,
+  canvasHeight: 320,
+  canvasPadding: 16,
   sectionOrder: defaultAboutSectionOrder,
   missionHeading: 'Our mission',
   missionBody: 'To make Indian tender discovery structured, transparent, and actionable so businesses can evaluate real procurement opportunities and bid on time with confidence.',
@@ -68,6 +73,18 @@ const teamCardSchema = z.object({
   message: 'Provide both the team profile link label and URL, or leave both empty.',
 });
 
+const hexColor = z.string().trim().regex(/^#[0-9a-fA-F]{6}$/, 'Enter a valid 6-digit hex color (for example #FFFFFF or #FFF8EB).')
+  .transform((value) => value.toUpperCase());
+const intRange = (label, min, max, fallback) => z.preprocess(
+  (value) => {
+    const raw = typeof value === 'string' ? value.trim() : value;
+    if (raw === '' || raw === undefined || raw === null) return fallback;
+    const num = Number(raw);
+    return Number.isFinite(num) ? Math.round(num) : raw;
+  },
+  z.number({ invalid_type_error: `Enter a valid number for ${label}.` }).int().min(min, `Use at least ${min}px for ${label}.`).max(max, `Use up to ${max}px for ${label}.`),
+);
+
 const aboutSchema = z.object({
   heroHeading: text('an About heading', 120, true),
   heroBody: text('an introduction paragraph', 2500, true),
@@ -75,6 +92,11 @@ const aboutSchema = z.object({
   ctaHref: link,
   canvasMediaId: mediaRef,
   canvasCaption: text('a canvas caption', 240),
+  canvasBgColor: hexColor.default('#FFFFFF'),
+  canvasFit: z.enum(['contain', 'cover']).default('contain'),
+  canvasWidth: intRange('canvas width', 40, 100, 100),
+  canvasHeight: intRange('canvas height', 160, 640, 320),
+  canvasPadding: intRange('canvas padding', 0, 64, 16),
   sectionOrder: z.array(z.string()).default(defaultAboutSectionOrder),
   missionHeading: text('a mission heading', 120),
   missionBody: text('a mission statement', 2500),
@@ -130,6 +152,11 @@ function pageInput(body) {
     ctaHref: stringValue(body.ctaHref),
     canvasMediaId: stringValue(body.canvasMediaId),
     canvasCaption: stringValue(body.canvasCaption),
+    canvasBgColor: stringValue(body.canvasBgColor) || '#FFFFFF',
+    canvasFit: body.canvasFit === 'cover' ? 'cover' : 'contain',
+    canvasWidth: stringValue(body.canvasWidth) || '100',
+    canvasHeight: stringValue(body.canvasHeight) || '320',
+    canvasPadding: stringValue(body.canvasPadding) === '' ? '16' : stringValue(body.canvasPadding),
     sectionOrder: normalizeSectionOrder(body.sectionOrder, defaultAboutSectionOrder),
     missionHeading: stringValue(body.missionHeading),
     missionBody: stringValue(body.missionBody),
@@ -166,6 +193,11 @@ function hydrateAbout(stored, media = []) {
   });
   return {
     ...base,
+    canvasBgColor: /^#[0-9a-fA-F]{6}$/.test(String(base.canvasBgColor || '')) ? String(base.canvasBgColor).toUpperCase() : '#FFFFFF',
+    canvasFit: base.canvasFit === 'cover' ? 'cover' : 'contain',
+    canvasWidth: Number.isInteger(Number(base.canvasWidth)) && Number(base.canvasWidth) >= 40 && Number(base.canvasWidth) <= 100 ? Number(base.canvasWidth) : 100,
+    canvasHeight: Number.isInteger(Number(base.canvasHeight)) && Number(base.canvasHeight) >= 160 && Number(base.canvasHeight) <= 640 ? Number(base.canvasHeight) : 320,
+    canvasPadding: Number.isInteger(Number(base.canvasPadding)) && Number(base.canvasPadding) >= 0 && Number(base.canvasPadding) <= 64 ? Number(base.canvasPadding) : 16,
     sectionOrder: normalizeSectionOrder(base.sectionOrder, defaultAboutSectionOrder),
     canvasMedia,
     teamCards,

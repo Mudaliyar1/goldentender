@@ -34,7 +34,7 @@ const guides = [
   { title: 'What is a bank guarantee (BG)?', text: 'A BG is a guarantee from a bank that the bidder will fulfil the contract terms. It is often used for performance security.' },
   { title: 'Can small businesses and MSMEs bid for tenders?', text: 'Yes. Many tenders are open to small businesses, and some have relaxations for MSMEs. Check the eligibility conditions in each tender document.' },
   { title: 'How does Golden Tender help me?', text: 'You can search tenders by state, category and closing date, save the ones you want, and, with our plans, get help with documents, compliance and bid preparation.', href: '/services', link: 'Explore bid support plans' },
-  { title: 'How do I get started?', text: 'Search tenders for free, or request a callback and our team will guide you to the right plan.', href: '/callback', link: 'Request a free callback' },
+  { title: 'How do I get started?', text: 'Search tenders for free, or request a callback and our team will guide you to the right plan.', href: '/callback', link: 'Request free callback' },
 ];
 const contentSections = {
   help: guides,
@@ -462,9 +462,9 @@ export function publicRouter(config) {
   for (const kind of ['contact', 'callback']) {
     const callback = kind === 'callback';
     const form = (res) => ({
-      title: callback ? 'Request a callback' : 'Contact us',
-      canonical: `/${kind}`, description: callback ? `Request a callback from ${res.locals.site.siteName} about finding and managing tenders.` : `Contact ${res.locals.site.siteName} about tender listings, accounts or support.`,
-      section: 'contact', contactKind: kind, action: `/${kind}`, submit: callback ? 'Request callback' : 'Send message', fields: [
+      title: callback ? 'Request free callback' : 'Contact us',
+      canonical: `/${kind}`, description: callback ? `Request a free callback from ${res.locals.site.siteName} about finding and managing tenders.` : `Contact ${res.locals.site.siteName} about tender listings, accounts or support.`,
+      section: 'contact', contactKind: kind, action: `/${kind}`, submit: callback ? 'Request free callback' : 'Send message', fields: [
         { name: 'name', label: 'Name', max: 100, autocomplete: 'name', placeholder: 'Your full name' },
         { name: 'email', label: 'Email address', type: 'email', max: 254, autocomplete: 'email', placeholder: 'you@example.com' },
         { name: 'phone', label: 'Phone number', type: 'tel', max: 24, autocomplete: 'tel', pattern: phonePatternHtml, placeholder: '+91 98XXXXXXXX' },
