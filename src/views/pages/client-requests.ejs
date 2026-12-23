@@ -4,14 +4,21 @@
     <div class="workspace-actions">
       <% if (can('pricing-packages')) { %><a class="button secondary" href="/staff/pricing">Pricing &amp; packages</a><% } %>
       <% if (can('client-submit') && !person) { %><a class="button" href="/staff/clients/new">Add client request</a><% } %>
-      <% if (person) { %><a class="button secondary" href="/admin/salesmen">Back to salesmen</a><% } %>
+      <% if (person) { %><a class="button secondary" href="/admin/salesmen">Back to salesmen</a><a class="button" href="<%= listPath %>/edit">Edit details</a><% } %>
     </div>
   </header>
   <% if (typeof noticeMessage === 'string' && noticeMessage) { %>
     <p class="settings-feedback" role="status"><%= noticeMessage %></p>
   <% } %>
   <% if (person) { %>
-    <p class="prose-copy">Employee <%= person.employeeId %> · <%= person.email %> · <%= person.phone %> · <%= person.city %>, <%= person.state %></p>
+    <section class="workspace-panel salesman-profile" aria-label="Salesman details">
+      <h2>Salesman details</h2>
+      <dl class="salesman-profile-fields">
+        <% for (const [label, value] of [['Employee ID', person.employeeId], ['Email', person.email], ['Phone', person.phone], ['Location', [person.city, person.state].filter(Boolean).join(', ')]]) { %>
+          <div><dt><%= label %></dt><dd><%= value || '—' %></dd></div>
+        <% } %>
+      </dl>
+    </section>
   <% } %>
   <% if (summary.length) { %>
     <dl class="metric-grid">

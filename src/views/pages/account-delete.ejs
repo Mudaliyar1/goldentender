@@ -1,0 +1,18 @@
+<div class="shell page-space account-security-page">
+  <div class="account-security-inner">
+    <section class="account-section account-security-card">
+      <header class="account-security-header"><h1><%= title %></h1><a href="/account?tab=settings" class="button secondary">Back to account settings</a></header>
+      <div class="account-security-content">
+        <p class="prose-copy">Deleting your account permanently removes your profile, saved tenders and saved searches. You will be signed out. This action cannot be undone.</p>
+        <% if (error) { %><p class="form-error" role="alert"><%= error %></p><% } %>
+        <% if (passwordAccount) { %>
+          <form action="/account/delete" method="post" class="stack-form">
+            <%- include('../partials/csrf') %>
+            <label><span>Current password</span><input type="password" name="password" autocomplete="current-password" maxlength="128" required></label>
+            <div class="workspace-actions"><button type="submit" class="button danger">Permanently delete my account</button><a href="/account?tab=settings" class="button secondary">Cancel</a></div>
+          </form>
+        <% } else { %><p><a href="/recover">Set a password</a> before deleting your account.</p><% } %>
+      </div>
+    </section>
+  </div>
+</div>

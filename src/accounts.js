@@ -70,6 +70,27 @@ export function accountRouter(config) {
     return res.redirect(303, securityPath);
   });
   const pageNumber = (value) => typeof value === 'string' && /^[1-9]\d{0,2}$/.test(value) ? Math.min(100, Number(value)) : 1;
+  router.get('/delete', async (req, res) => {
+    const account = await User.findOne({ _id: req.user._id, sessionVersion: req.user.sessionVersion, role: 'user', verifiedAt: { $ne: null }, suspendedAt: null }, '+passwordHash').lean();
+    if (!account) return res.redirect(303, '/account');
+    return res.page('account-delete', { title: 'Delete your account', error: '', passwordAccount: Boolean(account.passwordHash) });
+  });
+  router.post('/delete', guard('ACCOUNT_WRITE'), async (req, res) => {
+    const account = await User.findOne({ _id: req.user._id, sessionVersion: req.user.sessionVersion, role: 'user', verifiedAt: { $ne: null }, suspendedAt: null }, '+passwordHash').lean();
+    if (!account) return res.redirect(303, '/account');
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    if (!account.passwordHash || !password || password.length > 128 || !await verifyPassword(password, account.passwordHash)) {
+      return res.status(401).page('account-delete', { title: 'Delete your account', error: account.passwordHash ? 'Your current password is incorrect.' : 'Set a password before deleting your account. Use “Change password” in profile settings first.', passwordAccount: Boolean(account.passwordHash) });
+    }
+    await SavedTender.deleteMany({ owner: account._id });
+    await SavedSearch.deleteMany({ owner: account._id });
+    await User.deleteOne({ _id: account._id, sessionVersion: account.sessionVersion, role: 'user' });
+    req.session.destroy((error) => {
+      if (error) return res.redirect(303, '/login');
+      res.clearCookie('gt.sid');
+      return res.redirect(303, '/');
+    });
+  });
   const accountPageSize = 10;
   router.get('/', async (req, res) => {
     const scope = visibility();
@@ -92,14 +113,16 @@ export function accountRouter(config) {
       .map((save) => ({ id: save._id, record: recordsById.get(String(save.tender)) }));
     const accountUrl = (nextSaved, nextSearch, hash) => {
       const params = new URLSearchParams();
+      params.set('tab', hash);
       if (nextSaved > 1) params.set('savedPage', String(nextSaved));
       if (nextSearch > 1) params.set('searchPage', String(nextSearch));
       const query = params.toString();
-      return `/account${query ? '?' + query : ''}#${hash}`;
+      return `/account?${query}`;
     };
     const savedPages = Math.max(1, Math.ceil(savedTotal / accountPageSize));
     const searchPages = Math.max(1, Math.ceil(searchTotal / accountPageSize));
     res.page('account', {
+      activeTab: ['saved-tenders', 'saved-searches', 'settings'].includes(req.query.tab) ? req.query.tab : 'saved-tenders',
       title: 'Your account', passwordAccount, saves: activeSaves,
       savedPager: savedPages > 1 || savedPage > 1 ? {
         page: savedPage, pages: savedPages,
@@ -121,7 +144,7 @@ export function accountRouter(config) {
     const update = { name: name.data, alerts };
     if (alerts && !req.user.alerts) update.alertsConsentAt = new Date();
     await User.updateOne({ _id: req.user._id, suspendedAt: null }, { $set: update });
-    res.redirect(303, '/account#settings');
+    res.redirect(303, '/account?tab=settings');
   });
   router.post('/tenders/save', guard('ACCOUNT_WRITE'), async (req, res) => {
     const slug = clean(req.body.slug, 110);
@@ -133,7 +156,7 @@ export function accountRouter(config) {
     } else if (!await SavedTender.exists({ owner: req.user._id, tender: record._id })) {
       return res.status(422).page('message', { title: 'Saved tender limit reached', message: 'Remove a saved tender before adding another.' });
     }
-    res.redirect(303, '/account#saved-tenders');
+    res.redirect(303, '/account?tab=saved-tenders');
   });
   router.post('/searches/save', guard('ACCOUNT_WRITE'), async (req, res) => {
     const label = clean(req.body.label, 80);
@@ -143,12 +166,12 @@ export function accountRouter(config) {
       return res.status(422).page('message', { title: 'Saved search limit reached', message: 'Remove a saved search before adding another.' });
     }
     await SavedSearch.create({ owner: req.user._id, label, filters });
-    res.redirect(303, '/account#saved-searches');
+    res.redirect(303, '/account?tab=saved-searches');
   });
   for (const [path, Model] of [['tenders', SavedTender], ['searches', SavedSearch]]) {
     router.post(`/${path}/:id/remove`, async (req, res) => {
       if (objectId(req.params.id)) await Model.deleteOne({ _id: req.params.id, owner: req.user._id });
-      res.redirect(303, `/account#saved-${path}`);
+      res.redirect(303, `/account?tab=saved-${path}`);
     });
   }
   return router;

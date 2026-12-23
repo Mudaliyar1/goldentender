@@ -82,6 +82,13 @@ export async function nextEmployeeId(session, role = 'staff') {
     { $inc: { revision: 1 } },
     { upsert: true, returnDocument: 'after', session },
   ).lean();
+  // Reuse the first number only when this prefix has no remaining records.
+  // The counter update above serializes allocations within the transaction.
+  if (session && ['staff', 'salesman'].includes(role) && counter.revision > 1 &&
+      !await User.exists({ employeeId: new RegExp(`^${prefix}-[0-9]+$`) }).session(session)) {
+    await AccessLock.updateOne({ _id: counterId }, { $set: { revision: 1 } }, { session });
+    return `${prefix}-001`;
+  }
   let candidate = `${prefix}-${String(counter.revision).padStart(3, '0')}`;
   while (await User.exists({ employeeId: candidate }).session(session)) {
     const next = await AccessLock.findOneAndUpdate(

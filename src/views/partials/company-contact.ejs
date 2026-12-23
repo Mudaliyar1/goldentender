@@ -17,7 +17,7 @@
       </a>
     <% } %>
     <% for (const profile of site.profiles) { %>
-      <a class="social-icon-link" href="<%= profile.url %>" target="_blank" rel="noopener noreferrer" aria-label="<%= profile.label %>" title="<%= profile.label %>">
+      <a class="social-icon-link social-icon-<%= profile.key %>" href="<%= profile.url %>" target="_blank" rel="noopener noreferrer" aria-label="<%= profile.label %>" title="<%= profile.label %>">
         <%- include('social-icon', { name: profile.key }) %>
         <span class="sr-only"><%= profile.label %></span>
       </a>

@@ -12,7 +12,7 @@ import { can, csrf, hashPassword, objectId, permit, requireUser, staffProfile } 
 import { guard } from './traffic.js';
 import { createStaffInvitation, nextEmployeeId, staffGrants } from './staff-access.js';
 import { auditable, missingEntry, workspaceError } from './workspace-data.js';
-import { byTime, clientRequestControls, listPage, workspaceFilter } from './workspace-filters.js';
+import { byTime, clientRequestControls, keyword, listPage, workspaceFilter } from './workspace-filters.js';
 
 const passwordPattern = '(?=.*[A-Z])(?=.*[a-z])(?=.*[0-9]).{8,128}';
 const password = z.string().regex(new RegExp(`^${passwordPattern}(?![\\s\\S])`, 'u'));
@@ -36,6 +36,8 @@ const accountInput = clientInput.extend({
 const contactFields = [['email', 'Email address', 'email', 254], ['phone', 'Phone number', 'tel', 24], ['state', 'State'], ['city', 'City']];
 const clientFields = [['firstName', 'First name'], ['lastName', 'Last name'], ['businessName', 'Business name'], ['gstNumber', 'GST number', 'text', 15, false], ...contactFields];
 const salesmanFields = [['name', 'Full name'], ...contactFields, ['password', 'Password', 'password', 128]];
+const salesmanProfileFields = [['name', 'Full name'], ...contactFields.filter(([name]) => name !== 'email')];
+const salesmanProfileInput = z.object({ name: nameField, phone: phoneField, state: locationField, city: locationField });
 const requiredAccountFields = ['firstName', 'lastName', 'email'];
 const accountFields = [
   ...clientFields.map(([name, label, type, max]) => [name, label, type, max, requiredAccountFields.includes(name)]),
@@ -520,11 +522,16 @@ export function onboardingRouter(config) {
   });
 
   router.get(salesPath, ...salesAccess, async (req, res) => {
+    const { panel, filter } = workspaceFilter(req.query, salesPath, [
+      keyword(['name', 'email', 'employeeId', 'phone', 'city', 'state'], 'q', 'Name, employee ID or contact details'),
+      keyword(['state'], 'state', 'State'),
+      keyword(['city'], 'city', 'City'),
+    ], { role: 'salesman' });
     const data = await listPage({
-      model: User, filter: { role: 'salesman' }, fields: 'name email employeeId phone city state suspendedAt',
-      sort: { employeeId: 1, _id: 1 }, query: req.query, panel: { path: salesPath }
+      model: User, filter, fields: 'name email employeeId phone city state suspendedAt',
+      sort: { employeeId: 1, _id: 1 }, query: req.query, panel
     });
-    res.page('salesmen', { title: 'Salesmen', ...data });
+    res.page('salesmen', { title: 'Salesmen', ...data, workspaceFilters: panel });
   });
   router.get(salesPath + '/new', ...salesAccess, (_req, res) =>
     showForm(res, 'Create salesman', salesPath + '/new', salesmanFields));
@@ -542,9 +549,27 @@ export function onboardingRouter(config) {
       return form('An account already uses this email.', 409);
     }
   });
+  router.get(salesPath + '/:id/edit', ...salesAccess, async (req, res) => {
+    const person = await User.findOne({ _id: entryId(req), role: 'salesman' }, 'name phone city state').lean();
+    if (!person) throw missingEntry();
+    const path = salesPath + '/' + person._id;
+    return showForm(res, 'Edit salesman details', path + '/edit', salesmanProfileFields, person, '', 200, [],
+      { returnPath: path, submit: 'Save details' });
+  });
+  router.post(salesPath + '/:id/edit', ...salesAccess, write, async (req, res) => {
+    const id = entryId(req);
+    const person = await User.findOne({ _id: id, role: 'salesman' }, 'name phone city state').lean();
+    if (!person) throw missingEntry();
+    const path = salesPath + '/' + id;
+    const parsed = salesmanProfileInput.safeParse(req.body);
+    if (!parsed.success) return showForm(res, 'Edit salesman details', path + '/edit', salesmanProfileFields,
+      req.body, 'Enter a valid name, phone number, state and city.', 422, [], { returnPath: path, submit: 'Save details' });
+    await User.updateOne({ _id: id, role: 'salesman' }, { $set: parsed.data });
+    return res.redirect(303, path);
+  });
   router.get(salesPath + '/:id', ...salesAccess, async (req, res) => {
     const id = entryId(req);
-    const person = await User.findOne({ _id: id, employeeId: { $type: 'string' } }, 'name email employeeId phone city state').lean();
+    const person = await User.findOne({ _id: id, role: 'salesman' }, 'name email employeeId phone city state').lean();
     if (!person) throw missingEntry();
     const listPath = salesPath + '/' + id;
     const [summary, data] = await Promise.all([metrics(person._id), requestList(req, listPath, { submittedBy: person._id })]);

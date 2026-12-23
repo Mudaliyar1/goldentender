@@ -1,9 +1,11 @@
-<div class="<%= workspace ? 'workspace-page' : 'shell page-space' %>">
-  <header class="<%= workspace ? 'workspace-header' : 'page-heading' %>">
-    <h1><%= title %></h1>
-    <a href="/account#settings" class="button secondary">Back to account</a>
-  </header>
-  <section class="<%= workspace ? 'workspace-panel reading' : 'reading form-page' %>">
+<div class="shell page-space account-security-page">
+  <div class="account-security-inner">
+    <section class="account-section account-security-card">
+      <header class="account-security-header">
+        <h1><%= title %></h1>
+        <a href="/account?tab=settings" class="button secondary">Back to account settings</a>
+      </header>
+      <div class="account-security-content">
     <dl class="facts">
       <div><dt>Personal preference</dt><dd><strong><%= personalEnabled ? 'Enabled' : 'Disabled' %></strong></dd></div>
       <div><dt>Website-wide requirement</dt><dd><%= site.mfaRequired ? 'Enabled' : 'Disabled' %></dd></div>
@@ -32,5 +34,7 @@
         </div>
       </form>
     <% } %>
-  </section>
+      </div>
+    </section>
+  </div>
 </div>
