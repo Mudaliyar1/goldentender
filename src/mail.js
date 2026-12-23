@@ -299,6 +299,7 @@ export async function sendMail(message, job, config) {
     method: 'POST', signal: AbortSignal.timeout(12_000),
     headers: { 'api-key': config.brevoKey, 'content-type': 'application/json', accept: 'application/json' },
     body: JSON.stringify({ sender: { email: config.senderEmail, name: config.senderName },
+      replyTo: { email: config.senderEmail, name: config.senderName },
       to: [{ email: message.to }], subject: message.subject, textContent: message.text,
       headers: { ...message.headers, idempotencyKey } }),
   });
