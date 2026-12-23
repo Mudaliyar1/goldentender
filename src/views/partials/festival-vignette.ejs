@@ -1,0 +1,99 @@
+<%
+  const id = 'vignette-' + season + '-' + instance;
+  const flora = ['holi','navratri','ganesh-chaturthi','onam','raksha-bandhan','ugadi','vishu','buddha-purnima','janmashtami'].includes(season);
+  const harvest = ['pongal','baisakhi','bihu','lohri','gudi-padwa'].includes(season);
+  const sky = ['makar-sankranti','maha-shivratri','eid','christmas','new-year'].includes(season);
+%>
+<svg class="festival-vignette" viewBox="0 0 360 440" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <defs>
+    <linearGradient id="<%= id %>-wash" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="var(--season-accent)" stop-opacity=".48"/>
+      <stop offset=".48" stop-color="var(--season-card)" stop-opacity=".72"/>
+      <stop offset="1" stop-color="var(--season-bg)" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="<%= id %>-leaf" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#F5D79C" stop-opacity=".8"/>
+      <stop offset=".48" stop-color="var(--season-accent)" stop-opacity=".65"/>
+      <stop offset="1" stop-color="var(--season-accent)" stop-opacity=".15"/>
+    </linearGradient>
+    <radialGradient id="<%= id %>-light">
+      <stop stop-color="#FFE7A5" stop-opacity=".65"/>
+      <stop offset="1" stop-color="#FFE7A5" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <g class="vignette-wash" fill="url(#<%= id %>-wash)">
+    <path d="M-20 104Q68 23 163 69T375 57V338Q283 417 169 354T-20 385Z"/>
+    <path d="M-15 175Q68 80 163 110T370 100V309Q261 372 171 319T-15 333Z" opacity=".6"/>
+  </g>
+  <circle cx="192" cy="211" r="124" fill="url(#<%= id %>-light)"/>
+  <g class="vignette-engraving" stroke="#B4874D" stroke-width="1" opacity=".7">
+    <path d="M20 343Q92 280 152 282T325 133M23 351Q97 288 157 290T330 139"/>
+    <path d="M43 98Q165 12 299 91M48 105Q164 25 294 98" stroke-dasharray="2 5"/>
+    <% for (let i = 0; i < 11; i++) { %><circle cx="<%= 48+i*23 %>" cy="<%= 89-Math.sin(i/10*Math.PI)*39 %>" r="2" fill="#D4A65A" stroke="none"/><% } %>
+  </g>
+  <% if (flora || harvest) { %>
+    <g class="vignette-branch" stroke="#AA824F" stroke-width="1.4">
+      <path d="M17 364Q73 308 91 222T111 92"/>
+      <% for (let i = 0; i < 9; i++) { const x = 32 + i*8.6, y = 346-i*27; %>
+        <% for (const side of [-1, 1]) { %>
+          <g transform="translate(<%= x %> <%= y %>) rotate(<%= side*(37+i*2) %>)">
+            <path d="M0 0Q-15-16 0-40Q14-18 0 0Z" fill="url(#<%= id %>-leaf)" stroke-width=".85"/>
+            <path d="M0 0V-33M0-12l-7-9M0-20l6-8" stroke-width=".65"/>
+          </g>
+        <% } %>
+      <% } %>
+    </g>
+    <g class="vignette-branch vignette-branch-right" stroke="#AA824F" stroke-width="1.2">
+      <path d="M344 319Q286 277 283 199T259 91"/>
+      <% for (let i=0;i<7;i++) { %>
+        <g transform="translate(<%= 313-i*6 %> <%= 286-i*26 %>) rotate(<%= i%2 ? -48 : 39 %>)">
+          <path d="M0 0Q-14-15 0-36Q13-16 0 0Z" fill="url(#<%= id %>-leaf)"/>
+          <path d="M0 0V-29" stroke-width=".7"/>
+        </g>
+      <% } %>
+    </g>
+    <% if (flora) { %>
+      <g class="vignette-blossom" transform="translate(270 99)">
+        <% for (let i=0;i<10;i++) { %>
+          <path d="M0-3Q-12-17 0-32Q12-17 0-3Z" transform="rotate(<%= i*36 %>)" fill="url(#<%= id %>-leaf)" stroke="#B4874D" stroke-width=".7"/>
+        <% } %>
+        <circle r="7" fill="#E5B45C"/><circle r="3" fill="#FFF1BD"/>
+      </g>
+    <% } else { %>
+      <g class="vignette-branch" stroke="#BD9550" stroke-width="1.5">
+        <% for (let i=-2;i<=2;i++) { %>
+          <g transform="translate(278 181) rotate(<%= i*13 %>)">
+            <path d="M0 50V-43"/>
+            <% for (let j=0;j<5;j++) { %>
+              <path d="M0 <%= -35+j*9 %>q-12-8-7-13 9 3 7 13m0 0q12-8 7-13-9 3-7 13" fill="#D8B36D" fill-opacity=".55"/>
+            <% } %>
+          </g>
+        <% } %>
+      </g>
+    <% } %>
+  <% } else if (sky) { %>
+    <g class="vignette-clouds" stroke="#B69566" stroke-width="1.1" fill="url(#<%= id %>-wash)">
+      <% for (let i=0;i<3;i++) { %>
+        <g transform="translate(<%= i*111-15 %> <%= 123+i*85 %>)">
+          <path d="M0 16Q-3 0 13-3Q20-24 42-13Q58-21 69-4Q88-3 92 16Z"/>
+          <path d="M-5 23H80M9 29H64" fill="none" stroke-dasharray="2 4"/>
+        </g>
+      <% } %>
+    </g>
+    <g class="vignette-engraving" fill="#D6AD68">
+      <% for (let i=0;i<12;i++) { const x=22+(i*71)%312, y=63+(i*47)%295; %>
+        <path d="M<%= x %> <%= y-6 %>l2 4 4 2-4 2-2 4-2-4-4-2 4-2z" opacity="<%= .4+(i%3)*.15 %>"/>
+      <% } %>
+    </g>
+  <% } else { %>
+    <g class="vignette-rings" stroke="#B68B50" stroke-width="1" opacity=".75">
+      <% for (const r of [48,58,70,82,93]) { %><circle cx="180" cy="210" r="<%= r %>" stroke-dasharray="<%= r%2 ? '2 5' : '8 4' %>"/><% } %>
+      <% for (let i=0;i<32;i++) { %>
+        <path d="M180 111l3 7-3 7-3-7z" transform="rotate(<%= i*11.25 %> 180 210)" fill="#D3A65A" fill-opacity=".5"/>
+      <% } %>
+    </g>
+    <g class="vignette-engraving" stroke="url(#<%= id %>-leaf)" stroke-width="5">
+      <% for (let i=0;i<3;i++) { %><path d="M-5 <%= 290+i*16 %>Q70 <%= 220+i*16 %> 147 <%= 281+i*16 %>T365 <%= 243+i*16 %>"/><% } %>
+    </g>
+  <% } %>
+</svg>

@@ -1,7 +1,7 @@
 <div class="shell page-space">
   <%- include('../partials/breadcrumbs') %>
   <div class="reading content-sheet">
-    <h1><%= typeof pageHeading !== 'undefined' && pageHeading ? pageHeading : title %></h1>
+    <header class="public-content-hero"><h1><%= typeof pageHeading !== 'undefined' && pageHeading ? pageHeading : title %></h1></header>
     <% if (typeof bodyHtml !== 'undefined' && bodyHtml) { %>
       <div class="markdown-body"><%- bodyHtml %></div>
     <% } else { %>

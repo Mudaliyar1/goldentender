@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { publicOrigin } from './public-origin.js';
 import { Content, Tender } from './db.js';
 import { formatDate, formatMoney, publicNotice, publicScope, publicTender, searchUrl } from './tenders.js';
 
@@ -306,13 +307,13 @@ export function createSeo(config, contentSlugs) {
     res.set('X-Content-Type-Options', 'nosniff');
     // Chromium uses inline styles and data-image fold markers in its built-in XML tree viewer.
     res.set('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
-    return res.type('application/xml; charset=utf-8').send(renderSitemapXml(config.origin, index, entries));
+    return res.type('application/xml; charset=utf-8').send(renderSitemapXml(publicOrigin(res.req, config.origin), index, entries));
   };
 
-  router.get('/robots.txt', (_req, res) => {
+  router.get('/robots.txt', (req, res) => {
     if (!config.indexing) res.set('X-Robots-Tag', 'noindex, nofollow');
     else res.set('Cache-Control', 'public, max-age=300');
-    res.type('text/plain; charset=utf-8').send(renderRobotsTxt(config.indexing, config.origin));
+    res.type('text/plain; charset=utf-8').send(renderRobotsTxt(config.indexing, publicOrigin(req, config.origin)));
   });
 
   router.get('/sitemap.xml', async (_req, res) => {
@@ -328,19 +329,20 @@ export function createSeo(config, contentSlugs) {
     return sendXml(res, false, entries);
   });
 
-  router.get('/sitemap.txt', async (_req, res) => {
+  router.get('/sitemap.txt', async (req, res) => {
     if (!config.indexing) {
       res.set('X-Robots-Tag', 'noindex, nofollow');
       return res.type('text/plain; charset=utf-8').send('');
     }
-    const body = await cache('text', async () => {
+    const origin = publicOrigin(req, config.origin);
+    const body = await cache('text:' + origin, async () => {
       const paths = (await pageEntries()).slice(0, 50_000).map(([path]) => path);
       const remaining = 50_000 - paths.length;
       if (remaining) {
         const notices = await Tender.find(sitemapNoticeFilter(), 'slug').sort({ _id: 1 }).limit(remaining).maxTimeMS(5000).lean();
         paths.push(...notices.map((notice) => `/tenders/${notice.slug}`));
       }
-      return paths.map((path) => config.origin + path).join('\n') + '\n';
+      return paths.map((path) => origin + path).join('\n') + '\n';
     });
     res.set('Cache-Control', 'public, max-age=300');
     return res.type('text/plain; charset=utf-8').send(body);
@@ -367,17 +369,19 @@ export function createSeo(config, contentSlugs) {
     return sendXml(res, false, entries);
   });
 
-  router.get(['/llms.txt', '/.well-known/llms.txt'], async (_req, res) => {
+  router.get(['/llms.txt', '/.well-known/llms.txt'], async (req, res) => {
     if (!config.indexing) res.set('X-Robots-Tag', 'noindex, nofollow');
     else res.set('Cache-Control', 'public, max-age=300');
-    const body = await cache('llms-txt', () => buildLlmsDigest(config.origin, res.locals.site, false));
+    const origin = publicOrigin(req, config.origin);
+    const body = await cache('llms-txt:' + origin, () => buildLlmsDigest(origin, res.locals.site, false));
     res.type('text/plain; charset=utf-8').send(body);
   });
 
-  router.get('/llms-full.txt', async (_req, res) => {
+  router.get('/llms-full.txt', async (req, res) => {
     if (!config.indexing) res.set('X-Robots-Tag', 'noindex, nofollow');
     else res.set('Cache-Control', 'public, max-age=300');
-    const body = await cache('llms-full-txt', () => buildLlmsDigest(config.origin, res.locals.site, true));
+    const origin = publicOrigin(req, config.origin);
+    const body = await cache('llms-full-txt:' + origin, () => buildLlmsDigest(origin, res.locals.site, true));
     res.type('text/plain; charset=utf-8').send(body);
   });
 

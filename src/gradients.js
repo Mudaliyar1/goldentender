@@ -3,12 +3,15 @@ const definition = (key, title, description, start, end, angle = 135, dark = fal
 });
 
 export const gradientGroups = [
-  definition('home-hero', 'Homepage hero', 'Main search and welcome section.', '#FFFFFF', '#EDF2F6'),
-  definition('services-hero', 'Services hero', 'Services page introduction.', '#FFFFFF', '#F1F4F7'),
-  definition('about-hero', 'About hero', 'About us page introduction.', '#FFFFFF', '#F1F4F7'),
-  definition('help-hero', 'Help hero', 'Help and FAQ page introduction.', '#FFFFFF', '#F1F4F7'),
-  definition('contact-hero', 'Contact and callback hero', 'Contact, callback and site map introductions.', '#FFFFFF', '#F1F4F7'),
-  definition('pricing-hero', 'Pricing hero', 'Pricing page introduction.', '#FFFFFF', '#F1F4F7'),
+  definition('home-hero', 'Homepage hero', 'Main search and welcome section.', '#FFFFFF', '#FFEBBF'),
+  definition('services-hero', 'Services hero', 'Services page introduction.', '#FFFFFF', '#FFEBBF'),
+  definition('about-hero', 'About hero', 'About us page introduction.', '#FFFFFF', '#FFEBBF'),
+  definition('help-hero', 'Help hero', 'Help and FAQ page introduction.', '#FFFFFF', '#FFEBBF'),
+  definition('contact-hero', 'Contact and callback hero', 'Contact, callback and site map introductions.', '#FFFFFF', '#FFEBBF'),
+  definition('pricing-hero', 'Pricing hero', 'Pricing page introduction.', '#FFFFFF', '#FFEBBF'),
+  definition('search-hero', 'Tender search hero', 'Tender search and browse page introductions.', '#FFFFFF', '#FFEBBF'),
+  definition('tender-hero', 'Tender detail hero', 'Tender notice title and issuing authority.', '#FFFFFF', '#FFEBBF'),
+  definition('content-hero', 'Information page hero', 'Published information and policy page titles.', '#FFFFFF', '#FFEBBF'),
   definition('tender-card', 'Tender cards', 'Tender listing titles and the tender detail header.', '#FFFFFF', '#F8F9FA'),
   definition('tender-summary', 'Tender summary strip', 'Tender value, location and closing dates.', '#F5F6F8', '#ECEFF2', 110),
   definition('testimonial', 'Testimonials', 'Customer testimonial cards.', '#FFFFFF', '#F3F5F7'),
@@ -43,9 +46,21 @@ const angle = value => {
   return Number.isInteger(number) && number >= 0 && number <= 360 ? number : null;
 };
 
+const legacyHeroEnds = {
+  'home-hero': '#EDF2F6', 'services-hero': '#F1F4F7', 'about-hero': '#F1F4F7',
+  'help-hero': '#F1F4F7', 'contact-hero': '#F1F4F7', 'pricing-hero': '#F1F4F7',
+  'search-hero': '#F1F4F7', 'tender-hero': '#F8F9FA', 'content-hero': '#F1F4F7',
+};
+
 export function resolveGradients(stored = {}) {
   return Object.fromEntries(gradientGroups.map(({ key, defaults }) => {
-    const value = stored?.[key] ?? (glassCardPresets[key] ? { type: 'glass', ...glassCardPresets[key] } : undefined);
+    const saved = stored?.[key];
+    // Replace the original neutral hero defaults with the Golden Tender finish.
+    // Custom colors and other gradient styles remain untouched.
+    const legacyHero = legacyHeroEnds[key] && saved?.type === 'linear'
+      && hex(saved.start) === '#FFFFFF' && hex(saved.end) === legacyHeroEnds[key]
+      && (angle(saved.angle) ?? 135) === 135;
+    const value = legacyHero ? defaults : saved ?? (glassCardPresets[key] ? { type: 'glass', ...glassCardPresets[key] } : undefined);
     return [key, {
       type: types.includes(value?.type) ? value.type : defaults.type,
       start: hex(value?.start) || defaults.start,
@@ -93,12 +108,15 @@ export const glassSurfaceSelectors = {
   'help-hero': '.help-hero',
   'contact-hero': '.contact-hero',
   'pricing-hero': '.pricing-hero',
-  'tender-card': '.tender-card-content, .notice-header',
+  'search-hero': '.search-heading',
+  'tender-hero': '.notice-header',
+  'content-hero': '.public-content-hero',
+  'tender-card': '.tender-card-content',
   'tender-summary': '.tender-card, .notice-summary-strip',
   testimonial: '.home-testimonial',
   'pricing-card': '.pricing-card',
   'service-card': '.about-mission-card, .about-offer-card, .service-card',
   'info-card': '.home-stats-card, .home-directory, .home-step-card, .notice-sidebar, .sitemap-card, .help-question[open] summary, .help-support, .contact-info-card, .contact-confirmation-card, .contact-map-title',
-  forms: '.search-heading, .customer-account .account-section, .auth-intro, .auth-layout .form-page, .contact-form-card',
+  forms: '.customer-account .account-section, .auth-intro, .auth-layout .form-page, .contact-form-card',
   callout: '.home-support, .services-contact',
 };

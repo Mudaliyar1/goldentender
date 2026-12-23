@@ -1,0 +1,260 @@
+/* Standalone styles for seasonal previews, background artwork and public page surfaces. */
+/* Seasonal theme previews and homepage background */
+.seasonal-editor { display: grid; gap: 1rem; }
+.seasonal-search { display: grid; gap: .35rem; max-width: 24rem; }
+.seasonal-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: .9rem; }
+.seasonal-option {
+  display: grid;
+  position: relative;
+  align-content: start;
+  gap: .4rem;
+  padding: .7rem;
+  border: 1px solid #DCE0E5;
+  border-radius: .85rem;
+  cursor: pointer;
+}
+.seasonal-option[hidden] { display: none; }
+.seasonal-option:has(input:checked) { border-color: #B57400; box-shadow: 0 0 0 2px #F5A00055; }
+.seasonal-option input { position: absolute; top: 1rem; right: 1rem; z-index: 1; accent-color: #B57400; }
+.seasonal-option small, .seasonal-active { color: #555; line-height: 1.4; }
+.seasonal-active { font-size: .75rem; }
+.seasonal-preview {
+  display: flex;
+  align-items: end;
+  position: relative;
+  overflow: hidden;
+  min-height: 6.5rem;
+  border-radius: .55rem;
+  background: linear-gradient(130deg, var(--season-bg, #FFFFFF), var(--season-card, #F2F3F5));
+}
+.seasonal-preview-art { position: absolute; width: 5rem; top: .2rem; left: 1rem; }
+.seasonal-preview-sample { display: flex; gap: .3rem; padding: .6rem; }
+.seasonal-preview-sample i { width: 1.1rem; height: 1.1rem; border-radius: 50%; background: var(--season-bg, #FFF); border: 1px solid #0002; }
+.seasonal-preview-sample i:nth-child(2) { background: var(--season-card, #F2F3F5); }
+.seasonal-preview-sample i:nth-child(3) { background: var(--season-accent, #F5A000); }
+
+.view-home:has(.seasonal-theme) #main {
+  background: linear-gradient(115deg, var(--season-bg), var(--season-card) 42%, var(--season-bg) 75%, var(--season-card));
+  background-size: 240% 100%;
+  animation: festival-background-drift 24s ease-in-out infinite alternate;
+}
+.home-page.seasonal-theme {
+  position: relative;
+  isolation: isolate;
+}
+.festival-backdrop {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 0;
+}
+.home-page.seasonal-theme > :not(.festival-backdrop) { position: relative; z-index: 1; }
+.home-page.seasonal-theme .home-hero {
+  background-image: var(--surface-gradient-home-hero);
+  background-color: var(--surface-base-home-hero, transparent);
+  border-color: var(--surface-gradient-border);
+  -webkit-backdrop-filter: var(--surface-blur-home-hero, none);
+  backdrop-filter: var(--surface-blur-home-hero, none);
+}
+.festival-backdrop-art {
+  position: absolute;
+  width: clamp(5rem, 12vw, 13rem);
+  opacity: .27;
+  filter: drop-shadow(0 4px 10px #98774222);
+}
+.festival-backdrop-top-right { top: 2rem; right: 1%; }
+.festival-backdrop-top-left { top: 12rem; left: 1%; width: clamp(4rem, 8vw, 9rem); opacity: .21; }
+.festival-backdrop-middle-left { top: 48rem; left: 1%; width: clamp(5rem, 10vw, 11rem); opacity: .22; }
+.festival-backdrop-lower-right { top: 84rem; right: 1%; opacity: .23; }
+.festival-illustration { display: block; width: 100%; height: auto; overflow: visible; }
+.festival-illustration .festival-float { animation: festival-float 5s ease-in-out infinite; }
+.festival-illustration .festival-sway { transform-box: fill-box; transform-origin: center; animation: festival-sway 4.5s ease-in-out infinite; }
+.festival-illustration .festival-spin { transform-box: fill-box; transform-origin: center; animation: festival-turn 28s linear infinite; }
+.festival-illustration .festival-flame { transform-box: fill-box; transform-origin: center bottom; animation: festival-flame 2.8s ease-in-out infinite; }
+.festival-illustration .festival-orbit { transform-box: fill-box; transform-origin: center; animation: festival-turn 45s linear infinite reverse; }
+.festival-illustration .festival-halo { animation: festival-halo 4s ease-in-out infinite; }
+.festival-illustration .festival-petal-drift { animation: festival-float 3.5s ease-in-out infinite reverse; }
+.festival-illustration .festival-firework { transform-box: fill-box; transform-origin: center; animation: festival-flare 4s ease-in-out infinite; }
+.festival-illustration .festival-sparkles { animation: festival-twinkle 3.6s ease-in-out infinite; }
+.festival-backdrop-art:nth-child(2n) .festival-illustration * { animation-delay: -2s; }
+.seasonal-preview .festival-illustration { max-height: 5.4rem; }
+.seasonal-preview .festival-illustration * { animation-play-state: paused; }
+.seasonal-option:has(input:checked) .festival-illustration *,
+.seasonal-option:hover .festival-illustration * { animation-play-state: running; }
+.season-controls { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: .55rem; }
+.season-control-button, .season-motion-button {
+  cursor: pointer;
+  border: 1px solid #DCE0E5;
+  border-radius: 999px;
+  padding: .45rem .85rem;
+  font: inherit;
+  font-size: .8rem;
+  font-weight: 650;
+  color: #252525;
+  background: #FFFFFF;
+}
+.season-motion-button { background: transparent; }
+.seasonal-theme.is-light-changing .festival-backdrop-art { animation: festival-reveal .8s ease-out; }
+.view-home:has(.home-page.seasonal-theme[data-light-mode="rose"]) #main { --season-bg: #FFF5F7; --season-card: #F8DDE7; }
+.view-home:has(.home-page.seasonal-theme[data-light-mode="violet"]) #main { --season-bg: #F6F3FF; --season-card: #E3DDF8; }
+.view-home:has(.is-motion-paused) #main,
+.is-motion-paused .festival-backdrop-art,
+.is-motion-paused .festival-illustration * { animation-play-state: paused !important; }
+@keyframes festival-background-drift { from { background-position: 0% 50%; } to { background-position: 100% 50%; } }
+@keyframes festival-float { 0%, 100% { translate: 0 0; } 50% { translate: 0 -5px; } }
+@keyframes festival-sway { 0%, 100% { rotate: -3deg; } 50% { rotate: 3deg; } }
+@keyframes festival-turn { to { rotate: 360deg; } }
+@keyframes festival-flame { 0%, 100% { scale: 1 1; opacity: .9; } 50% { scale: .94 1.06; opacity: 1; } }
+@keyframes festival-halo { 0%, 100% { opacity: .65; } 50% { opacity: 1; } }
+@keyframes festival-flare { 0%, 100% { scale: .92; opacity: .75; } 50% { scale: 1; opacity: 1; } }
+@keyframes festival-twinkle { 0%, 100% { opacity: .55; } 50% { opacity: 1; } }
+@keyframes festival-reveal { from { scale: .94; opacity: .1; } to { scale: 1; } }
+@media (max-width: 48rem) {
+  .festival-backdrop-art { width: 5rem; opacity: .15; }
+  .festival-backdrop-top-left { top: 2rem; }
+  .festival-backdrop-top-right { top: 5rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .view-home:has(.seasonal-theme) #main,
+  .festival-backdrop-art, .festival-illustration, .festival-illustration * { animation: none !important; }
+  .season-motion-button { display: none; }
+}
+
+/* Full-width festival atmosphere stays behind homepage content. */
+.festival-backdrop { overflow: clip; }
+.festival-atmosphere {
+  position: sticky;
+  top: 0;
+  width: 100%;
+  height: 100vh;
+  pointer-events: none;
+}
+.festival-atmosphere canvas { display: block; width: 100%; height: 100%; }
+@media (prefers-reduced-motion: reduce) {
+  .festival-atmosphere { pointer-events: none; }
+}
+
+/* Watercolor and engraved festival scenery */
+.festival-backdrop-art {
+  width: clamp(11rem, 23vw, 25rem);
+  opacity: .43;
+  filter: none;
+}
+.festival-backdrop-top-right { top: .5rem; right: 0; }
+.festival-backdrop-top-left { top: 11rem; left: 0; width: clamp(9rem, 18vw, 19rem); opacity: .34; }
+.festival-backdrop-middle-left { top: 48rem; left: 0; width: clamp(10rem, 21vw, 23rem); opacity: .37; }
+.festival-backdrop-lower-right { top: 83rem; right: 0; width: clamp(10rem, 21vw, 23rem); opacity: .38; }
+.festival-vignette { display: block; width: 100%; height: auto; overflow: visible; }
+.festival-vignette-object {
+  position: absolute;
+  width: 47%;
+  top: 27%;
+  left: 27%;
+}
+.festival-vignette-object .festival-illustration { filter: drop-shadow(0 4px 7px #8C693333); }
+.festival-vignette .vignette-wash { transform-box: fill-box; transform-origin: center; animation: vignette-wash 12s ease-in-out infinite alternate; }
+.festival-vignette .vignette-branch { transform-box: fill-box; transform-origin: center bottom; animation: vignette-sway 7s ease-in-out infinite alternate; }
+.festival-vignette .vignette-branch-right { animation-delay: -3s; animation-direction: alternate-reverse; }
+.festival-vignette .vignette-clouds { animation: vignette-cloud 10s ease-in-out infinite alternate; }
+.festival-vignette .vignette-rings { transform-box: fill-box; transform-origin: center; animation: festival-turn 100s linear infinite; }
+.festival-vignette .vignette-blossom { animation: vignette-blossom 5s ease-in-out infinite alternate; }
+@keyframes vignette-wash { from { scale: .98; opacity: .7; } to { scale: 1.04; opacity: 1; } }
+@keyframes vignette-sway { from { rotate: -2deg; } to { rotate: 2deg; } }
+@keyframes vignette-cloud { from { translate: -4px 0; } to { translate: 7px -3px; } }
+@keyframes vignette-blossom { from { opacity: .72; } to { opacity: 1; } }
+.is-motion-paused .festival-vignette *, .is-motion-paused .festival-vignette { animation-play-state: paused !important; }
+@media (max-width: 48rem) {
+  .festival-backdrop-art { width: 8rem; opacity: .2; }
+  .festival-backdrop-top-left { top: 10rem; width: 6rem; }
+  .festival-backdrop-top-right { top: 0; }
+  .festival-backdrop-middle-left, .festival-backdrop-lower-right { width: 7rem; opacity: .18; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .festival-vignette, .festival-vignette * { animation: none !important; }
+}
+
+.view-home:has(.seasonal-theme) #main {
+  background-image: radial-gradient(ellipse at 12% 25%, color-mix(in srgb, var(--season-accent) 10%, transparent), transparent 45%),
+    radial-gradient(ellipse at 87% 70%, color-mix(in srgb, var(--season-card) 80%, transparent), transparent 48%),
+    linear-gradient(120deg, var(--season-bg), var(--season-card) 46%, var(--season-bg) 85%);
+  background-size: 170% 150%, 180% 160%, 240% 110%;
+  animation: festival-pigment-drift 32s ease-in-out infinite alternate;
+}
+.festival-backdrop-art {
+  mask-image: radial-gradient(ellipse at center, #000 49%, transparent 77%);
+  -webkit-mask-image: radial-gradient(ellipse at center, #000 49%, transparent 77%);
+}
+@keyframes festival-pigment-drift {
+  from { background-position: 0% 20%, 100% 70%, 0% 50%; }
+  to { background-position: 35% 70%, 65% 25%, 100% 50%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .view-home:has(.seasonal-theme) #main { animation: none !important; }
+}
+
+
+.public-content-hero {
+  padding: clamp(1rem, 3vw, 2rem);
+  margin-bottom: 1.25rem;
+  border: 1px solid var(--surface-gradient-border);
+  border-radius: 1rem;
+  background-image: var(--surface-gradient-content-hero);
+  background-color: var(--surface-base-content-hero, transparent);
+  -webkit-backdrop-filter: var(--surface-blur-content-hero, none);
+  backdrop-filter: var(--surface-blur-content-hero, none);
+}
+
+/* Constrain native form controls and SVGs inside the theme picker. */
+label.seasonal-option > input[type="radio"] {
+  position: absolute;
+  top: .95rem;
+  right: .95rem;
+  width: 1.15rem;
+  height: 1.15rem;
+  min-height: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  appearance: auto;
+  z-index: 2;
+}
+label.seasonal-option {
+  display: grid;
+  gap: .4rem;
+  min-width: 0;
+  align-content: start;
+}
+.seasonal-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 1fr));
+  gap: .9rem;
+}
+.seasonal-preview {
+  display: block;
+  width: 100%;
+  height: 7rem;
+  min-height: 0;
+  position: relative;
+  overflow: hidden;
+}
+.seasonal-preview-art {
+  position: absolute;
+  width: 4.5rem;
+  height: 5rem;
+  top: .2rem;
+  left: .75rem;
+}
+.seasonal-preview-art > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-width: 100%;
+  max-height: 100%;
+}
+.seasonal-preview-sample {
+  position: absolute;
+  bottom: .1rem;
+  left: .1rem;
+}

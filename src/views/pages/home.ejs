@@ -8,7 +8,8 @@
       <div class="festival-atmosphere"><canvas data-festival-canvas></canvas></div>
       <% for (const position of ['top-right', 'top-left', 'middle-left', 'lower-right']) { %>
         <div class="festival-backdrop-art festival-backdrop-<%= position %>">
-          <%- include('../partials/season-art', { season: site.seasonalTheme, instance: position }) %>
+          <%- include('../partials/festival-vignette', { season: site.seasonalTheme, instance: position }) %>
+          <div class="festival-vignette-object"><%- include('../partials/season-art', { season: site.seasonalTheme, instance: position }) %></div>
         </div>
       <% } %>
     </div>

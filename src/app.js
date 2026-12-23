@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { publicOrigin } from './public-origin.js';
 import { statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import compression from 'compression';
@@ -46,7 +47,7 @@ export function createApp(config, options = {}) {
     attachmentScannerEnabled: Boolean(config.scanner),
     attachmentScannerName: config.scannerKind === 'defender' ? 'Microsoft Defender' : config.scanner ? 'ClamAV' : '',
     attachmentScannerKind: config.scannerKind || 'clamav' };
-  app.locals.assets = { css: assetUrl('app.css'), js: assetUrl('app.js') };
+  app.locals.assets = { css: assetUrl('app.css'), surfaces: assetUrl('site-surfaces.css'), js: assetUrl('app.js') };
   app.locals.staffProfile = staffProfile;
   app.locals.effectivePermissions = effectivePermissions;
   app.locals.workspaceNavigation = workspaceNavigation;
@@ -115,6 +116,7 @@ export function createApp(config, options = {}) {
   app.use((req, res, next) => {
     res.set('Cache-Control', 'private, no-store');
     res.page = (view, data) => {
+      const origin = publicOrigin(req, config.origin);
       const path = (req.baseUrl + req.path).replace(/\/+$/, '') || '/';
       const profile = staffProfile(req.user);
       const workspace = profile && /^\/(?:admin|super-admin|salesman|staff|account)(?:\/|$)/i.test(path)
@@ -122,12 +124,12 @@ export function createApp(config, options = {}) {
       if (view === 'message' && res.statusCode >= 400) view = { 404: 'not-found', 500: 'server-error' }[res.statusCode] || 'error';
       const index = !workspace && config.indexing && data.index === true;
       if (!index) res.set('X-Robots-Tag', 'noindex, nofollow');
-      else if (data.canonical) res.set('Link', `<${config.origin + data.canonical}>; rel="canonical"`);
+      else if (data.canonical) res.set('Link', `<${origin + data.canonical}>; rel="canonical"`);
       const site = res.locals.site || { ...siteDefaults, profiles: [], logoUrl: '', wordmarkUrl: '' };
       const description = data.description || site.seoDescription || siteDefaults.seoDescription;
       const structuredData = !workspace && data.canonical
         ? buildJsonLd({
-          origin: config.origin, canonical: data.canonical, title: data.title,
+          origin, canonical: data.canonical, title: data.title,
           description, site, breadcrumbs: data.breadcrumbs, jsonLd: data.jsonLd,
         })
         : '';
@@ -137,7 +139,7 @@ export function createApp(config, options = {}) {
         canonical: undefined, ogType: 'website', geo: geoMeta(), structuredData,
         breadcrumbs: [], browseLinks: [], error: undefined, values: {}, formKey: '', setup: '', intro: '', noCsrf: false,
         link: undefined, code: undefined, q: '', attachments: [], team: false, oldView: false, path, profile, formatCountdown, formatDate, formatDateTimeInput, formatMoney, searchUrl, textFilters, rangeFilters,
-        sortOptions, statuses, clean, ...res.locals, ...data, index, view, workspace, statusCode: res.statusCode,
+        sortOptions, statuses, clean, ...res.locals, ...data, config: { ...app.locals.config, origin }, index, view, workspace, statusCode: res.statusCode,
         formToken: () => (req.session ? (req.session.csrf ||= token()) : ''),
       }, res.statusCode >= 400 ? (error, html) => {
         if (!error) return res.send(html);
