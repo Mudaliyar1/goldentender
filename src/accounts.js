@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import mongoose from 'mongoose';
 import { Secret } from 'otpauth';
 import { SavedSearch, SavedTender, Subscriber, Tender, User } from './db.js';
 import { clean, listFields, publicNotice, publicScope, readFilters } from './tenders.js';
@@ -6,6 +7,7 @@ import { authenticatorFilter, equalText, finishSession, mfaUserFields, objectId,
   unsubscribeSignature, verifiedAuthenticatorStep, verifyPassword } from './security.js';
 import { guard } from './traffic.js';
 import { nameField } from './auth.js';
+import { archiveDeletedAccount } from './deleted-accounts.js';
 
 export function accountRouter(config) {
   const router = Router();
@@ -82,9 +84,14 @@ export function accountRouter(config) {
     if (!account.passwordHash || !password || password.length > 128 || !await verifyPassword(password, account.passwordHash)) {
       return res.status(401).page('account-delete', { title: 'Delete your account', error: account.passwordHash ? 'Your current password is incorrect.' : 'Set a password before deleting your account. Use “Change password” in profile settings first.', passwordAccount: Boolean(account.passwordHash) });
     }
-    await SavedTender.deleteMany({ owner: account._id });
-    await SavedSearch.deleteMany({ owner: account._id });
-    await User.deleteOne({ _id: account._id, sessionVersion: account.sessionVersion, role: 'user' });
+    await mongoose.connection.transaction(async (session) => {
+      const latest = await User.findOne({ _id: account._id, sessionVersion: account.sessionVersion, role: 'user', suspendedAt: null }, '+passwordHash').session(session).lean();
+      if (!latest || !await verifyPassword(password, latest.passwordHash)) throw Object.assign(new Error('Account changed while deletion was being confirmed.'), { status: 409 });
+      await archiveDeletedAccount(latest, latest, 'self', session);
+      await SavedTender.deleteMany({ owner: latest._id }, { session });
+      await SavedSearch.deleteMany({ owner: latest._id }, { session });
+      await User.deleteOne({ _id: latest._id, sessionVersion: latest.sessionVersion, role: 'user' }, { session });
+    });
     req.session.destroy((error) => {
       if (error) return res.redirect(303, '/login');
       res.clearCookie('gt.sid');

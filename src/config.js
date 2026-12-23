@@ -44,10 +44,12 @@ export function loadConfig(env = process.env) {
   }
   if ((env.SESSION_SECRET || '').length < 32) throw new Error('Set a shared SESSION_SECRET of at least 32 characters.');
   const mailTransport = env.MAIL_TRANSPORT || (production ? 'brevo' : 'local');
+  const senderEmail = env.BREVO_SENDER_EMAIL?.trim() || '';
+  const senderName = env.BREVO_SENDER_NAME?.trim() || 'golden tender';
   if (!['brevo', 'local'].includes(mailTransport) || (production && mailTransport !== 'brevo')) {
     throw new Error('Set a supported MAIL_TRANSPORT.');
   }
-  if (mailTransport === 'brevo' && (!env.BREVO_API_KEY || !env.BREVO_SENDER_EMAIL)) {
+  if (mailTransport === 'brevo' && (!env.BREVO_API_KEY || !senderEmail)) {
     throw new Error('Brevo requires an API key and verified sender address.');
   }
   const mailWorker = env.MAIL_WORKER || 'inline';
@@ -91,7 +93,7 @@ export function loadConfig(env = process.env) {
     sessionSecret: env.SESSION_SECRET,
     indexing: !stagingPassword && env.ALLOW_INDEXING !== 'false' && env.NODE_ENV !== 'test',
     mailTransport, mailWorker, brevoKey: env.BREVO_API_KEY,
-    senderEmail: env.BREVO_SENDER_EMAIL, senderName: env.BREVO_SENDER_NAME || 'Golden Tender',
+    senderEmail, senderName,
     scanner: env.CLAMSCAN_PATH || '', cloudinary, legacyMediaForTests: env.NODE_ENV === 'test',
     googleClientId: env.GOOGLE_CLIENT_ID,
     googleClientSecret: env.GOOGLE_CLIENT_SECRET,

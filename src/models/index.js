@@ -23,6 +23,7 @@ import { Audit } from './audit.model.js';
 import { AccessLock } from './access-lock.model.js';
 import { TrafficCounter } from './traffic-counter.model.js';
 import { Job } from './job.model.js';
+import { DeletedAccount } from './deleted-account.model.js';
 
 export { closingEndFor } from './helpers.js';
 export {
@@ -55,6 +56,7 @@ export {
   AccessLock,
   TrafficCounter,
   Job,
+  DeletedAccount,
 };
 
 export const models = [
@@ -83,4 +85,5 @@ export const models = [
   ImportRun,
   Job,
   TrafficCounter,
+  DeletedAccount,
 ];

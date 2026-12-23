@@ -59,6 +59,8 @@ const ACTION_LABELS = {
   'attendance.shift.assigned': 'Shift assigned',
   'audit.delete': 'Audit entry deleted',
   'audit.bulk.delete': 'Audit entries bulk deleted',
+  'deleted-account.history.deleted': 'Deleted account history removed',
+  'deleted-account.history.bulk-deleted': 'Deleted account history bulk removed',
 };
 
 const EVENT_GROUPS = {
@@ -74,7 +76,7 @@ const EVENT_GROUPS = {
   client: { label: 'Client requests & packages', prefix: 'client.' },
   enquiry: { label: 'Enquiries & callbacks', prefix: 'enquiry.' },
   attendance: { label: 'Attendance & shifts', prefix: 'attendance.' },
-  team: { label: 'Staff & account access', prefixes: ['staff.', 'account.', 'salesman.', 'user.'] },
+  team: { label: 'Staff & account access', prefixes: ['staff.', 'account.', 'salesman.', 'user.', 'deleted-account.'] },
   content: { label: 'Content, sections & settings', prefixes: ['content.', 'about.', 'explore.', 'faq.', 'services.', 'site.', 'pricing.', 'subscriber.', 'category.', 'dept.', 'directory.'] },
   storage: { label: 'Storage & audit cleanup', prefixes: ['storage.', 'audit.'] },
 };

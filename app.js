@@ -49,6 +49,7 @@ async function startServer() {
     const server = createApp(config).listen(config.port, config.bindHost);
     await once(server, 'listening');
     console.log(`Golden Tender listening on port ${config.port}`);
+    console.log(`Outbound mail uses ${config.mailTransport} sender ${config.senderName} <${config.senderEmail || 'not configured'}>.`);
     const scanner = runAttachmentScanner(config, controller.signal);
     const mail = config.mailWorker === 'inline' ? runMailWorker(config, controller.signal) : undefined;
     // Large multipart uploads may take longer than a fixed total request deadline.

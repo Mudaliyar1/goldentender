@@ -1,0 +1,14 @@
+<div class="workspace-page">
+  <header class="workspace-header"><h1><%= title %></h1></header>
+  <section class="workspace-panel reading">
+    <p>Permanently delete these <strong><%= records.length %></strong> deleted account history records? This removes the retained details and cannot be undone.</p>
+    <ul class="management-list">
+      <% for (const record of records) { %><li><span><strong><%= record.name %></strong><br><%= record.email %></span><span class="muted"><%= formatDate(record.deletedAt) %></span></li><% } %>
+    </ul>
+    <form method="post" action="/admin/deleted-accounts/bulk-delete" class="stack-form">
+      <%- include('../partials/csrf') %>
+      <% for (const record of records) { %><input type="hidden" name="ids" value="<%= record._id %>"><% } %>
+      <div class="workspace-actions"><button type="submit" class="button danger">Confirm bulk delete</button><a href="/admin/deleted-accounts" class="button secondary">Cancel</a></div>
+    </form>
+  </section>
+</div>

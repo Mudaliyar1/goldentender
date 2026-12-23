@@ -1,0 +1,11 @@
+<div class="workspace-page">
+  <header class="workspace-header"><h1><%= title %></h1></header>
+  <section class="workspace-panel reading">
+    <p>Permanently delete the history record for <strong><%= record.name %></strong> (<%= record.email %>)?</p>
+    <p>This removes the retained account details and cannot be undone.</p>
+    <form method="post" action="/admin/deleted-accounts/<%= record._id %>/delete" class="stack-form">
+      <%- include('../partials/csrf') %>
+      <div class="workspace-actions"><button type="submit" class="button danger">Permanently delete history</button><a href="/admin/deleted-accounts/<%= record._id %>" class="button secondary">Cancel</a></div>
+    </form>
+  </section>
+</div>

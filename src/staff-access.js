@@ -7,6 +7,7 @@ import { AccessLock, accountRoles, AttendanceSession, AttendanceShiftAssignment,
 import { auditPayload, can, configurablePermissions, delegatedPermissions, digest, effectivePermissions, hashPassword, objectId, permissionGroups, permit, staffRoles, token, verifyPassword } from './security.js';
 import { guard } from './traffic.js';
 import { accountControls, byName, byTime, listPage, workspaceFilter } from './workspace-filters.js';
+import { archiveDeletedAccount } from './deleted-accounts.js';
 
 const employees = ['staff', 'salesman'];
 const customers = ['user'];
@@ -221,6 +222,8 @@ export function staffAccessRouter(config) {
       const target = await managedTarget(actor, req.params.id, session);
       if (!canDeleteAccount(actor, target)) throw invalid(403, 'Only super administrators can delete accounts.');
       await activeSuperAdminGuard(target, session);
+      const snapshot = await User.findById(target._id).session(session).lean();
+      await archiveDeletedAccount(snapshot, actor, 'superadmin', session);
       await SavedTender.deleteMany({ owner: target._id }, { session });
       await SavedSearch.deleteMany({ owner: target._id }, { session });
       await Job.deleteMany({ user: target._id }, { session });

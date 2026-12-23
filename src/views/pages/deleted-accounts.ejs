@@ -1,0 +1,51 @@
+<div class="workspace-page">
+  <header class="workspace-header">
+    <h1><%= title %></h1>
+    <div class="workspace-actions">
+      <a href="/super-admin" class="button secondary">Back to Super Admin dashboard</a>
+      <a href="<%= xlsxUrl %>" class="button secondary">Export Excel</a>
+      <a href="<%= pdfUrl %>" class="button secondary">Export PDF</a>
+    </div>
+  </header>
+  <% if (deletedCount) { %><p class="settings-feedback" role="status">Deleted <%= Number(deletedCount).toLocaleString('en-IN') %> history record(s).</p><% } %>
+  <% if (notice) { %><p class="form-error" role="alert"><%= notice %></p><% } %>
+  <section class="workspace-panel">
+    <%- include('../partials/workspace-filters', { filterTitle: 'Detailed filters' }) %>
+    <p class="muted"><%= total.toLocaleString('en-IN') %> deleted account record(s)</p>
+    <% if (!records.length) { %>
+      <p class="empty">No deleted account history found.</p>
+    <% } else { %>
+      <form action="/admin/deleted-accounts/bulk-delete/confirm" method="post" class="deleted-history-bulk-form">
+        <%- include('../partials/csrf') %>
+        <div class="table-scroll"><table>
+          <thead><tr><th>Select</th><th>Name</th><th>Email</th><th>Role</th><th>Deleted</th><th>Method</th><th>Actions</th></tr></thead>
+          <tbody>
+            <% for (const record of records) { %>
+              <tr>
+                <td><input type="checkbox" name="ids" value="<%= record._id %>" aria-label="Select <%= record.name %>'s deleted account history"></td>
+                <td><%= record.name %></td><td><%= record.email %></td><td><%= roleLabel(record.role) %></td>
+                <td><%= formatDate(record.deletedAt) %></td><td><%= record.deletionMethod === 'self' ? 'Self deletion' : 'Super Admin' %></td>
+                <td><div class="workspace-actions">
+                  <a class="button secondary" href="/admin/deleted-accounts/<%= record._id %>">View details</a>
+                  <a class="button secondary" href="/admin/deleted-accounts/<%= record._id %>/export.pdf">PDF</a>
+                  <a class="button secondary" href="/admin/deleted-accounts/<%= record._id %>/export.xlsx">Excel</a>
+                </div></td>
+              </tr>
+            <% } %>
+          </tbody>
+        </table></div>
+        <div class="workspace-actions deleted-history-bulk-actions">
+          <button type="submit" class="button danger">Delete selected history</button>
+          <span class="muted">Select records on this page. Up to 100 per operation.</span>
+        </div>
+      </form>
+    <% } %>
+    <% if (pager.pages > 1) { %>
+      <nav class="pagination" aria-label="Deleted account history pages">
+        <% if (pager.previous) { %><a class="button secondary" href="<%= pager.previous %>">Previous</a><% } %>
+        <span class="muted tabular">Page <%= pager.page %> of <%= pager.pages %></span>
+        <% if (pager.next) { %><a class="button secondary" href="<%= pager.next %>">Next</a><% } %>
+      </nav>
+    <% } %>
+  </section>
+</div>

@@ -11428,6 +11428,13 @@
   align-items: center;
   gap: .65rem;
 }
+.deleted-history-bulk-form { margin-top: 1rem; }
+.deleted-history-bulk-form table { min-width: 68rem; }
+.deleted-history-bulk-form th:first-child,
+.deleted-history-bulk-form td:first-child { width: 4rem; text-align: center; }
+.deleted-history-bulk-form td:first-child input[type="checkbox"] { width: 1.15rem; height: 1.15rem; }
+.deleted-history-bulk-actions { align-items: center; margin-top: 1rem; }
+.deleted-history-bulk-actions .button { width: fit-content; }
 @media (max-width: 560px) {
   .account-security-header { align-items: flex-start; flex-direction: column; }
   .account-security-card .facts>div { grid-template-columns: minmax(0, 1fr); }

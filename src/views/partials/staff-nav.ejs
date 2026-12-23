@@ -11,6 +11,12 @@
             <% for (const item of group.links) { link(item.label, item.href, item.active); } %>
           </div>
           <% } %>
+            <% if (user.role === 'superadmin') { %>
+              <div class="workspace-nav-group">
+                <p>Super Admin</p>
+                <% link('Deleted account history', '/admin/deleted-accounts'); %>
+              </div>
+            <% } %>
             <div class="workspace-nav-group">
               <p>Personal</p>
                 <% link('My attendance', '/staff/attendance' ); %>

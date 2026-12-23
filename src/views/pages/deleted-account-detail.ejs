@@ -1,0 +1,18 @@
+<div class="workspace-page">
+  <header class="workspace-header">
+    <h1><%= title %></h1>
+    <div class="workspace-actions">
+      <a href="/admin/deleted-accounts" class="button secondary">Back to deleted history</a>
+      <a href="/admin/deleted-accounts/<%= record._id %>/export.pdf" class="button secondary">Export PDF</a>
+      <a href="/admin/deleted-accounts/<%= record._id %>/export.xlsx" class="button secondary">Export Excel</a>
+      <a href="/admin/deleted-accounts/<%= record._id %>/delete" class="button secondary danger-text">Delete history record</a>
+    </div>
+  </header>
+  <section class="workspace-panel reading">
+    <h2><%= record.name %></h2>
+    <p class="muted"><%= record.email %> · Deleted <%= formatDate(record.deletedAt) %></p>
+    <dl class="facts deleted-account-facts">
+      <% for (const [label, value] of details) { %><div><dt><%= label %></dt><dd><%= value %></dd></div><% } %>
+    </dl>
+  </section>
+</div>

@@ -28,6 +28,7 @@ import { accountStatus, accountStatusLabels } from './workspace-filters.js';
 import { readSite, sendBrandStyles, sendSiteLogo, sendSiteWordmark, siteDefaults } from './site-settings.js';
 import { createTraffic, guard } from './traffic.js';
 import { storageRouter } from './storage.js';
+import { deletedAccountRouter } from './deleted-accounts.js';
 import { configureMedia } from './media.js';
 
 const assetDirectory = new URL('../public/assets/', import.meta.url);
@@ -214,6 +215,7 @@ export function createApp(config, options = {}) {
   app.use(attendanceShiftRouter());
   app.use(attendanceRouter());
   app.use(storageRouter());
+  app.use('/admin/deleted-accounts', deletedAccountRouter());
   app.use(onboardingRouter(config));
   app.use('/account', accountRouter(config));
   app.use('/admin', adminRouter(config));

@@ -16,6 +16,7 @@ try {
   await migrateTenderReferences();
   if (!config.production) await Promise.all(models.map((model) => model.init()));
   console.log('Golden Tender worker started.');
+  console.log(`Outbound mail uses ${config.mailTransport} sender ${config.senderName} <${config.senderEmail || 'not configured'}>.`);
   await cleanupAbandonedUploads().catch(error => console.error('Attachment cleanup failed', error.code || error.name));
   await Promise.all([runMailWorker(config, controller.signal), runAttachmentScanner(config, controller.signal)]);
 } catch (error) {
