@@ -99,14 +99,52 @@
     <% } else if (sectionKey === 'seoIntro') { %>
       <section class="shell home-seo-intro home-section" aria-labelledby="about-discovery-heading">
         <div class="home-seo-surface">
-          <div class="home-seo-copy">
-            <h2 id="about-discovery-heading">Built for Indian businesses, contractors and suppliers</h2>
-            <p><%= site.siteName %> helps businesses, contractors and suppliers discover tender opportunities across India. Search notices from government departments and other issuing authorities, filter by state, category and closing date, and keep a shortlist of the tenders that matter to you. If you need more than information, our team can help with tender document checking, EMD and bank guarantee documentation, technical and commercial bid preparation and submission tracking, so your bid is complete and on time.</p>
+          <div class="home-seo-main">
+            <h2 id="about-discovery-heading" class="home-seo-title">Built for Indian businesses, contractors and suppliers</h2>
+            <p class="home-seo-text"><%= site.siteName %> helps businesses, contractors and suppliers discover tender opportunities across India. Search notices from government departments and other issuing authorities, filter by state, category and closing date, and keep a shortlist of the tenders that matter to you. If you need more than information, our team can help with tender document checking, EMD and bank guarantee documentation, technical and commercial bid preparation and submission tracking, so your bid is complete and on time.</p>
+            <div class="home-seo-actions">
+              <a class="button" href="/tenders">Search tenders <span aria-hidden="true">&#8594;</span></a>
+              <a class="button secondary" href="/about">About <%= site.siteName %></a>
+            </div>
           </div>
-          <div class="home-seo-actions">
-            <a class="button" href="/tenders">Search tenders <span aria-hidden="true">&#8594;</span></a>
-            <a class="button secondary" href="/about">About <%= site.siteName %></a>
-          </div>
+          <ul class="home-seo-highlights" aria-label="Platform capabilities">
+            <li>
+              <span class="home-seo-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+              </span>
+              <div>
+                <strong>All-India tender search</strong>
+                <span>Government departments &amp; issuing authorities</span>
+              </div>
+            </li>
+            <li>
+              <span class="home-seo-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M7 12h10"/><path d="M10 18h4"/></svg>
+              </span>
+              <div>
+                <strong>Filters &amp; shortlist</strong>
+                <span>By state, category and closing date</span>
+              </div>
+            </li>
+            <li>
+              <span class="home-seo-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><path d="m9 15 2 2 4-4"/></svg>
+              </span>
+              <div>
+                <strong>Document &amp; EMD / BG help</strong>
+                <span>Verification and bank guarantee paperwork</span>
+              </div>
+            </li>
+            <li>
+              <span class="home-seo-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M8 10h8"/><path d="M8 14h5"/></svg>
+              </span>
+              <div>
+                <strong>Bid preparation &amp; tracking</strong>
+                <span>Technical, commercial bids and submission</span>
+              </div>
+            </li>
+          </ul>
         </div>
       </section>
     <% } else if (sectionKey === 'faq' && faq?.items?.length) { %>
