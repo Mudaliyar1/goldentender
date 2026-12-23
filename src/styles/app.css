@@ -9978,6 +9978,25 @@
   font-weight: 600;
 }
 
+.pricing-gst-badge {
+  display: inline-flex;
+  padding: .3rem .6rem;
+  border: 1px solid #e5b65b;
+  border-radius: .35rem;
+  background: #fff2d6;
+  color: #684400;
+  font-size: .78rem;
+  font-weight: 700;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.pricing-features .pricing-gst-feature {
+  color: #684400;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
 .pricing-card-desc {
   color: #545454;
   font-size: .88rem;

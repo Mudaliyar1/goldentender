@@ -11,7 +11,7 @@
         ['Submitted by', row.submittedBy ? [row.submittedBy.name, row.submittedBy.employeeId ? `ID ${row.submittedBy.employeeId}` : ''].filter(Boolean).join(' · ') : (row.source === 'website' ? 'Public website visitor' : 'Former staff')],
         ['Submitter email', row.submittedBy?.email || ''],
         ['Submitted at', row.createdAt ? `${new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata' }).format(row.createdAt)} IST` : ''],
-        ['Package', row.plan?.name ? `${row.plan.name} (${formatInrPrice(row.plan.priceMinor)} · ${row.plan.duration})` : ''],
+        ['Package', row.plan?.name ? `${row.plan.name} (${[formatInrPrice(row.plan.priceMinor), row.plan.duration, formatGstLabel(row.plan)].filter(Boolean).join(' · ')})` : ''],
         ['Payment reference / UTR / note', row.paymentNote],
         ['Call', row.calledAt ? 'Called' : 'Not logged'], ['Status', row.status], ['Account email', delivery?.status],
         ['Rejection reason', row.rejectionReason],

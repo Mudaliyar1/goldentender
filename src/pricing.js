@@ -52,6 +52,8 @@ const planInputSchema = z.object({
   price: z.coerce.number().min(0, 'Enter a valid price in INR (0 or higher).').max(10_000_000, 'Price must be at most ₹1,00,00,000.'),
   duration: text('a duration (e.g. 6 Months)', 60, true),
   badge: text('a highlight badge', 40),
+  gstMode: z.enum(['none', 'included', 'excluded']),
+  gstRate: z.string().trim().refine(value => !value || (/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(value) && Number.isFinite(Number(value))), 'Enter a valid non-negative GST percentage.'),
   description: text('a short description', 300),
   featuresText: text('package features (one per line)', 3000, true),
   active: z.boolean(),
@@ -82,6 +84,12 @@ export function planFeatures(featuresText = '') {
   return String(featuresText || '').split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
 }
 
+export function formatGstLabel(plan) {
+  if (!['included', 'excluded'].includes(plan?.gstMode)) return '';
+  const rate = plan.gstRate == null ? '' : `${plan.gstRate}% `;
+  return `${rate}GST ${plan.gstMode}`;
+}
+
 function pageInput(body) {
   const names = listValue(body.cardTitle);
   const prices = listValue(body.cardPrice);
@@ -91,13 +99,17 @@ function pageInput(body) {
   const features = listValue(body.cardFeaturesText);
   const ids = listValue(body.cardId);
   const actives = listValue(body.cardActive);
-  const lists = [names, prices, durations, badges, descriptions, features];
+  const gstModes = body.cardGstMode === undefined ? names.map(() => 'none') : listValue(body.cardGstMode);
+  const gstRates = body.cardGstRate === undefined ? names.map(() => '') : listValue(body.cardGstRate);
+  const lists = [names, prices, durations, badges, descriptions, features, gstModes, gstRates];
   const plans = Array.from({ length: names.length }, (_, i) => ({
     id: stringValue(ids[i]),
     name: stringValue(names[i]),
     price: stringValue(prices[i]),
     duration: stringValue(durations[i]),
     badge: stringValue(badges[i]),
+    gstMode: stringValue(gstModes[i]),
+    gstRate: stringValue(gstRates[i]),
     description: stringValue(descriptions[i]),
     featuresText: stringValue(features[i]),
     active: actives[i] !== '0',
@@ -126,6 +138,8 @@ function normalizePlans(rawPlans) {
       priceMinor: Math.round(plan.price * 100),
       duration: plan.duration,
       badge: plan.badge || '',
+      gstMode: plan.gstMode,
+      gstRate: plan.gstRate !== '' ? Number(plan.gstRate) : null,
       description: plan.description || '',
       featuresText: plan.featuresText,
       active: Boolean(plan.active),
@@ -148,6 +162,7 @@ export async function readPricing() {
     plans: (Array.isArray(data.plans) ? data.plans : pricingDefaults.plans).map((plan) => ({
       ...plan,
       priceLabel: formatInrPrice(plan.priceMinor),
+      gstLabel: formatGstLabel(plan),
       features: planFeatures(plan.featuresText),
     })),
   };

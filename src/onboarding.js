@@ -6,7 +6,7 @@ import { emailField, hasEmojiOrControl, locationField, nameField, phoneField, ph
 import { ClientRequest, Job, User } from './db.js';
 import { commitContentMediaStaging, discardAttachments, paymentProofUpload, preparePaymentImage, purgeContentMediaFiles, sendContentMedia } from './attachments.js';
 import { dayInIndia, queueClientWelcome } from './mail.js';
-import { findActivePlan, formatInrPrice, readPricing } from './pricing.js';
+import { findActivePlan, formatGstLabel, formatInrPrice, readPricing } from './pricing.js';
 import { can, csrf, hashPassword, objectId, permit, requireUser, staffProfile } from './security.js';
 import { guard } from './traffic.js';
 import { createStaffInvitation, nextEmployeeId, staffGrants } from './staff-access.js';
@@ -152,7 +152,7 @@ function showForm(res, title, action, fields, values = {}, error = '', status = 
   delete safeValues.password;
   return res.status(status).page('onboarding-form', {
     title, action, fields, values: safeValues, error, passwordPattern, passwordHint, phonePatternHtml, gstPatternHtml, callLog: false,
-    roles, plans: [], paymentProofOption: false, formatInrPrice, ...extra, ...formActions[action]
+    roles, plans: [], paymentProofOption: false, formatInrPrice, formatGstLabel, ...extra, ...formActions[action]
   });
 }
 
@@ -210,7 +210,7 @@ export function onboardingRouter(config) {
     const [summary, data] = await Promise.all([
       metrics(req.user._id), requestList(req, '/salesman', { submittedBy: req.user._id }),
     ]);
-    res.page('client-requests', { title: 'Salesman dashboard', ...data, summary, review: false, listPath: '/salesman', person: null, formatInrPrice, noticeMessage: clientNotice(req.query), deleteAction: ownPath + '/bulk-delete', returnTo: 'salesman' });
+    res.page('client-requests', { title: 'Salesman dashboard', ...data, summary, review: false, listPath: '/salesman', person: null, formatInrPrice, formatGstLabel, noticeMessage: clientNotice(req.query), deleteAction: ownPath + '/bulk-delete', returnTo: 'salesman' });
   });
 
   const renderStaffPricing = (req, res, { pricing, selectedPlan, values = {}, error = '', status = 200 }) => res.status(status).page('pricing', {
@@ -258,6 +258,8 @@ export function onboardingRouter(config) {
             name: selectedPlan.name,
             priceMinor: selectedPlan.priceMinor,
             duration: selectedPlan.duration,
+            gstMode: selectedPlan.gstMode,
+            gstRate: selectedPlan.gstRate,
           },
           ...(proofFile ? {
             paymentProof: {
@@ -295,7 +297,7 @@ export function onboardingRouter(config) {
 
   router.get(ownPath, ...submitAccess, async (req, res) => {
     const data = await requestList(req, ownPath, { submittedBy: req.user._id });
-    res.page('client-requests', { title: 'Manage clients', ...data, summary: [], review: false, listPath: ownPath, person: null, formatInrPrice, noticeMessage: clientNotice(req.query), deleteAction: ownPath + '/bulk-delete', returnTo: 'clients' });
+    res.page('client-requests', { title: 'Manage clients', ...data, summary: [], review: false, listPath: ownPath, person: null, formatInrPrice, formatGstLabel, noticeMessage: clientNotice(req.query), deleteAction: ownPath + '/bulk-delete', returnTo: 'clients' });
   });
 
   router.get(ownPath + '/new', ...submitAccess, async (_req, res) => {
@@ -331,6 +333,8 @@ export function onboardingRouter(config) {
               name: selectedPlan.name,
               priceMinor: selectedPlan.priceMinor,
               duration: selectedPlan.duration,
+              gstMode: selectedPlan.gstMode,
+              gstRate: selectedPlan.gstRate,
             },
           } : {}),
           ...(proofFile ? {
@@ -432,7 +436,7 @@ export function onboardingRouter(config) {
 
   router.get(requestsPath, ...reviewAccess, async (req, res) => {
     const data = await requestList(req, requestsPath, {}, { showSubmitter: true });
-    res.page('client-requests', { title: 'Client requests', ...data, summary: [], review: true, listPath: requestsPath, person: null, formatInrPrice, noticeMessage: clientNotice(req.query), deleteAction: requestsPath + '/bulk-delete', returnTo: 'requests' });
+    res.page('client-requests', { title: 'Client requests', ...data, summary: [], review: true, listPath: requestsPath, person: null, formatInrPrice, formatGstLabel, noticeMessage: clientNotice(req.query), deleteAction: requestsPath + '/bulk-delete', returnTo: 'requests' });
   });
   router.post(requestsPath + '/bulk-delete', ...reviewAccess, write, async (req, res) => {
     const ids = selectedRequestIds(req.body);
@@ -480,7 +484,7 @@ export function onboardingRouter(config) {
     const row = await ClientRequest.findById(entryId(req)).populate('submittedBy', 'name email employeeId role').lean();
     if (!row) throw missingEntry();
     const delivery = row.client ? await Job.findOne({ user: row.client, kind: 'client-welcome' }, 'status').lean() : null;
-    return res.status(status).page('client-review', { title: 'Review client request', row, error, passwordPattern, passwordHint, delivery, formatInrPrice });
+    return res.status(status).page('client-review', { title: 'Review client request', row, error, passwordPattern, passwordHint, delivery, formatInrPrice, formatGstLabel });
   }
   router.get(requestsPath + '/:id', ...reviewAccess, (req, res) => showReview(req, res));
   router.post(requestsPath + '/:id', ...reviewAccess, write, async (req, res) => {
@@ -543,7 +547,7 @@ export function onboardingRouter(config) {
     if (!person) throw missingEntry();
     const listPath = salesPath + '/' + id;
     const [summary, data] = await Promise.all([metrics(person._id), requestList(req, listPath, { submittedBy: person._id })]);
-    res.page('client-requests', { title: person.name, ...data, summary, review: true, listPath, person, formatInrPrice, noticeMessage: clientNotice(req.query), deleteAction: requestsPath + '/bulk-delete', returnTo: 'requests' });
+    res.page('client-requests', { title: person.name, ...data, summary, review: true, listPath, person, formatInrPrice, formatGstLabel, noticeMessage: clientNotice(req.query), deleteAction: requestsPath + '/bulk-delete', returnTo: 'requests' });
   });
   return router;
 }

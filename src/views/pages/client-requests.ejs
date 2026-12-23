@@ -78,7 +78,7 @@
               <td>
                 <div class="cell-stack">
                   <% if (row.plan?.name) { %>
-                    <strong class="cell-title"><%= row.plan.name %> <span class="muted fw-normal">(<%= formatInrPrice(row.plan.priceMinor) %> · <%= row.plan.duration %>)</span></strong>
+                    <strong class="cell-title"><%= row.plan.name %> <span class="muted fw-normal">(<%= [formatInrPrice(row.plan.priceMinor), row.plan.duration, formatGstLabel(row.plan)].filter(Boolean).join(' · ') %>)</span></strong>
                   <% } else { %>
                     <span class="muted">No package</span>
                   <% } %>

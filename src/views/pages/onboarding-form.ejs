@@ -20,7 +20,7 @@
           <select name="planId">
             <option value="">No specific package selected</option>
             <% for (const plan of plans) { %>
-              <option value="<%= plan.id %>" <%= values.planId === plan.id ? 'selected' : '' %>><%= plan.name %> — <%= formatInrPrice(plan.priceMinor) %> (<%= plan.duration %>)</option>
+              <option value="<%= plan.id %>" <%= values.planId === plan.id ? 'selected' : '' %>><%= plan.name %> — <%= formatInrPrice(plan.priceMinor) %> (<%= [plan.duration, plan.gstLabel].filter(Boolean).join(' · ') %>)</option>
             <% } %>
           </select>
         </label>

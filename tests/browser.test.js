@@ -755,11 +755,20 @@ test('super admin storage overview and password confirmation fit desktop and mob
     await adminPage.getByRole('heading', { name: 'Admin dashboard', exact: true }).waitFor();
 
     // Verify Pricing page: public /pricing shows packages only (no client details/proof form), while salesman /staff/pricing submits package + proof image.
+    await page.goto(origin + '/admin/sections?tab=pricing');
+    const gstPackage = page.locator('[data-service-card]').filter({ has: page.locator('input[name="cardId"][value="msme-bid-support"]') });
+    await gstPackage.locator('select[name="cardGstMode"]').selectOption('excluded');
+    await gstPackage.locator('input[name="cardGstRate"]').fill('18.5');
+    await page.getByRole('button', { name: 'Publish pricing packages' }).click();
+    await page.getByText('Pricing packages published on website and staff dashboards.').waitFor();
+    assert.equal(await gstPackage.locator('input[name="cardGstRate"]').inputValue(), '18.5');
     const pngBuffer = await sharp({ create: { width: 24, height: 24, channels: 3, background: { r: 245, g: 160, b: 0 } } }).png().toBuffer();
     const publicPricing = await browser.newContext({ viewport: { width: 1280, height: 900 } });
     const pubPage = await publicPricing.newPage();
     await pubPage.goto(origin + '/pricing');
     await pubPage.getByRole('heading', { name: 'Tender plans built for Indian bidders' }).waitFor();
+    assert.equal(await pubPage.locator('[data-pricing-card="msme-bid-support"] .pricing-gst-badge').textContent(), '18.5% GST excluded');
+    assert.equal(await pubPage.locator('[data-pricing-card="msme-bid-support"] .pricing-gst-feature').count(), 1);
     assert.equal(await pubPage.locator('#pricing-request-form').count(), 0);
     assert.equal(await pubPage.locator('input[name="paymentProof"]').count(), 0);
     for (const width of [1280, 320]) {
@@ -780,6 +789,7 @@ test('super admin storage overview and password confirmation fit desktop and mob
     await salesPage.locator('[data-select-plan="msme-bid-support"]').click();
     assert.equal(await salesPage.locator('[data-pricing-select]').inputValue(), 'msme-bid-support');
     assert.match(await salesPage.locator('[data-summary-name]').textContent(), /MSME Bid Support/);
+    assert.match(await salesPage.locator('[data-summary-meta]').textContent(), /18\.5% GST excluded/);
     for (const width of [1280, 320]) {
       await salesPage.setViewportSize({ width, height: 900 });
       assert.equal(await salesPage.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false, `/staff/pricing overflow at ${width}px`);

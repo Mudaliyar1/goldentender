@@ -66,14 +66,20 @@
                                     </strong>
                                     <span class="pricing-duration">/ <%= plan.duration %></span>
                                   </div>
+                                  <% if (plan.gstLabel) { %>
+                                    <span class="pricing-gst-badge"><%= plan.gstLabel %></span>
+                                  <% } %>
                                   <% if (plan.description) { %>
                                     <p class="pricing-card-desc">
                                       <%= plan.description %>
                                     </p>
                                     <% } %>
                             </div>
-                            <% if (plan.features?.length) { %>
+                            <% if (plan.gstLabel || plan.features?.length) { %>
                               <ul class="pricing-features">
+                                <% if (plan.gstLabel) { %>
+                                  <li class="pricing-gst-feature"><span aria-hidden="true">&#10003;</span><span><%= plan.gstLabel %></span></li>
+                                <% } %>
                                 <% for (const feat of plan.features) { %>
                                   <li><span aria-hidden="true">&#10003;</span> <span>
                                       <%= feat %>
@@ -133,7 +139,7 @@
                                     <%= currentPlan ? currentPlan.name : '' %>
                                   </strong>
                                   <span class="pricing-summary-meta" data-summary-meta>
-                                    <%= currentPlan ? `${currentPlan.priceLabel} · ${currentPlan.duration}` : '' %>
+                                    <%= currentPlan ? [currentPlan.priceLabel, currentPlan.duration, currentPlan.gstLabel].filter(Boolean).join(' · ') : '' %>
                                   </span>
                                 </div>
 
@@ -144,9 +150,9 @@
                                       <% for (const plan of activePlans) { %>
                                         <option value="<%= plan.id %>" data-plan-name="<%= plan.name %>"
                                           data-plan-price="<%= plan.priceLabel %>"
-                                          data-plan-duration="<%= plan.duration %>" <%=currentPlan &&
+                                          data-plan-duration="<%= plan.duration %>" data-plan-gst="<%= plan.gstLabel %>" <%=currentPlan &&
                                           plan.id===currentPlan.id ? 'selected' : '' %>
-                                          ><%= plan.name %> — <%= plan.priceLabel %> (<%= plan.duration %>)</option>
+                                          ><%= plan.name %> — <%= plan.priceLabel %> (<%= [plan.duration, plan.gstLabel].filter(Boolean).join(' · ') %>)</option>
                                         <% } %>
                                     </select>
                                   </label>

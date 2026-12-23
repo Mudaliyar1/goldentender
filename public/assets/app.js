@@ -732,7 +732,7 @@ if (planSelect && planCards.length) {
     const option = planSelect.options[planSelect.selectedIndex];
     if (option && summaryName && summaryMeta) {
       summaryName.textContent = option.dataset.planName || option.textContent;
-      summaryMeta.textContent = [option.dataset.planPrice, option.dataset.planDuration].filter(Boolean).join(' · ');
+      summaryMeta.textContent = [option.dataset.planPrice, option.dataset.planDuration, option.dataset.planGst].filter(Boolean).join(' · ');
     }
     if (scroll && requestSection) {
       requestSection.scrollIntoView({ behavior: reducedMotion.matches ? 'auto' : 'smooth', block: 'start' });

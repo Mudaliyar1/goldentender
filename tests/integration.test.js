@@ -3115,14 +3115,16 @@ test('pricing plans configuration, public and staff submissions with payment pro
     heading: 'Flexible tender packages',
     intro: 'Pick a package and upload your payment screenshot.',
     paymentInstructions: 'UPI: goldentender@upi | Send receipt below.',
-    cardId: ['growth-bid', 'hidden-tier'],
-    cardTitle: ['Growth Bid Plan', 'Hidden Legacy Tier'],
-    cardPrice: ['4999', '9999'],
-    cardDuration: ['6 Months', '1 Year'],
-    cardBadge: ['Most popular', 'Archived'],
-    cardActive: ['1', '0'],
-    cardDescription: ['Full search & bid review', 'Old plan not shown publicly'],
-    cardFeaturesText: ['Tender search\nDocument checklist', 'Legacy support'],
+    cardId: ['growth-bid', 'hidden-tier', 'inclusive', 'optional-rate', 'no-gst'],
+    cardTitle: ['Growth Bid Plan', 'Hidden Legacy Tier', 'Inclusive Plan', 'Flexible Tax Plan', 'Plain Plan'],
+    cardPrice: ['4999', '9999', '2000', '3000', '4000'],
+    cardDuration: ['6 Months', '1 Year', '1 Month', '3 Months', '3 Months'],
+    cardBadge: ['Most popular', 'Archived', '', '', ''],
+    cardActive: ['1', '0', '1', '1', '1'],
+    cardDescription: ['Full search & bid review', 'Old plan not shown publicly', '', '', ''],
+    cardFeaturesText: ['Tender search\nDocument checklist', 'Legacy support', 'Tender search', 'Tender search', 'Tender search'],
+    cardGstMode: ['excluded', 'none', 'included', 'included', 'none'],
+    cardGstRate: ['18.5', '', '0', '', ''],
     action: 'publish',
   });
 
@@ -3132,6 +3134,13 @@ test('pricing plans configuration, public and staff submissions with payment pro
   assert.match(pubPage.text, /Growth Bid Plan/);
   assert.match(pubPage.text, /6 Months/);
   assert.match(pubPage.text, /4,999/);
+  assert.match(pubPage.text, /class="pricing-gst-badge">18\.5% GST excluded<\/span>/);
+  assert.match(pubPage.text, /class="pricing-gst-feature"[^>]*>[\s\S]*?18\.5% GST excluded/);
+  assert.match(pubPage.text, /class="pricing-gst-badge">0% GST included<\/span>/);
+  assert.match(pubPage.text, /class="pricing-gst-badge">GST included<\/span>/);
+  const plainCard = pubPage.text.match(/<article[^>]*data-pricing-card="no-gst"[\s\S]*?<\/article>/)?.[0];
+  assert.ok(plainCard);
+  assert.doesNotMatch(plainCard, /pricing-gst-/);
   assert.doesNotMatch(pubPage.text, /Hidden Legacy Tier/);
   assert.doesNotMatch(pubPage.text, /pricing-request-form|name="paymentProof"/);
   assert.match(pubPage.text, /OfferCatalog/);
@@ -3140,6 +3149,7 @@ test('pricing plans configuration, public and staff submissions with payment pro
   // All dashboards (salesman, staff, admin, superadmin) have access to /staff/pricing without the called checkbox.
   for (const agent of [salesman, staff, admin, root]) {
     const dashPricing = await agent.get('/staff/pricing').expect(200).expect(/Growth Bid Plan/).expect(/href="\/staff\/pricing"/);
+    assert.match(dashPricing.text, /data-plan-gst="18\.5% GST excluded"/);
     assert.doesNotMatch(dashPricing.text, /I called this client/);
   }
   await salesman.get('/salesman').expect(200).expect(/href="\/staff\/pricing"/);
@@ -3201,6 +3211,8 @@ test('pricing plans configuration, public and staff submissions with payment pro
   assert.equal(staffRecord.plan.name, 'Growth Bid Plan');
   assert.equal(staffRecord.plan.priceMinor, 499900);
   assert.equal(staffRecord.plan.duration, '6 Months');
+  assert.equal(staffRecord.plan.gstMode, 'excluded');
+  assert.equal(staffRecord.plan.gstRate, 18.5);
   assert.equal(staffRecord.gstNumber, '24AABCP1234A1Z5');
   assert.equal(staffRecord.paymentNote, 'UTR123456789');
   assert.equal(staffRecord.paymentProof.mediaType, 'image/png');
