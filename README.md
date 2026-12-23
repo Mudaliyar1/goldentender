@@ -64,6 +64,7 @@ Golden Tender is an English-language tender research application for India. Visi
 | 23 Dec 2026 | Audited website and deployment URLs. Required an explicit configured website origin and database name, moved demo network settings and optional MongoDB DNS override into the environment, added configurable Google verification files, and preserved trusted website origins in OAuth, staff invitations and client welcome emails. |
 | 23 Dec 2026 | Fixed abandoned import-slot reservations after server interruptions. Imports now release the shared slot before returning the preview or commit response, renew the shorter configurable lease during active work, and link back to imports if capacity is occupied. |
 | 23 Dec 2026 | Captured the authenticated actor, request IP and User-Agent in audit events for completed imports and manual tender-document actions, using the shared audit-record helper. |
+| 23 Dec 2026 | Added a root-level `app.js` hosting entry point that loads `.env` when present and delegates to the existing Express server. |
 | 20 Dec 2026 | Added live homepage tender statistics from MongoDB, including open tenders, published notices and disclosed active INR values. Password recovery jobs preserve the trusted request origin across mail workers. |
 | 20 Dec 2026 | Redesigned Contact Us, Request a Callback and enquiry confirmation pages. Retired public Browse pages and redirected legacy directory URLs to tender search with equivalent filters; updated public navigation, home discovery links, sitemap and LLM context. |
 | 20 Dec 2026 | Rebuilt the Help and FAQ page with a responsive support-center layout, keyboard-accessible accordion, and contact actions while preserving the published help content. |
@@ -196,7 +197,7 @@ Passwords use Argon2id with 64 MiB, three passes and one lane. Account links use
 
 ### Production hosting
 
-Build with Node.js 24 using `npm ci --include=dev && npm run build` and start with `npm start`. Set `NODE_ENV=production` and `APP_ORIGIN` to the public HTTPS origin, such as `https://tenders.example.org`. The process listens on `PORT` when the host supplies it, or `3000` by default.
+Build with Node.js 24 using `npm ci --include=dev && npm run build` and start with `npm start` or `node app.js`. For hosting panels with an application startup file field, select the root `app.js`. It delegates to `src/server.js`. Set `NODE_ENV=production`, `APP_ORIGIN` to the public HTTPS origin, and `PORT` to the configured listen port or use the hosting platform's supplied port. Configure the required MongoDB, session and mail environment variables as well.
 
 Forgot-password emails use the origin saved by the web process when the request was received. To support multiple domains, list additional full website origins in `APP_ORIGIN_ALIASES`. Requests for unconfigured hosts fall back to `APP_ORIGIN`. Each new deployment should set its own actual public origin, and an external mail worker can deliver queued reset links using the saved origin.
 
