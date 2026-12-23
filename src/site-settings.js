@@ -8,7 +8,7 @@ import { AccessLock, BrandingVersion, SiteSettings, ThemeVersion } from './db.js
 import { hasEmojiOrControl } from './auth.js';
 import { csrf, permit } from './security.js';
 import { guard } from './traffic.js';
-import { gradientCss, gradientGroups, resolveGradients, validateGradients } from './gradients.js';
+import { glassCardPresets, glassSurfaceSelectors, gradientCss, gradientGroups, resolveGradients, validateGradients } from './gradients.js';
 import { urlSafe } from './tenders.js';
 import { auditable, missingEntry, workspaceError } from './workspace-data.js';
 import { allowsLegacyMedia, cloudMediaEnabled, discardCloudMedia, mediaMatches, mediaUnavailable, openCloudMedia, queueCloudMedia, removeBrandingVersion, retainCloudMedia, stageCloudMedia } from './media.js';
@@ -43,7 +43,7 @@ export const siteDefaults = Object.freeze({
   themeFontFamily: 'Inter', themeGoogleFont: false, themeFontUrl: '',
   themeBgColor: '#FFFFFF', themeTextColor: '#252525', themeCardColor: '#F2F3F5',
   themeBtnBgColor: '#F5A000', themeBtnTextColor: '#252525', themeBtnColor: '#F5A000',
-  gradients: {},
+  gradients: {}, seasonalTheme: 'normal',
 });
 
 export const themeFontSuggestions = [
@@ -51,6 +51,35 @@ export const themeFontSuggestions = [
   'DM Sans', 'Lato', 'Nunito', 'Work Sans', 'Noto Sans', 'Merriweather', 'Playfair Display', 'System UI',
 ];
 const systemFontFamilies = new Set(['inter', 'system-ui', 'system ui', 'sans-serif', 'serif', 'monospace', 'arial', 'georgia', 'segoe ui', 'times new roman']);
+export const seasonalThemes = [
+  { key: 'normal', name: 'Golden Tender classic', description: 'Your existing website colors and gradients.', colors: ['#FFFFFF', '#F2F3F5', '#F5A000'] },
+  { key: 'diwali', name: 'Diwali', description: 'Glowing diyas and golden light.', colors: ['#FFF7E6', '#F5DEB4', '#A65700'] },
+  { key: 'holi', name: 'Holi', description: 'Floating colors and blooming petals.', colors: ['#FFF3F8', '#E8D8F6', '#A43579'] },
+  { key: 'navratri', name: 'Navratri', description: 'Dandiya, marigolds and festive rhythm.', colors: ['#FFF4E6', '#F4D8E8', '#A12C64'] },
+  { key: 'dussehra', name: 'Dussehra', description: 'Decorative bows, arrows and saffron light.', colors: ['#FFF8E8', '#F5D8AC', '#A64E13'] },
+  { key: 'ganesh-chaturthi', name: 'Ganesh Chaturthi', description: 'Lotus petals and marigold accents.', colors: ['#FFF6E8', '#F4D8CB', '#A54D27'] },
+  { key: 'onam', name: 'Onam', description: 'Pookalam flowers and Kerala boat motifs.', colors: ['#FFFBE6', '#E8EBC9', '#52712B'] },
+  { key: 'pongal', name: 'Pongal', description: 'Harvest sunshine and decorated clay pots.', colors: ['#FFF7DF', '#F0DEB6', '#98530C'] },
+  { key: 'makar-sankranti', name: 'Makar Sankranti', description: 'Colorful kites and clear winter skies.', colors: ['#F1F9FF', '#D4E7F5', '#28628D'] },
+  { key: 'baisakhi', name: 'Baisakhi', description: 'Golden wheat and harvest light.', colors: ['#FFF8E5', '#F1E0AD', '#92610D'] },
+  { key: 'bihu', name: 'Bihu', description: 'Assamese dhol and woven red accents.', colors: ['#FFF5EF', '#F1D8CC', '#9D372E'] },
+  { key: 'durga-puja', name: 'Durga Puja', description: 'Ornamental arches and warm lamps.', colors: ['#FFF5ED', '#F1D5CB', '#A4322D'] },
+  { key: 'raksha-bandhan', name: 'Raksha Bandhan', description: 'Ornate rakhis and delicate threads.', colors: ['#FFF5F2', '#F2DCE6', '#A24465'] },
+  { key: 'janmashtami', name: 'Janmashtami', description: 'Flute, peacock colors and a decorated pot.', colors: ['#F1F8FF', '#D9E9F0', '#286B70'] },
+  { key: 'eid', name: 'Eid', description: 'Crescent moon and illuminated lanterns.', colors: ['#F0FAF5', '#D6EAE1', '#276B55'] },
+  { key: 'maha-shivratri', name: 'Maha Shivratri', description: 'Moonlit trident and flowing blue light.', colors: ['#F1F5FF', '#DDE4F5', '#485B91'] },
+  { key: 'lohri', name: 'Lohri', description: 'Warm bonfire embers and harvest tones.', colors: ['#FFF4E5', '#F6D7B5', '#A5481B'] },
+  { key: 'ugadi', name: 'Ugadi', description: 'Fresh mango leaves and spring blossoms.', colors: ['#F6FAE9', '#E0E9BF', '#52732B'] },
+  { key: 'gudi-padwa', name: 'Gudi Padwa', description: 'Saffron silk and festive gudi motifs.', colors: ['#FFF5E5', '#F2DFB5', '#A65B13'] },
+  { key: 'vishu', name: 'Vishu', description: 'Golden kanikonna blossoms and lamps.', colors: ['#FFFAE5', '#F0E2AA', '#90640D'] },
+  { key: 'buddha-purnima', name: 'Buddha Purnima', description: 'Quiet lotus petals and moonlight.', colors: ['#FFF8EC', '#F0E2D0', '#95652B'] },
+  { key: 'guru-nanak-jayanti', name: 'Guru Nanak Jayanti', description: 'Soft golden lamps and radiant light.', colors: ['#FFF8E8', '#F2E2C5', '#96611D'] },
+  { key: 'christmas', name: 'Christmas', description: 'Evergreen, snow and cranberry accents.', colors: ['#F3FAF5', '#DCEDE2', '#AD3041'] },
+  { key: 'new-year', name: 'New Year', description: 'Champagne gold and midnight-blue accents.', colors: ['#F5F6FF', '#DFE4F4', '#4757A0'] },
+  { key: 'independence-day', name: 'Independence Day', description: 'Tricolor ribbons and Ashoka Chakra motifs.', colors: ['#FFF8EF', '#E3EEDB', '#396A47'] },
+  { key: 'republic-day', name: 'Republic Day', description: 'Tricolor ribbons and Ashoka Chakra motifs.', colors: ['#FFF8EF', '#E3EEDB', '#396A47'] },
+];
+
 const themeColorFields = [
   ['themeBgColor', 'Website background color', '#FFFFFF'],
   ['themeTextColor', 'Text font color', '#252525'],
@@ -157,7 +186,7 @@ export const siteSections = [
 ];
 const editable = [...siteSections.flatMap((group) => group.fields), ['maintenanceMessage', 'Maintenance message', 600]];
 const settingTabs = [
-  ['brand', 'Brand and search'], ['logo', 'Website logo'], ['theme', 'Theme & fonts'], ['gradients', 'Gradients'], ['contact', 'Company and contact'],
+  ['brand', 'Brand and search'], ['logo', 'Website logo'], ['theme', 'Theme & fonts'], ['seasonal', 'Seasonal themes'], ['gradients', 'Gradients'], ['contact', 'Company and contact'],
   ['social', 'Social profiles'], ['maintenance', 'Maintenance'], ['closing', 'Closing soon'], ['security', 'Security'], ['uploads', 'Tender uploads'],
 ];
 const closingSoonMultipliers = { minutes: 60_000, hours: 3_600_000, days: 86_400_000 };
@@ -274,8 +303,10 @@ export async function readSite() {
   if (!validGoogleFontUrl(settings.themeFontUrl)) settings.themeFontUrl = '';
   settings.themeGoogleFont = Boolean(settings.themeGoogleFont);
   settings.gradients = resolveGradients(settings.gradients);
+  if (!seasonalThemes.some(theme => theme.key === settings.seasonalTheme)) settings.seasonalTheme = 'normal';
   return {
     ...settings,
+    seasonalThemeName: seasonalThemes.find(theme => theme.key === settings.seasonalTheme)?.name || 'Classic',
     themeGoogleFontHref: resolveGoogleFontHref(settings),
     ...uploadDisplay(settings),
     ...resolveClosingSoon(settings),
@@ -317,9 +348,22 @@ export async function sendBrandStyles(req, res) {
     `--color-btn-hover-border:${btnHoverBorder}`,
     `--font-sans:${resolveFontCssStack(site.themeFontFamily)}`,
   ];
-  const gradientVars = gradientGroups.map(({ key }) => `--surface-gradient-${key}:${gradientCss(site.gradients[key])}`);
+  const gradientVars = gradientGroups.flatMap(({ key }) => {
+    const config = site.gradients[key];
+    return [`--surface-gradient-${key}:${gradientCss(config)}`, `--surface-blur-${key}:${config.type === 'glass' ? `blur(${config.blur}px)` : 'none'}`, `--surface-base-${key}:${config.type === 'glass' ? 'transparent' : 'initial'}`];
+  });
   const previews = gradientGroups.map(({ key }) => `[data-gradient-card="${key}"] [data-gradient-preview]{background-image:var(--surface-gradient-${key})}`).join('');
-  res.type('text/css').set('Cache-Control', 'no-cache').send(`:root{${[...brandVars, ...themeVars, ...gradientVars].join(';')}}${previews}`);
+  const glassRules = gradientGroups.filter(({ key }) => site.gradients[key].type === 'glass').map(({ key }) => {
+    const config = site.gradients[key];
+    const strength = config.shine / 100;
+    return `${glassSurfaceSelectors[key]}{border-color:rgb(255 255 255 / ${Math.max(.45, strength)} )!important;box-shadow:inset 0 1px 1px rgb(255 255 255 / ${Math.max(.45, strength)}),inset 1px 0 1px rgb(255 255 255 / .45),0 1px 2px rgb(40 60 85 / .12),0 8px 24px rgb(40 60 85 / .14)!important}`;
+  }).join('');
+  const seasonalRules = seasonalThemes.filter(theme => theme.key !== 'normal').map(({ key, colors }) => {
+    const [background, card, accent] = colors;
+    const variables = `--season-bg:${background};--season-card:${card};--season-accent:${accent}`;
+    return `.view-home:has(.seasonal-theme[data-season="${key}"]) #main,.seasonal-theme[data-season="${key}"],.seasonal-preview[data-season="${key}"]{${variables}}`;
+  }).join('');
+  res.type('text/css').set('Cache-Control', 'no-cache').send(`:root{${[...brandVars, ...themeVars, ...gradientVars].join(';')}}${previews}${glassRules}${seasonalRules}`);
 }
 
 function sendBrandImage(kind) {
@@ -409,7 +453,7 @@ async function brandImageSnapshot(record) {
 export function registerSiteSettings(router) {
   const access = permit('settings');
   const render = async (res, values = res.locals.site, errors = {}, status = 200, saved = '', tab = 'brand') => {
-    const tabs = settingTabs.filter(([key]) => res.locals.user.role === 'superadmin' || !['closing', 'security', 'uploads', 'gradients'].includes(key));
+    const tabs = settingTabs.filter(([key]) => res.locals.user.role === 'superadmin' || !['closing', 'security', 'uploads', 'gradients', 'seasonal'].includes(key));
     if (!tabs.some(([key]) => key === tab)) return res.status(403).page('message', { title: 'Access denied', message: 'This setting is restricted.' });
     const [brandVersions, themeVersions] = await Promise.all([
       tab === 'logo' ? BrandingVersion.find({}, 'number name createdAt settings.siteName settings.wordmarkMode settings.showSiteName logoVersion wordmarkVersion').sort({ number: -1 }).lean() : Promise.resolve([]),
@@ -420,6 +464,7 @@ export function registerSiteSettings(router) {
       brandDimensions, brandPositions, brandVersions,
       themeColorFields, themeFontSuggestions, themeVersions,
       gradientGroups,
+      glassCardPresets, seasonalThemes,
     });
   };
   const superAdmin = (req, res, next) => req.user.role === 'superadmin' ? next()
@@ -478,6 +523,7 @@ export function registerSiteSettings(router) {
   router.get('/settings', access, (req, res) => render(res, res.locals.site, {}, 200,
     req.query.saved === 'brand-version' ? 'Branding version saved. Restore it to apply its settings.'
       : req.query.saved === 'brand-restored' ? 'Branding version restored.' : req.query.saved === 'brand-deleted' ? 'Branding version deleted.'
+      : req.query.saved === 'seasonal' ? 'Seasonal theme applied.'
       : req.query.saved === 'theme' ? 'Website font and colors saved.'
       : req.query.saved === 'theme-reset' ? 'Website theme and font restored to defaults.'
       : req.query.saved === 'theme-version' ? 'Theme version saved. You can switch back to it anytime.'
@@ -593,6 +639,24 @@ export function registerSiteSettings(router) {
     });
     await discardCloudMedia(mediaReferences(removed));
     res.redirect(303, route + '?tab=logo&saved=brand-deleted#branding-versions');
+  });
+  router.post('/settings/seasonal', access, superAdmin, guard('STAFF_WRITE'), async (req, res) => {
+    const selected = seasonalThemes.find(theme => theme.key === req.body.seasonalTheme);
+    if (!selected) return render(res, res.locals.site, { seasonalTheme: 'Choose a theme.' }, 422, '', 'seasonal');
+    const revision = brandRevision(req.body);
+    try {
+      const target = await auditable(req, 'site.seasonal.updated', async session => {
+        const result = await SiteSettings.updateOne({ _id: id, revision }, {
+          $set: { seasonalTheme: selected.key }, $inc: { revision: 1 },
+        }, { upsert: revision === 0, session });
+        return result.matchedCount || result.upsertedCount ? id : null;
+      });
+      if (!target) throw brandConflict();
+    } catch (error) {
+      if (error.code === 11000) throw brandConflict();
+      throw error;
+    }
+    res.redirect(303, route + '?tab=seasonal&saved=seasonal');
   });
   router.post('/settings/theme', access, guard('STAFF_WRITE'), async (req, res) => {
     const { values, errors } = validateThemeSettings(req.body);

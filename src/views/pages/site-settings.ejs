@@ -184,6 +184,29 @@
       </div>
     <% } %>
   </section>
+  <% } else if (tab === 'seasonal') { %>
+    <section class="workspace-panel settings-block">
+      <div class="branding-section-heading"><div><h2>Seasonal themes</h2><p class="muted">Choose a festival edition for the entire homepage, including its cards and sections. Other pages keep their existing styles. Select classic to restore the original homepage.</p></div></div>
+      <form action="/admin/settings/seasonal" method="post" class="seasonal-editor">
+        <%- include('../partials/csrf') %>
+        <input type="hidden" name="revision" value="<%= values.revision %>">
+        <label class="seasonal-search"><span>Find a festival</span><input type="search" placeholder="Search festivals" data-season-search></label>
+        <div class="seasonal-grid">
+          <% for (const theme of seasonalThemes) { %>
+            <label class="seasonal-option">
+              <input type="radio" name="seasonalTheme" value="<%= theme.key %>" <%= values.seasonalTheme === theme.key ? 'checked' : '' %>>
+              <span class="seasonal-preview" data-season="<%= theme.key %>">
+                <% if (theme.key !== 'normal') { %><span class="seasonal-preview-art" aria-hidden="true"><%- include('../partials/season-art', { season: theme.key, instance: 'preview' }) %></span><% } %>
+                <span class="seasonal-preview-sample" aria-hidden="true"><i></i><i></i><i></i></span>
+              </span>
+              <strong><%= theme.name %></strong><small><%= theme.description %></small>
+              <% if (values.seasonalTheme === theme.key) { %><span class="seasonal-active">Currently active</span><% } %>
+            </label>
+          <% } %>
+        </div>
+        <div class="publication-actions"><button class="button" type="submit">Apply selected theme</button></div>
+      </form>
+    </section>
   <% } else if (tab === 'theme') { %>
   <form action="/admin/settings/theme" method="post" class="site-settings-form" data-theme-editor>
     <%- include('../partials/csrf') %>
@@ -338,24 +361,30 @@
     <input type="hidden" name="revision" value="<%= values.revision %>">
     <section class="workspace-panel settings-block gradient-settings" aria-labelledby="gradient-settings-title">
       <div class="branding-section-heading">
-        <div><h2 id="gradient-settings-title">Website gradients</h2><p class="muted">Customize each surface independently with a live preview. Choose a linear gradient, radial gradient or a solid color.</p></div>
+        <div><h2 id="gradient-settings-title">Website gradients</h2><p class="muted">Customize each surface independently with a live preview. Choose a gradient, solid color or liquid glass effect.</p></div>
         <a class="button secondary button-sm" href="/" target="_blank" rel="noopener">Preview website ↗</a>
+      </div>
+      <div class="glass-preset-banner">
+        <div><strong>Amber glass for cards</strong><p>Apply coordinated glass finishes to tender, pricing, testimonial, service and information cards. Save to publish.</p></div>
+        <button type="button" class="button secondary" data-apply-glass-preset>Apply glass preset to cards</button>
+        <span class="glass-preset-status" role="status" data-glass-preset-status></span>
       </div>
       <div class="gradient-editor-grid">
         <% for (const [index, group] of gradientGroups.entries()) { const config = values.gradients[group.key]; %>
-          <details class="gradient-editor-card" data-gradient-card="<%= group.key %>" data-gradient-default-start="<%= group.defaults.start %>" data-gradient-default-end="<%= group.defaults.end %>" data-gradient-default-angle="<%= group.defaults.angle %>" <%= index === 0 || errors[group.key] ? 'open' : '' %>>
+          <details class="gradient-editor-card" data-gradient-card="<%= group.key %>" <% if (glassCardPresets[group.key]) { %>data-glass-preset="<%= JSON.stringify(glassCardPresets[group.key]) %>"<% } %> data-gradient-default-start="<%= group.defaults.start %>" data-gradient-default-end="<%= group.defaults.end %>" data-gradient-default-angle="<%= group.defaults.angle %>" <%= index === 0 || errors[group.key] ? 'open' : '' %>>
             <summary>
               <span class="gradient-editor-label"><strong><%= group.title %></strong><small><%= group.description %></small></span>
               <span class="gradient-swatch" data-gradient-preview aria-hidden="true"></span>
               <span class="gradient-editor-chevron" aria-hidden="true">⌄</span>
             </summary>
             <div class="gradient-editor-content">
-              <div class="gradient-live-preview<%= group.dark ? ' is-dark' : '' %>" data-gradient-preview>
+              <div class="gradient-preview-stage"><div class="gradient-live-preview<%= group.dark ? ' is-dark' : '' %>" data-gradient-preview>
                 <strong><%= group.title %></strong><span>Live preview</span>
-              </div>
+              </div></div>
               <label><span>Gradient style</span><select name="<%= group.key %>-type" data-gradient-type>
                 <option value="linear" <%= config.type === 'linear' ? 'selected' : '' %>>Linear gradient</option>
                 <option value="radial" <%= config.type === 'radial' ? 'selected' : '' %>>Radial gradient</option>
+                <option value="glass" <%= config.type === 'glass' ? 'selected' : '' %>>Liquid glass</option>
                 <option value="solid" <%= config.type === 'solid' ? 'selected' : '' %>>Solid color</option>
               </select></label>
               <div class="gradient-color-grid">
@@ -364,7 +393,15 @@
                 <% } %>
               </div>
               <label><span class="gradient-direction-label">Linear direction <output data-gradient-angle-value><%= config.angle %>°</output></span><input type="range" min="0" max="360" step="1" name="<%= group.key %>-angle" value="<%= config.angle %>" data-gradient-angle></label>
-              <div class="workspace-actions"><button type="button" class="button secondary button-sm" data-gradient-reset>Reset this card</button></div>
+              <div class="gradient-glass-controls" data-glass-controls>
+                <% for (const [field, label, max, unit] of [['blur', 'Background blur', 40, 'px'], ['opacity', 'Color opacity', 100, '%'], ['shine', 'Highlight strength', 100, '%']]) { %>
+                  <label><span class="gradient-direction-label"><%= label %><output data-glass-value="<%= field %>"><%= config[field] %><%= unit %></output></span><input type="range" min="0" max="<%= max %>" step="1" name="<%= group.key %>-<%= field %>" value="<%= config[field] %>" data-glass-field="<%= field %>" data-unit="<%= unit %>"></label>
+                <% } %>
+                <small>Glass is most visible over a varied background. Blur affects the content behind the surface.</small>
+              </div>
+              <div class="workspace-actions">
+                <% if (glassCardPresets[group.key]) { %><button type="button" class="button secondary button-sm" data-apply-card-glass>Apply glass preset</button><% } %>
+                <button type="button" class="button secondary button-sm" data-gradient-reset>Reset this card</button></div>
               <% if (errors[group.key]) { %><p class="field-error"><%= errors[group.key] %></p><% } %>
             </div>
           </details>

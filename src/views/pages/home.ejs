@@ -2,7 +2,18 @@
   const defaultOrder = ['stats', 'closing', 'testimonials', 'howItWorks', 'explore', 'seoIntro', 'faq', 'support'];
   const order = Array.isArray(explore?.sectionOrder) && explore.sectionOrder.length ? explore.sectionOrder : defaultOrder;
 %>
-<div class="home-page">
+<div class="home-page<%= site.seasonalTheme && site.seasonalTheme !== 'normal' ? ' seasonal-theme' : '' %>" data-season="<%= site.seasonalTheme || 'normal' %>">
+  <% if (site.seasonalTheme && site.seasonalTheme !== 'normal') { %>
+    <div class="festival-backdrop" aria-hidden="true">
+      <div class="festival-atmosphere"><canvas data-festival-canvas></canvas></div>
+      <% for (const position of ['top-right', 'top-left', 'middle-left', 'lower-right']) { %>
+        <div class="festival-backdrop-art festival-backdrop-<%= position %>">
+          <%- include('../partials/season-art', { season: site.seasonalTheme, instance: position }) %>
+        </div>
+      <% } %>
+    </div>
+    <script src="/assets/festival-motion.js" defer></script>
+  <% } %>
   <section class="shell home-hero" aria-labelledby="home-title">
     <div class="home-hero-inner">
       <div class="home-hero-copy">
@@ -17,6 +28,15 @@
         </form>
         <span class="sr-only" role="status" data-suggestion-status></span>
       </div>
+      <% if (site.seasonalTheme && site.seasonalTheme !== 'normal') { %>
+        <div class="season-controls" data-season-controls>
+          <button type="button" class="season-control-button" data-change-lights>
+            <span aria-hidden="true">&#10022;</span> Change background
+          </button>
+          <button type="button" class="season-motion-button" data-season-motion aria-pressed="false">Pause effects</button>
+          <span class="sr-only" role="status" data-season-status></span>
+        </div>
+      <% } %>
       <div class="home-hero-cta">
         <span class="home-hero-cta-note">Need help shortlisting or preparing a bid?</span>
         <a class="button secondary home-hero-callback" href="/callback">Request free callback <span aria-hidden="true">&#8594;</span></a>

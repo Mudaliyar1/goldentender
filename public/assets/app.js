@@ -795,15 +795,31 @@ for (const card of document.querySelectorAll('[data-gradient-card]')) {
   const type = card.querySelector('[data-gradient-type]');
   const angle = card.querySelector('[data-gradient-angle]');
   const angleValue = card.querySelector('[data-gradient-angle-value]');
+  const glassFields = [...card.querySelectorAll('[data-glass-field]')];
+  const glassControls = card.querySelector('[data-glass-controls]');
   const colors = [...card.querySelectorAll('[data-gradient-color]')];
   const previews = card.querySelectorAll('[data-gradient-preview]');
   const pickerFor = field => card.querySelector(`[data-gradient-picker="${field.dataset.gradientColor}"]`);
   const update = () => {
     const [start, end] = colors.map(field => /^#[0-9a-f]{6}$/i.test(field.value) ? field.value : pickerFor(field).value);
-    const image = type.value === 'solid' ? `linear-gradient(${start}, ${start})`
+    const glass = Object.fromEntries(glassFields.map(field => [field.dataset.glassField, Number(field.value)]));
+    const alpha = Math.round(glass.opacity * 2.55).toString(16).padStart(2, '0');
+    const image = type.value === 'glass' ? `linear-gradient(125deg, transparent 12%, rgb(255 255 255 / ${(glass.shine / 100).toFixed(2)}) 24%, transparent 39%), radial-gradient(ellipse at 95% 0%, rgb(167 211 255 / ${(glass.shine / 250).toFixed(2)}), transparent 55%), radial-gradient(ellipse at 0% 100%, rgb(255 205 134 / ${(glass.shine / 250).toFixed(2)}), transparent 50%), linear-gradient(${angle.value}deg, ${start}${alpha}, ${end}${alpha})`
+      : type.value === 'solid' ? `linear-gradient(${start}, ${start})`
       : type.value === 'radial' ? `radial-gradient(ellipse at center, ${start}, ${end})`
         : `linear-gradient(${angle.value}deg, ${start}, ${end})`;
-    for (const preview of previews) preview.style.backgroundImage = image;
+    glassControls.hidden = type.value !== 'glass';
+    for (const field of glassFields) {
+      card.querySelector(`[data-glass-value="${field.dataset.glassField}"]`).textContent = field.value + field.dataset.unit;
+    }
+    for (const preview of previews) {
+      preview.style.backgroundImage = image;
+      if (preview.classList.contains('gradient-live-preview')) {
+        const isGlass = type.value === 'glass';
+        preview.classList.toggle('is-glass', isGlass);
+        preview.style.backdropFilter = isGlass ? `blur(${glass.blur}px)` : '';
+      }
+    }
     angleValue.textContent = `${angle.value}°`;
   };
   for (const field of colors) {
@@ -814,10 +830,26 @@ for (const card of document.querySelectorAll('[data-gradient-card]')) {
       update();
     });
   }
+  const applyGlassPreset = () => {
+    if (!card.dataset.glassPreset) return;
+    const preset = JSON.parse(card.dataset.glassPreset);
+    type.value = 'glass';
+    angle.value = preset.angle;
+    for (const field of glassFields) field.value = preset[field.dataset.glassField];
+    for (const field of colors) {
+      field.value = preset[field.dataset.gradientColor];
+      pickerFor(field).value = field.value;
+    }
+    update();
+  };
+  card.addEventListener('apply-glass-preset', applyGlassPreset);
+  card.querySelector('[data-apply-card-glass]')?.addEventListener('click', applyGlassPreset);
+  for (const field of glassFields) field.addEventListener('input', update);
   type.addEventListener('change', update);
   angle.addEventListener('input', update);
   card.querySelector('[data-gradient-reset]').addEventListener('click', () => {
     type.value = 'linear';
+    for (const field of glassFields) field.value = { blur: 16, opacity: 72, shine: 35 }[field.dataset.glassField];
     angle.value = card.dataset.gradientDefaultAngle;
     for (const field of colors) {
       field.value = field.dataset.gradientColor === 'start' ? card.dataset.gradientDefaultStart : card.dataset.gradientDefaultEnd;
@@ -828,6 +860,13 @@ for (const card of document.querySelectorAll('[data-gradient-card]')) {
   card.addEventListener('invalid', () => { card.open = true; }, true);
   update();
 }
+
+document.querySelector('[data-apply-glass-preset]')?.addEventListener('click', () => {
+  const cards = [...document.querySelectorAll('[data-glass-preset]')];
+  for (const card of cards) card.dispatchEvent(new Event('apply-glass-preset'));
+  const status = document.querySelector('[data-glass-preset-status]');
+  if (status) status.textContent = 'Glass preset applied to ' + cards.length + ' sections. Save & apply gradients to publish.';
+});
 
 // Website theme editor: sync color pickers with hex inputs and live-update theme preview.
 const themeEditor = document.querySelector('[data-theme-editor]');
@@ -1218,5 +1257,40 @@ if (teamLightbox && teamTriggers.length) {
     if (event.key === 'Escape') closeLightbox();
     else if (event.key === 'ArrowLeft' && teamTriggers.length > 1) showSlide(activeIndex - 1);
     else if (event.key === 'ArrowRight' && teamTriggers.length > 1) showSlide(activeIndex + 1);
+  });
+}
+
+const seasonalHome = document.querySelector('.home-page.seasonal-theme');
+if (seasonalHome) {
+  const change = seasonalHome.querySelector('[data-change-lights]');
+  const pause = seasonalHome.querySelector('[data-season-motion]');
+  const status = seasonalHome.querySelector('[data-season-status]');
+  const modes = ['original', 'rose', 'violet'];
+  let mode = 0;
+  let timer;
+  change?.addEventListener('click', () => {
+    mode = (mode + 1) % modes.length;
+    seasonalHome.dataset.lightMode = modes[mode];
+    seasonalHome.classList.remove('is-light-changing');
+    void seasonalHome.offsetWidth;
+    seasonalHome.classList.add('is-light-changing');
+    clearTimeout(timer);
+    timer = setTimeout(() => seasonalHome.classList.remove('is-light-changing'), 900);
+    if (status) status.textContent = ['Original background', 'Rose background', 'Violet background'][mode];
+  });
+  pause?.addEventListener('click', () => {
+    const paused = seasonalHome.classList.toggle('is-motion-paused');
+    pause.setAttribute('aria-pressed', String(paused));
+    pause.textContent = paused ? 'Resume effects' : 'Pause effects';
+    if (status) status.textContent = paused ? 'Seasonal effects paused' : 'Seasonal effects resumed';
+  });
+}
+
+const seasonSearch = document.querySelector('[data-season-search]');
+if (seasonSearch) {
+  const options = [...document.querySelectorAll('.seasonal-option')];
+  seasonSearch.addEventListener('input', () => {
+    const query = seasonSearch.value.trim().toLowerCase();
+    for (const option of options) option.hidden = !option.textContent.toLowerCase().includes(query);
   });
 }
