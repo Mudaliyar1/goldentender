@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { Router } from 'express';
 import { OAuth2Client } from 'google-auth-library';
 import { emailField, signIn } from './auth.js';
+import { requestOrigin } from './config.js';
 import { User } from './db.js';
 import { equalText, requireUser, saveSession, staffProfile, token } from './security.js';
 import { guard } from './traffic.js';
@@ -23,9 +24,11 @@ export function googleRouter(config, client) {
       const attempt = {
         state: token(), nonce: token(), verifier: token(), expires: Date.now() + lifetime,
         owner: linking ? String(req.user._id) : undefined,
+        redirectUri: requestOrigin(req, config) + route + '/callback',
       };
       const url = new URL(google.generateAuthUrl({
         scope: ['openid', 'email', 'profile'], access_type: 'online', prompt: 'select_account', state: attempt.state,
+        redirect_uri: attempt.redirectUri,
         code_challenge: createHash('sha256').update(attempt.verifier).digest('base64url'), code_challenge_method: 'S256',
       }));
       url.searchParams.set('nonce', attempt.nonce);
@@ -53,7 +56,7 @@ export function googleRouter(config, client) {
     if (attempt.owner && attempt.owner !== String(req.user?._id)) return failure('Sign in to your website account and try linking again.');
     let identity;
     try {
-      const result = await google.getToken({ code, codeVerifier: attempt.verifier, redirect_uri: callback });
+      const result = await google.getToken({ code, codeVerifier: attempt.verifier, redirect_uri: attempt.redirectUri || callback });
       if (!result.tokens.id_token) return failure('Google did not return a valid identity. Try again.');
       const ticket = await google.verifyIdToken({ idToken: result.tokens.id_token, audience: config.googleClientId });
       identity = ticket.getPayload();

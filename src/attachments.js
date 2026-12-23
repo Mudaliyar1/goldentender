@@ -14,7 +14,7 @@ import multer from 'multer';
 import sharp from 'sharp';
 import yauzl from 'yauzl';
 import { Attachment, Audit, ClientRequest, Content, Job, SavedTender, SiteSettings, Tender } from './db.js';
-import { csrf, objectId, permit } from './security.js';
+import { auditPayload, csrf, objectId, permit } from './security.js';
 import { guard } from './traffic.js';
 const clean = (value, limit = 120) => typeof value === 'string' ? value.trim().slice(0, limit) : '';
 import { attachmentBytes, siteDefaults } from './site-settings.js';
@@ -424,10 +424,10 @@ export async function runAttachmentScanner(config, signal) {
   }
 }
 
-async function recordChange(actor, tender, action, mutation) {
+async function recordChange(actor, tender, action, mutation, request) {
   return mongoose.connection.transaction(async (session) => {
     const result = await mutation(session);
-    if (result) await Audit.create([{ actor, action: `attachment.${action}`, target: String(result._id || result), detail: String(tender) }], { session });
+    if (result) await Audit.create([auditPayload(request, request?.user || { _id: actor }, `attachment.${action}`, result._id || result, tender)], { session });
     return result;
   });
 }
@@ -504,7 +504,7 @@ export function attachmentRouter(config) {
     if (!flags.includes(action)) return feedback(res, 'Choose a supported document action.');
     const filter = { _id: attachment, tender };
     if (action === 'remove') {
-      const removed = await recordChange(req.user._id, tender, 'removed', session => removeAttachmentData(filter, session));
+      const removed = await recordChange(req.user._id, tender, 'removed', session => removeAttachmentData(filter, session), req);
       if (removed) await discardAttachments([removed]);
       return removed ? res.redirect(303, listUrl(tender)) : unavailable(res);
     }
@@ -527,7 +527,7 @@ export function attachmentRouter(config) {
     const updated = await recordChange(req.user._id, tender, action, async (session) => {
       const result = await Attachment.updateOne(filter, { $set: values }, { session });
       return result.matchedCount && attachment;
-    });
+    }, req);
     if (!updated) return unavailable(res);
     res.redirect(303, listUrl(tender));
   });

@@ -4,6 +4,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { emailField, hasEmojiOrControl, locationField, nameField, phoneField, phonePatternHtml } from './auth.js';
 import { ClientRequest, Job, User } from './db.js';
+import { requestOrigin } from './config.js';
 import { commitContentMediaStaging, discardAttachments, paymentProofUpload, preparePaymentImage, purgeContentMediaFiles, sendContentMedia } from './attachments.js';
 import { dayInIndia, queueClientWelcome } from './mail.js';
 import { findActivePlan, formatGstLabel, formatInrPrice, readPricing } from './pricing.js';
@@ -194,7 +195,7 @@ export function onboardingRouter(config) {
           throw workspaceError(409, 'This email has a pending client request. Open Client requests to review it.');
         }
         const client = await createClientAccount(profile, passwordHash, session, role);
-        await queueClientWelcome(client, initial.data, config, session);
+        await queueClientWelcome(client, initial.data, config, session, requestOrigin(req, config));
         return client._id;
       });
       return res.redirect(303, accountsPath + '/' + id + '?created=1');
@@ -506,7 +507,7 @@ export function onboardingRouter(config) {
           const { firstName, lastName, businessName, gstNumber, email, phone, city, state } = row;
           const client = await createClientAccount({ firstName, lastName, businessName, gstNumber, email, phone, city, state }, hash, session);
           await ClientRequest.updateOne({ _id: id }, { $set: { client: client._id } }, { session });
-          await queueClientWelcome(client, req.body.password, config, session);
+          await queueClientWelcome(client, req.body.password, config, session, requestOrigin(req, config));
         }
         return id;
       });

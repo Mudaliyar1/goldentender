@@ -19,17 +19,22 @@ export function requestOrigin(req, config) {
 export function loadConfig(env = process.env) {
   const production = env.NODE_ENV === 'production';
   const configuredOrigin = env.APP_ORIGIN?.trim();
-  if (production && !configuredOrigin) {
-    throw new Error('Production requires an HTTPS APP_ORIGIN. Set it to the public website origin, such as https://tenders.example.org.');
+  if (!configuredOrigin) {
+    throw new Error(production ? 'Production requires an HTTPS APP_ORIGIN. Set it to the public website origin.'
+      : 'Set APP_ORIGIN to the website origin in the environment.');
   }
   const port = env.PORT === undefined ? undefined : Number(env.PORT);
   if (port !== undefined && (!Number.isInteger(port) || port < 1 || port > 65535)) {
     throw new Error('Set PORT to a valid port number (1–65535).');
   }
-  const origin = parseOrigin(configuredOrigin || `http://localhost${port === undefined ? '' : `:${port}`}`, 'APP_ORIGIN', production);
+  const origin = parseOrigin(configuredOrigin, 'APP_ORIGIN', production);
   const originAliases = [...new Set((env.APP_ORIGIN_ALIASES || '').split(',').map(value => value.trim()).filter(Boolean)
     .map(value => parseOrigin(value, 'APP_ORIGIN_ALIASES', production).origin))];
   if (!env.MONGODB_URI) throw new Error('MONGODB_URI is required.');
+  const database = env.MONGODB_DB_NAME?.trim();
+  if (!database) throw new Error('MONGODB_DB_NAME is required.');
+  const mongoDnsServers = (env.MONGODB_DNS_SERVERS || '').split(',').map(value => value.trim()).filter(Boolean);
+  if (mongoDnsServers.some(value => !isIP(value))) throw new Error('MONGODB_DNS_SERVERS requires comma-separated IP addresses.');
   let cloudinary = null;
   if (env.CLOUDINARY_URL) {
     const media = URL.parse(env.CLOUDINARY_URL.trim());
@@ -64,10 +69,16 @@ export function loadConfig(env = process.env) {
   if (Boolean(env.GOOGLE_CLIENT_ID) !== Boolean(env.GOOGLE_CLIENT_SECRET)) {
     throw new Error('Google sign-in requires both GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET.');
   }
+  const googleVerificationFile = env.GOOGLE_SITE_VERIFICATION_FILE?.trim() || '';
+  if (googleVerificationFile && !/^google[a-z0-9_-]+\.html$/i.test(googleVerificationFile)) {
+    throw new Error('GOOGLE_SITE_VERIFICATION_FILE must be the original Google HTML verification filename.');
+  }
   const sitemapCacheMs = Number(env.SITEMAP_CACHE_MS ?? 60_000);
   if (!Number.isInteger(sitemapCacheMs) || sitemapCacheMs < 0 || sitemapCacheMs > 600_000) throw new Error('Check SITEMAP_CACHE_MS.');
   const importConcurrency = Number(env.IMPORT_CONCURRENCY ?? 2);
   if (!Number.isInteger(importConcurrency) || importConcurrency < 1 || importConcurrency > 10) throw new Error('Check IMPORT_CONCURRENCY.');
+  const importLeaseSeconds = Number(env.IMPORT_LEASE_SECONDS ?? 120);
+  if (!Number.isInteger(importLeaseSeconds) || importLeaseSeconds < 60 || importLeaseSeconds > 900) throw new Error('Set IMPORT_LEASE_SECONDS between 60 and 900.');
   const stagingPassword = env.STAGING_PASSWORD || '';
   if (stagingPassword && (stagingPassword.length < 16 || origin.protocol !== 'https:' || env.ALLOW_INDEXING === 'true')) {
     throw new Error('Private staging requires an HTTPS APP_ORIGIN, a STAGING_PASSWORD of at least 16 characters, and indexing disabled.');
@@ -75,8 +86,8 @@ export function loadConfig(env = process.env) {
   return {
     production, origin: origin.origin, originAliases, port, bindHost: env.APP_BIND_HOST?.trim() || undefined,
     trustProxy: proxyRanges?.length ? proxyRanges : proxyHops, searchMode,
-    traffic: trafficSettings(env), sitemapCacheMs, importConcurrency, stagingPassword,
-    mongoUri: env.MONGODB_URI, database: env.MONGODB_DB_NAME || 'golden_tender',
+    traffic: trafficSettings(env), sitemapCacheMs, importConcurrency, importLeaseMs: importLeaseSeconds * 1000, stagingPassword,
+    mongoUri: env.MONGODB_URI, database, mongoDnsServers,
     sessionSecret: env.SESSION_SECRET,
     indexing: !stagingPassword && env.ALLOW_INDEXING !== 'false' && env.NODE_ENV !== 'test',
     mailTransport, mailWorker, brevoKey: env.BREVO_API_KEY,
@@ -84,5 +95,6 @@ export function loadConfig(env = process.env) {
     scanner: env.CLAMSCAN_PATH || '', cloudinary, legacyMediaForTests: env.NODE_ENV === 'test',
     googleClientId: env.GOOGLE_CLIENT_ID,
     googleClientSecret: env.GOOGLE_CLIENT_SECRET,
+    googleVerificationFile,
   };
 }

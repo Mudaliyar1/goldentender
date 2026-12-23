@@ -60,9 +60,17 @@ test('staff can preview, publish and correct an import while private records sta
   await login(staff, adminUser.email).then((response) => assert.equal(response.status, 303));
   await staff.get('/admin/tenders/new').expect(200);
   const preview = await importFile(staff, 'new-tender.csv');
-  await staff.get(preview).expect(200).expect(/District library retrofit/);
+  assert.equal(await TrafficCounter.countDocuments({ _id: /^import-slot:/ }), 0, 'The preview response releases the import slot.');
+  const previewPage = await staff.get(preview).expect(200).expect(/District library retrofit/);
+  await staff.post(preview + '/commit').set('User-Agent', 'Golden Tender import audit test').type('form').send({ _csrf: csrfToken(previewPage.text) }).expect(303);
+  assert.equal(await TrafficCounter.countDocuments({ _id: /^import-slot:/ }), 0, 'The commit response releases the import slot.');
   await post(staff, preview, preview + '/commit', {});
-  await post(staff, preview, preview + '/commit', {});
+  const importAudit = await Audit.findOne({ action: 'import.complete', target: preview.split('/').at(-1) }).lean();
+  assert.equal(importAudit.actorEmail, adminUser.email);
+  assert.equal(importAudit.actorRole, 'staff');
+  assert.ok(importAudit.ip);
+  assert.equal(importAudit.userAgent, 'Golden Tender import audit test');
+  assert.equal(await Audit.countDocuments({ action: 'import.complete', target: preview.split('/').at(-1) }), 1);
   const draft = await Tender.findOne({ reference: 'GT-IMPORT-001' }).lean();
   assert.ok(draft);
   assert.equal(await Tender.countDocuments({ reference: draft.reference }), 1);
@@ -129,7 +137,12 @@ test('staff can preview, publish and correct an import while private records sta
   await Attachment.updateOne({ _id: attachment._id }, { scan: 'clean' });
   await staff.get(adminDocument).expect(200).expect('Content-Type', /application\/pdf/);
   await request(runtime.app).get(publicDocument).expect(404);
-  await post(staff, staffPath, adminDocument, { action: 'release' });
+  const releasePage = await staff.get(staffPath).expect(200);
+  await staff.post(adminDocument).set('User-Agent', 'Golden Tender document audit test').type('form').send({ _csrf: csrfToken(releasePage.text), action: 'release' }).expect(303);
+  const documentAudit = await Audit.findOne({ action: 'attachment.release', target: String(attachment._id) }).lean();
+  assert.equal(documentAudit.actorEmail, adminUser.email);
+  assert.ok(documentAudit.ip);
+  assert.equal(documentAudit.userAgent, 'Golden Tender document audit test');
   await request(runtime.app).get(publicDocument).expect(200).expect('Content-Disposition', /^attachment/);
   await Tender.updateOne({ _id: draft._id }, { visibility: 'restricted' });
   await request(runtime.app).get(publicDocument).expect(404);
@@ -236,8 +249,11 @@ test('published discovery pages and sitemap use the same canonical and indexing 
     await Directory.deleteMany({ _id: { $in: directory.map((row) => row._id) } });
   });
   const origin = 'https://tenders.example.org';
-  const config = { ...runtime.config, origin, production: true, indexing: true, sitemapCacheMs: 500 };
+  const config = { ...runtime.config, origin, production: true, indexing: true, sitemapCacheMs: 500, googleVerificationFile: 'googleconfigured123.html' };
   const site = request(createApp(config, { store: new MemoryStore() }));
+  await site.get('/googleconfigured123.html').expect(200).expect('X-Robots-Tag', 'noindex').expect('google-site-verification: googleconfigured123.html');
+  await site.get('/googlecad80e2aebc2a405.html').expect(200).expect(/google-site-verification:/);
+  await site.get('/googlemissing123.html').expect(404);
   const expected = ['/services', '/about', '/help'];
   const robots = await site.get('/robots.txt').set('Host', 'wrong.example.org').expect(200).expect('Content-Type', /text\/plain/)
     .expect(/User-agent: OAI-SearchBot/)
@@ -394,6 +410,12 @@ test('credential failures, destination email limits and concurrent imports use i
   await staff.post('/admin/imports').field('_csrf', csrfToken(imports.text)).attach('file', fixture('new-tender.csv'))
     .expect(429).expect(/Imports are busy/);
   assert.equal(await ImportRun.countDocuments({ actor: user._id }), 0);
+  await TrafficCounter.updateOne({ _id: lock._id, owner: lock.owner }, { $set: { expiresAt: new Date(Date.now() - 1000) } });
+  await importFile(staff, 'new-tender.csv');
+  assert.equal(await TrafficCounter.exists({ _id: lock._id }), null, 'An expired reservation is reclaimed and released.');
+  await staff.post('/admin/imports').field('_csrf', csrfToken(imports.text)).attach('file', Buffer.from('title\n'), 'invalid.csv').expect(422);
+  assert.equal(await TrafficCounter.exists({ _id: lock._id }), null, 'A rejected import also releases the slot.');
+  await ImportRun.deleteMany({ actor: user._id });
 
   const attempt = request.agent(app);
   assert.equal((await login(attempt, 'unknown-account@example.org', 'wrong password')).status, 401);
@@ -640,12 +662,15 @@ test('salesmen submit client requests and administrators review them and email c
   assert.equal(approved.status, 'approved');
   const job = await Job.findOne({ user: approved.client, kind: 'client-welcome' }).lean();
   assert.ok(job.payload && !job.payload.includes('Starter8'));
+  assert.equal(job.linkOrigin, config.origin);
   await post(admin, review, review, { action: 'approve', password: 'Starter8' }, 409);
   assert.equal(await Job.countDocuments({ user: approved.client, kind: 'client-welcome' }), 1);
-  assert.equal(await processMail(config, async (message) => {
+  assert.equal(await processMail({ ...config, origin: 'https://worker.example.org' }, async (message) => {
     assert.equal(message.to, client.email);
     assert.match(message.text, /onboard-client@example\.org/);
     assert.match(message.text, /Initial password: Starter8/);
+    assert.ok(message.text.includes(`Sign in: ${config.origin}/login`));
+    assert.doesNotMatch(message.text, /worker\.example\.org/);
     return 'mock-client-welcome';
   }), true);
   assert.equal((await Job.findById(job._id).lean()).payload, undefined);
@@ -750,7 +775,8 @@ test('Google sign-in requires provisioned accounts, rejects replay and links acc
       return { getPayload: () => claims.get(idToken) };
     },
   };
-  const app = createApp({ ...runtime.config, googleClientId: 'workflow.apps.googleusercontent.com', googleClientSecret: 'private-test-secret' },
+  const aliasOrigin = 'http://alias.example.org';
+  const app = createApp({ ...runtime.config, originAliases: [aliasOrigin], googleClientId: 'workflow.apps.googleusercontent.com', googleClientSecret: 'private-test-secret' },
     { store: new MemoryStore(), googleClient: client });
   const begin = async (agent, from, path = '/auth/google') => {
     const page = await agent.get(from).expect(200);
@@ -778,6 +804,14 @@ test('Google sign-in requires provisioned accounts, rejects replay and links acc
   await done(google, consent, 'create-google', 403);
   assert.equal(exchanges[0].codeVerifier.length, 43);
   assert.equal(exchanges[0].redirect_uri, runtime.config.origin + '/auth/google/callback');
+  const alias = request.agent(app);
+  const aliasPage = await alias.get('/login').set('Host', 'alias.example.org').expect(200);
+  const aliasStart = await alias.post('/auth/google').set('Host', 'alias.example.org').type('form').send({ _csrf: csrfToken(aliasPage.text) }).expect(303);
+  const aliasConsent = new URL(aliasStart.headers.location);
+  assert.equal(aliasConsent.searchParams.get('redirect_uri'), aliasOrigin + '/auth/google/callback');
+  claims.set('alias-google', { sub: 'google-alias', nonce: aliasConsent.searchParams.get('nonce'), email: 'alias-google@example.org', email_verified: true });
+  await alias.get('/auth/google/callback').set('Host', 'alias.example.org').query({ code: 'alias-google', state: aliasConsent.searchParams.get('state') }).expect(403);
+  assert.equal(exchanges.at(-1).redirect_uri, aliasOrigin + '/auth/google/callback');
   await google.get('/account').expect(302);
   await done(google, consent, 'create-google', 400);
   assert.equal(await User.exists({ email: 'new-google@example.org' }), null);

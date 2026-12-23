@@ -105,6 +105,9 @@ export function createApp(config, options = {}) {
     setHeaders: (res) => res.setHeader('X-Robots-Tag', 'noindex'),
   });
   app.use((req, res, next) => {
+    if (config.googleVerificationFile && req.path === '/' + config.googleVerificationFile && ['GET', 'HEAD'].includes(req.method)) {
+      return res.set('X-Robots-Tag', 'noindex').type('text/html').send(`google-site-verification: ${config.googleVerificationFile}`);
+    }
     if (/^\/google[a-z0-9_-]+\.html$/i.test(req.path)) return verificationFiles(req, res, next);
     next();
   });

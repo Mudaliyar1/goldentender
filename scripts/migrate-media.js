@@ -1,6 +1,6 @@
-import dns from 'node:dns';
 import mongoose from 'mongoose';
 import { loadConfig } from '../src/config.js';
+import { configureDatabaseDns } from '../src/database/connection.js';
 import { MediaAsset } from '../src/db.js';
 import { configureMedia, cloudMediaEnabled } from '../src/media.js';
 import { mediaInventory, migrateLegacyMedia } from '../src/media-migration.js';
@@ -10,7 +10,7 @@ try {
   if ([...args].some(arg => !['--copy', '--purge-legacy'].includes(arg))) throw new Error('Use --copy to migrate media or --purge-legacy after deploying the updated application.');
   const config = loadConfig();
   configureMedia(config);
-  if (config.mongoUri.startsWith('mongodb+srv://') && dns.getServers().every(server => server === '127.0.0.1' || server === '::1')) dns.setServers(['1.1.1.1', '8.8.8.8']);
+  configureDatabaseDns(config);
   await mongoose.connect(config.mongoUri, { dbName: config.database, autoIndex: false, autoCreate: false, serverSelectionTimeoutMS: 8000 });
   console.log('Legacy media inventory:', await mediaInventory());
   if (args.size) {

@@ -5,6 +5,7 @@ import { parse } from 'csv-parse/sync';
 import yauzl from 'yauzl';
 import { Audit, ImportRun, Tender } from './db.js';
 import { deptCatalog, deptErrors, ensureDepts } from './depts.js';
+import { auditPayload } from './security.js';
 import { taxonomyLock } from './workspace-data.js';
 import { activeWindow, formatDateTimeInput, localDay, parseTender, tenderInputs } from './tenders.js';
 import { buildCsv, buildXlsx } from './workbook.js';
@@ -227,7 +228,7 @@ export async function buildExportFile(format) {
   return format === 'xlsx' ? buildXlsx(rows) : buildCsv(rows);
 }
 
-export async function commitImport(id, actor, decisions, { publish = false, applyAllCorrections = false } = {}) {
+export async function commitImport(id, actor, decisions, { publish = false, applyAllCorrections = false, request } = {}) {
   return mongoose.connection.transaction(async (session) => {
     await taxonomyLock(session);
     const run = await ImportRun.findOne({ _id: id, actor }).session(session).lean();
@@ -285,7 +286,7 @@ export async function commitImport(id, actor, decisions, { publish = false, appl
       } else if (row.outcome === 'correction') row.outcome = 'skipped';
     }
     await ImportRun.updateOne({ _id: id, actor, status: 'preview' }, { $set: { rows: run.rows, status: 'complete' } }, { session });
-    await Audit.create([{ actor, action: 'import.complete', target: String(id), detail: `${run.rows.length} rows` }], { session });
+    await Audit.create([auditPayload(request, request?.user || { _id: actor }, 'import.complete', id, `${run.rows.length} rows`)], { session });
     return run;
   });
 }

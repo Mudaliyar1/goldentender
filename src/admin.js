@@ -280,10 +280,9 @@ export function adminRouter(config) {
       .type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
       .send(await buildExportFile('xlsx'));
   });
-  router.post('/imports', importAccess, guard('IMPORT'), upload.single('file'), csrf, async (req, res) => runImport(req, res, async () => {
-    const run = await previewImport(req.user._id, req.file);
-    res.redirect(303, `/admin/imports/${run._id}`);
-  }));
+  router.post('/imports', importAccess, guard('IMPORT'), upload.single('file'), csrf, (req, res) => runImport(req, res,
+    () => previewImport(req.user._id, req.file),
+    run => res.redirect(303, `/admin/imports/${run._id}`)));
   router.get('/imports/:id', importAccess, async (req, res) => {
     const run = await ImportRun.findOne({ _id: req.params.id, actor: req.user._id }, 'name status rows createdAt').lean();
     if (!run) return missing(res);
@@ -316,9 +315,10 @@ export function adminRouter(config) {
     const selected = [req.body.correction].flat().filter((value) => typeof value === 'string' && /^\d{1,4}$/.test(value));
     const publish = req.body.publish === 'yes';
     const applyAllCorrections = req.body.applyAllCorrections === 'yes';
-    const run = await commitImport(req.params.id, req.user._id, new Set(selected.map(Number)), { publish, applyAllCorrections });
+    return commitImport(req.params.id, req.user._id, new Set(selected.map(Number)), { publish, applyAllCorrections, request: req });
+  }, run => {
     if (!run) return missing(res);
-    res.redirect(303, `/admin/imports/${req.params.id}`);
+    return res.redirect(303, `/admin/imports/${req.params.id}`);
   }));
 
   router.get('/enquiries', enquiryAccess, async (req, res) => {

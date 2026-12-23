@@ -87,12 +87,20 @@ test('stores hashes and authenticates encrypted payloads', async () => {
 });
 
 test('configuration requires a shared signing key and explicit live sender', () => {
-  assert.throws(() => loadConfig({ MONGODB_URI: 'mongodb://localhost' }), /SESSION_SECRET/);
-  const env = { MONGODB_URI: 'mongodb://localhost', SESSION_SECRET: 'local-test-secret-must-have-adequate-length' };
+  const env = { APP_ORIGIN: 'http://localhost:3000', MONGODB_URI: 'mongodb://localhost', MONGODB_DB_NAME: 'test', SESSION_SECRET: 'local-test-secret-must-have-adequate-length' };
+  assert.throws(() => loadConfig({ ...env, SESSION_SECRET: '' }), /SESSION_SECRET/);
   assert.equal(loadConfig(env).mailTransport, 'local');
   assert.equal(loadConfig(env).port, undefined);
   assert.equal(loadConfig({ ...env, PORT: '8080' }).port, 8080);
-  assert.equal(loadConfig({ ...env, PORT: '8080' }).origin, 'http://localhost:8080');
+  assert.equal(loadConfig({ ...env, PORT: '8080', APP_ORIGIN: 'http://dev.example.org:8080' }).origin, 'http://dev.example.org:8080');
+  assert.throws(() => loadConfig({ ...env, APP_ORIGIN: '' }), /APP_ORIGIN/);
+  assert.throws(() => loadConfig({ ...env, MONGODB_DB_NAME: '' }), /MONGODB_DB_NAME/);
+  assert.deepEqual(loadConfig({ ...env, MONGODB_DNS_SERVERS: '192.0.2.1, 2001:db8::1' }).mongoDnsServers, ['192.0.2.1', '2001:db8::1']);
+  assert.throws(() => loadConfig({ ...env, MONGODB_DNS_SERVERS: 'example.org' }), /MONGODB_DNS_SERVERS/);
+  assert.equal(loadConfig({ ...env, GOOGLE_SITE_VERIFICATION_FILE: 'googleexample123.html' }).googleVerificationFile, 'googleexample123.html');
+  assert.throws(() => loadConfig({ ...env, GOOGLE_SITE_VERIFICATION_FILE: '../googleexample123.html' }), /GOOGLE_SITE_VERIFICATION_FILE/);
+  assert.equal(loadConfig({ ...env, IMPORT_LEASE_SECONDS: '180' }).importLeaseMs, 180_000);
+  assert.throws(() => loadConfig({ ...env, IMPORT_LEASE_SECONDS: '5' }), /IMPORT_LEASE_SECONDS/);
   assert.throws(() => loadConfig({ ...env, PORT: '70000' }), /PORT/);
   assert.throws(() => loadConfig({ ...env, MAIL_TRANSPORT: 'brevo' }), /verified sender/);
   assert.throws(() => loadConfig({ ...env, NODE_ENV: 'production' }), /HTTPS/);
@@ -101,7 +109,7 @@ test('configuration requires a shared signing key and explicit live sender', () 
 test('production uses an explicit HTTPS origin and trusts only configured proxy hops', () => {
   const env = {
     NODE_ENV: 'production', APP_ORIGIN: ' https://tenders.example.org/ ',
-    PORT: '10000', MONGODB_URI: 'mongodb://localhost', SESSION_SECRET: 'local-test-secret-must-have-adequate-length',
+    PORT: '10000', MONGODB_URI: 'mongodb://localhost', MONGODB_DB_NAME: 'test', SESSION_SECRET: 'local-test-secret-must-have-adequate-length',
     BREVO_API_KEY: 'test-key', BREVO_SENDER_EMAIL: 'sender@example.org',
   };
   const config = loadConfig(env);

@@ -1,11 +1,12 @@
 import dns from 'node:dns';
 import mongoose from 'mongoose';
 
+export function configureDatabaseDns(config) {
+  if (config.mongoUri.startsWith('mongodb+srv://') && config.mongoDnsServers?.length) dns.setServers(config.mongoDnsServers);
+}
+
 export async function connectDatabase(config) {
-  if (config.mongoUri.startsWith('mongodb+srv://')
-    && dns.getServers().every((server) => server === '127.0.0.1' || server === '::1')) {
-    dns.setServers(['1.1.1.1', '8.8.8.8']);
-  }
+  configureDatabaseDns(config);
   await mongoose.connect(config.mongoUri, {
     dbName: config.database, autoIndex: !config.production, serverSelectionTimeoutMS: 8000,
   });

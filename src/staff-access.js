@@ -2,6 +2,7 @@ import { Router } from 'express';
 import mongoose from 'mongoose';
 import { z } from 'zod';
 import { emailField, nameField, passwordField } from './auth.js';
+import { requestOrigin } from './config.js';
 import { AccessLock, accountRoles, AttendanceSession, AttendanceShiftAssignment, Audit, Enquiry, Job, SavedSearch, SavedTender, User } from './db.js';
 import { auditPayload, can, configurablePermissions, delegatedPermissions, digest, effectivePermissions, hashPassword, objectId, permissionGroups, permit, staffRoles, token, verifyPassword } from './security.js';
 import { guard } from './traffic.js';
@@ -59,9 +60,9 @@ async function managedTarget(actor, id, session = null) {
   if (!canManageAccount(actor, target)) throw invalid(403, 'Your role cannot manage this account.');
   return target;
 }
-function showInvite(res, config, value, account) {
+function showInvite(req, res, config, value, account) {
   res.status(201).page('staff-invite-issued', {
-    title: 'Staff invitation created', activationUrl: config.origin + invitePath + '/' + value,
+    title: 'Staff invitation created', activationUrl: requestOrigin(req, config) + invitePath + '/' + value,
     account, duration: inviteHours,
   });
 }
@@ -101,7 +102,7 @@ export async function createStaffInvitation(req, res, config, input) {
     const [created] = await User.create([{ ...input, employeeId, featurePermissions: delegatedPermissions(actor, input.role), staffInvite: invite(value) }], { session });
     return { _id: created._id, email: created.email, role: created.role, employeeId: created.employeeId };
   });
-  return showInvite(res, config, value, account);
+  return showInvite(req, res, config, value, account);
 }
 
 export function staffAccessRouter(config) {
@@ -158,7 +159,7 @@ export function staffAccessRouter(config) {
       await User.updateOne({ _id: target._id, verifiedAt: null }, { $set: { staffInvite: invite(value) } }, { session });
       return target;
     });
-    showInvite(res, config, value, account);
+    showInvite(req, res, config, value, account);
   });
   const configureAccess = (req, res, next) => req.user.role === 'superadmin'
     ? next() : issue(res, 403, 'Only super administrators can configure feature access.');

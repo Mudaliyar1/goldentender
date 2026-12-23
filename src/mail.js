@@ -73,11 +73,11 @@ export async function queueAccountEmail(user, kind, config, linkOrigin = config.
   });
 }
 
-export async function queueClientWelcome(client, password, config, session) {
+export async function queueClientWelcome(client, password, config, session, linkOrigin = config.origin) {
   const now = new Date();
   await Job.create([{
     key: `${clientWelcome}:${client._id}:${client.sessionVersion}`, kind: clientWelcome, user: client._id,
-    payload: seal(password, config.sessionSecret, 'mail-token'), nextAt: now,
+    payload: seal(password, config.sessionSecret, 'mail-token'), linkOrigin, nextAt: now,
     expiresAt: new Date(now.getTime() + 7 * 24 * 60 * min), priority: accountPriority, channel: config.mailTransport,
   }], { session });
 }
@@ -267,7 +267,7 @@ async function messageFor(job, config) {
     if (!user.verifiedAt || job.expiresAt <= new Date() || job.key !== `${clientWelcome}:${user._id}:${user.sessionVersion}`) return null;
     const { siteName } = await readSite();
     return { to: user.email, subject: `Your ${siteName} client account`,
-      text: `Your account is ready.\n\nSign in: ${config.origin}/login\nEmail: ${user.email}\nInitial password: ${value}\n\nUse Forgot password on the sign-in page to choose a new password.` };
+      text: `Your account is ready.\n\nSign in: ${job.linkOrigin || config.origin}/login\nEmail: ${user.email}\nInitial password: ${value}\n\nUse Forgot password on the sign-in page to choose a new password.` };
   }
   if (job.kind === codeKind) {
     const current = user.verificationCode;

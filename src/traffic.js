@@ -109,6 +109,7 @@ export function createTraffic(config) {
 
   return { ...limits,
     importConcurrency: config.importConcurrency ?? 2,
+    importLeaseMs: config.importLeaseMs ?? 120_000,
     async loginDelay(email) {
       if ((await account.get(destination(email)))?.totalHits >= policies.LOGIN_ACCOUNT.limit) await delay(750);
     },
@@ -117,16 +118,17 @@ export function createTraffic(config) {
   };
 }
 
-export async function runImport(req, res, operation) {
+export async function runImport(req, res, operation, completed) {
   const owner = randomUUID();
-  const leaseMs = 900_000;
-  const lease = { owner, expiresAt: new Date(Date.now() + leaseMs) };
+  const { importConcurrency, importLeaseMs: leaseMs } = req.app.locals.traffic;
   let slot;
   try {
-    for (let index = 0; index < req.app.locals.traffic.importConcurrency; index++) {
+    for (let index = 0; index < importConcurrency; index++) {
       const id = `import-slot:${index}`;
       try {
-        await TrafficCounter.collection.updateOne({ _id: id, expiresAt: { $lte: new Date() } }, { $set: lease }, { upsert: true, timeoutMS: 2000 });
+        const now = new Date();
+        const lease = { owner, expiresAt: new Date(now.getTime() + leaseMs) };
+        await TrafficCounter.collection.updateOne({ _id: id, $or: [{ expiresAt: { $lte: now } }, { expiresAt: null }] }, { $set: lease }, { upsert: true, timeoutMS: 2000 });
         slot = id;
         break;
       } catch (error) {
@@ -140,17 +142,26 @@ export async function runImport(req, res, operation) {
   if (!slot) {
     return res.status(429).set('Retry-After', '30').page('message', {
       title: 'Imports are busy', message: 'Import capacity is in use. Try again in 30 seconds.',
+      link: { href: '/admin/imports', text: 'Back to imports' },
     });
   }
   const key = { _id: slot, owner };
   const heartbeat = setInterval(() => {
     TrafficCounter.collection.updateOne(key, { $set: { expiresAt: new Date(Date.now() + leaseMs) } }, { timeoutMS: 2000 })
       .catch((error) => outage('IMPORT_CONCURRENCY', error, res));
-  }, 60_000).unref();
+  }, Math.min(30_000, Math.floor(leaseMs / 3))).unref();
+  let result;
   try {
-    return await operation();
+    result = await operation();
   } finally {
     clearInterval(heartbeat);
-    await TrafficCounter.collection.deleteOne(key, { timeoutMS: 2000 }).catch((error) => outage('IMPORT_CONCURRENCY', error, res));
+    // Release before responding, so a following preview or commit can use the freed slot.
+    try {
+      await TrafficCounter.collection.deleteOne(key, { timeoutMS: 2000 });
+    } catch (error) {
+      outage('IMPORT_CONCURRENCY', error, res);
+      await TrafficCounter.collection.deleteOne(key, { timeoutMS: 2000 }).catch(retryError => outage('IMPORT_CONCURRENCY', retryError, res));
+    }
   }
+  return completed(result);
 }

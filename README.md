@@ -61,6 +61,9 @@ Golden Tender is an English-language tender research application for India. Visi
 | 23 Dec 2026 | Added coordinated gradients using the configured theme colors across public page heroes, tender cards and details, testimonials, pricing, service and support cards. |
 | 23 Dec 2026 | Replaced the public gradients with cleaner white and neutral-gray defaults. Added a Super Admin Gradients settings tab with independent surface controls, linear and radial styles, solid colors, start and end colors, direction sliders, live previews, and reset actions. |
 | 23 Dec 2026 | Moved the web server port to environment configuration and derived the local website origin from it when no explicit origin is configured. |
+| 23 Dec 2026 | Audited website and deployment URLs. Required an explicit configured website origin and database name, moved demo network settings and optional MongoDB DNS override into the environment, added configurable Google verification files, and preserved trusted website origins in OAuth, staff invitations and client welcome emails. |
+| 23 Dec 2026 | Fixed abandoned import-slot reservations after server interruptions. Imports now release the shared slot before returning the preview or commit response, renew the shorter configurable lease during active work, and link back to imports if capacity is occupied. |
+| 23 Dec 2026 | Captured the authenticated actor, request IP and User-Agent in audit events for completed imports and manual tender-document actions, using the shared audit-record helper. |
 | 20 Dec 2026 | Added live homepage tender statistics from MongoDB, including open tenders, published notices and disclosed active INR values. Password recovery jobs preserve the trusted request origin across mail workers. |
 | 20 Dec 2026 | Redesigned Contact Us, Request a Callback and enquiry confirmation pages. Retired public Browse pages and redirected legacy directory URLs to tender search with equivalent filters; updated public navigation, home discovery links, sitemap and LLM context. |
 | 20 Dec 2026 | Rebuilt the Help and FAQ page with a responsive support-center layout, keyboard-accessible accordion, and contact actions while preserving the published help content. |
@@ -88,27 +91,28 @@ npm run db:indexes
 npm start
 ```
 
-Put the generated value in `SESSION_SECRET` and configure the database before running the index command. Open [http://localhost:3000](http://localhost:3000). The web process starts the mail worker by default. If you set `MAIL_WORKER=external`, start `npm run worker` separately. `npm run dev` restarts the web process when server files change. Re-run the CSS build after changing styles or Tailwind class names.
+Put the generated value in `SESSION_SECRET` and configure the database before running the index command. Open the address set in `APP_ORIGIN`. The web process starts the mail worker by default. If you set `MAIL_WORKER=external`, start `npm run worker` separately. `npm run dev` restarts the web process when server files change. Restart after editing `.env` and re-run the CSS build after changing styles or Tailwind class names.
 
 | Variable | Use |
 | --- | --- |
-| `MONGODB_URI`, `MONGODB_DB_NAME` | MongoDB URI and selected database. Keep Atlas credentials out of source and logs. Limit the runtime principal to the application database. |
+| `MONGODB_URI`, `MONGODB_DB_NAME`, `MONGODB_DNS_SERVERS` | Required MongoDB URI and selected database, with an optional comma-separated DNS resolver IP list for SRV connections. Leave the resolver list blank to use system DNS. Keep Atlas credentials out of source and logs. |
 | `CLOUDINARY_URL` | Server-only Cloudinary environment URL used by the web and worker for all new tender and branding media. |
 | `SESSION_SECRET` | Stable random value of at least 32 characters shared by the web process and worker. It signs sessions and unsubscribe links and protects stored mail tokens and account authenticator secrets. A coordinated replacement invalidates sessions and links and requires authenticator re-enrollment. |
-| `APP_ORIGIN`, `APP_ORIGIN_ALIASES`, `PORT`, `TRUST_PROXY_HOPS` | Public website origin, optional comma-separated additional website origins for password-reset links, listen port, and trusted reverse-proxy hops. Production requires HTTPS origins. Set `PORT` in `.env` or through the hosting platform's environment. Proxy trust defaults to `0`. |
+| `APP_ORIGIN`, `APP_ORIGIN_ALIASES`, `PORT`, `APP_BIND_HOST`, `TRUST_PROXY_HOPS` | Required canonical website origin, optional trusted alternate origins, web listen port, optional bind address and trusted reverse-proxy hops. Production requires HTTPS origins. Set the local URL and port together in `.env` or configure the production domain independently of the hosting platform's listen port. Proxy trust defaults to `0`. |
 | `NODE_ENV`, `ALLOW_INDEXING` | Environment mode and search-engine indexing. Indexing is enabled unless `NODE_ENV=test`, `ALLOW_INDEXING=false`, or `STAGING_PASSWORD` is set. |
 | `SEARCH_MODE` | Use `text` with the MongoDB weighted text index for production. Use `regex` for an escaped, case-insensitive development fallback on small datasets. |
 | `MAIL_TRANSPORT` | `local` writes private message files under `var/mail`. `brevo` uses the transactional API and is required in production. |
 | `MAIL_WORKER` | `inline` runs mail delivery alongside the web server. Set `external` to run `npm run worker` separately. |
 | `BREVO_API_KEY`, `BREVO_SENDER_EMAIL`, `BREVO_SENDER_NAME` | Server-only API credential, authenticated sender address, and display name. Replace the key shared during setup before sending live mail. |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google OAuth web application credentials. Set both to show Google sign-in on the sign-in page. Keep the client secret on the server. |
+| `GOOGLE_SITE_VERIFICATION_FILE` | Optional exact Google Search Console HTML verification filename, served at the website root. |
 | `CLAMSCAN_PATH` | Optional absolute path to ClamAV's `clamscan` executable with current signatures. On startup the web server also detects ClamAV on PATH or Microsoft Defender on Windows. Uploaded PDF and Word documents remain quarantined if scanning is unavailable or fails. [ClamAV scanning guide](https://docs.clamav.net/manual/Usage/Scanning.html) |
 
 ### Fictional development data
 
 Point `MONGODB_URI` to a development instance and set `MONGODB_DB_NAME` to a name ending in `_demo`, such as `golden_tender_demo`. Then run `npm run db:seed`. Demo notices are visibly labelled. They use variable dates relative to the seed run and exclude clickable fictional official links. Production public queries, sitemaps, and alert jobs exclude them.
 
-For the persistent localhost demo, use `npm run dev:demo`. It starts the app on port `3000` and the loopback-only demo replica on port `27019`. It keeps its data under `var/mongo-demo-replica` and uses local mail configuration. Stop any other app using port `3000` first. Local dashboard logins for this workspace are stored in the ignored `var/admin-credentials.txt` file. `npm run db:demo:serve` starts just the replica when you want to run the web process separately.
+For the persistent local demo, use `npm run dev:demo`. It uses `PORT`, `DEMO_APP_ORIGIN` (or `APP_ORIGIN`), `DEMO_APP_BIND_HOST`, `DEMO_MONGODB_HOST`, `DEMO_MONGODB_PORT`, `DEMO_MONGODB_REPLICA_SET` and `DEMO_MONGODB_DB_NAME` from the environment. It keeps its data under `var/mongo-demo-replica` and uses local mail configuration. Stop any other app using the configured web port first. Local dashboard logins for this workspace are stored in the ignored `var/admin-credentials.txt` file. `npm run db:demo:serve` starts just the replica when you want to run the web process separately.
 
 ### First administrator
 
@@ -118,7 +122,7 @@ Set `BOOTSTRAP_NAME`, `BOOTSTRAP_EMAIL` and `BOOTSTRAP_PASSWORD` privately in th
 
 ### Google sign-in
 
-The redirect URI is `APP_ORIGIN` followed by `/auth/google/callback`. Google accepted `http://localhost:3000/auth/google/callback` during the local setup check. Register the exact HTTPS callback for each deployed origin in the Google Cloud OAuth client. Rotate the client secret shared during setup before the deployment and restart the web process after changing it. Keep OAuth callback query strings out of proxy logs. [Google OpenID Connect setup](https://developers.google.com/identity/openid-connect/openid-connect)
+The redirect URI uses the configured request origin (`APP_ORIGIN` or a trusted value in `APP_ORIGIN_ALIASES`) followed by `/auth/google/callback`. Register the exact callback for each configured origin in the Google Cloud OAuth client. Rotate the client secret shared during setup before the deployment and restart the web process after changing it. Keep OAuth callback query strings out of proxy logs. [Google OpenID Connect setup](https://developers.google.com/identity/openid-connect/openid-connect)
 
 Approved email/password users sign in and select **Connect Google account** in Settings. Golden Tender stores Google's account identifier for future sign-ins. Exchange and ID tokens are used during the request and discarded. Deployment needs the unique Google account index from `npm run db:indexes`.
 
@@ -224,7 +228,7 @@ The browser displays the native XML tree. Each eligible URL includes its locatio
 Sitemaps use published public data and cache each result in the web instance for `SITEMAP_CACHE_MS`, 60 seconds by default. An unpublished URL leaves every cached sitemap within one cache interval and its detail page returns 404 immediately. XML files contain up to 5,000 URLs per part. Tender `lastmod` uses the public publication timestamp when recorded. Query URLs remain crawlable so crawlers can read `noindex`. [Google indexing directives](https://developers.google.com/search/docs/crawling-indexing/block-indexing)
 
 
-Google Search Console HTML verification files can be placed unchanged in `public/` using their original `google…html` filenames. They are available at the root of the configured public host, independent of the hosting provider. Keep the files deployed after verification. The sitemap and canonical origin continue to use `APP_ORIGIN`.
+Set `GOOGLE_SITE_VERIFICATION_FILE` to the original `google…html` filename for the host you are verifying. Existing verification files placed unchanged in `public/` are also served at the root of the configured public host. Keep previously verified files deployed. The sitemap and canonical origin use `APP_ORIGIN`.
 
 For private staging, leave `ALLOW_INDEXING=false` and set `STAGING_PASSWORD` to a separate secret over HTTPS. The Basic authentication username is `staging`. `/healthz` remains available for the host. After deploying production, verify the canonical HTTPS property in Search Console, open **Sitemaps**, and submit `/sitemap.xml`. Submission is pending. [Search Console sitemap submission](https://developers.google.com/search/docs/crawling-indexing/sitemaps/build-sitemap#submit)
 
@@ -243,7 +247,7 @@ Configure limits with `RATE_<POLICY>_LIMIT` and `RATE_<POLICY>_WINDOW_MS`. All p
 | `CONTACT` | 5 per 10 minutes | IP across contact and callback forms |
 | `IMPORT` | 12 per 15 minutes | Staff account across preview and commit. `IMPORT_CONCURRENCY` separately caps active jobs across instances at two by default |
 
-Supporting policies run in 15-minute windows by default. `AUTH_LINK` allows 20, `STAFF_MFA` 12, `GOOGLE` 20, `GOOGLE_CALLBACK` 30, `STAFF_INVITE` 15, `STAFF_WRITE` 35, `UPLOAD` 15, `ACCOUNT_WRITE` 40 and `UNSUBSCRIBE` 20. OAuth callbacks have their own bucket. Import slots are released on completion and renew during work. A slot from a crashed use expires after 15 minutes.
+Supporting policies run in 15-minute windows by default. `AUTH_LINK` allows 20, `STAFF_MFA` 12, `GOOGLE` 20, `GOOGLE_CALLBACK` 30, `STAFF_INVITE` 15, `STAFF_WRITE` 35, `UPLOAD` 15, `ACCOUNT_WRITE` 40 and `UNSUBSCRIBE` 20. OAuth callbacks have their own bucket. Import slots renew during work and are released before the preview or commit response. An interrupted import reservation expires after the last renewal within the configured `IMPORT_LEASE_SECONDS` (default 120 seconds, range 60–900).
 
 On a counter-store error, page and search limits allow traffic through while sensitive and write policies stop the action. Monitor the structured `Traffic limit reached` and `Traffic policy unavailable` events by policy and request ID. Sign-in and mail responses omit quota headers. Before enabling production traffic, test multiple application instances through the actual ingress and review 429 rates for office networks. [Express Rate Limit stores](https://express-rate-limit.mintlify.app/reference/stores)
 
