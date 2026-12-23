@@ -17,5 +17,5 @@ export const SiteSettings = model('SiteSettings', {
   themeFontFamily: String, themeGoogleFont: Boolean, themeFontUrl: String,
   themeBgColor: String, themeTextColor: String, themeCardColor: String,
   themeBtnBgColor: String, themeBtnTextColor: String, themeBtnColor: String,
-  gradients: Schema.Types.Mixed, seasonalTheme: String,
+  gradients: Schema.Types.Mixed, gradientVersionSelections: Schema.Types.Mixed, seasonalTheme: String,
 });

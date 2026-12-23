@@ -7,14 +7,16 @@ export const cleanCardColors = {
 // Restoring clean backgrounds includes the public hero sections.
 export const cleanSurfaceColors = {
   ...cleanCardColors,
-  'home-hero': '#FFFFFF', 'services-hero': '#FFFFFF', 'about-hero': '#FFFFFF',
+  'services-hero': '#FFFFFF', 'about-hero': '#FFFFFF',
   'help-hero': '#FFFFFF', 'contact-hero': '#FFFFFF', 'pricing-hero': '#FFFFFF',
   'search-hero': '#FFFFFF', 'tender-hero': '#FFFFFF', 'content-hero': '#FFFFFF',
 };
 
 const definition = (key, title, description, start, end, angle = 135, dark = false) => ({
   key, title, description, dark,
-  defaults: cleanSurfaceColors[key]
+  defaults: key === 'home-hero'
+    ? { type: 'halo', start: '#FFE5AC', end: '#F8F9FA', angle, x: 50, y: 115 }
+    : cleanSurfaceColors[key]
     ? { type: 'solid', start: cleanSurfaceColors[key], end: cleanSurfaceColors[key], angle }
     : { type: 'linear', start, end, angle },
 });
@@ -39,7 +41,7 @@ export const gradientGroups = [
   definition('callout', 'Call-to-action panels', 'Dark support and free callback banners.', '#252525', '#363D44', 115, true),
 ];
 
-const types = ['linear', 'radial', 'solid', 'glass'];
+const types = ['linear', 'radial', 'halo', 'solid', 'glass'];
 const glassDefaults = { blur: 16, opacity: 72, shine: 35 };
 const bounded = (value, max, fallback) => {
   if (value === undefined || value === null || value === '') return fallback;
@@ -53,29 +55,23 @@ const angle = value => {
   return Number.isInteger(number) && number >= 0 && number <= 360 ? number : null;
 };
 
-const legacyHeroEnds = {
-  'home-hero': '#EDF2F6', 'services-hero': '#F1F4F7', 'about-hero': '#F1F4F7',
-  'help-hero': '#F1F4F7', 'contact-hero': '#F1F4F7', 'pricing-hero': '#F1F4F7',
-  'search-hero': '#F1F4F7', 'tender-hero': '#F8F9FA', 'content-hero': '#F1F4F7',
+const position = (value, fallback) => {
+  if (value === undefined || value === null || value === '') return fallback;
+  const n = Number(value);
+  return Number.isInteger(n) && n >= -25 && n <= 125 ? n : null;
 };
+const centerY = type => type === 'halo' ? 115 : 50;
 
 export function resolveGradients(stored = {}) {
   return Object.fromEntries(gradientGroups.map(({ key, defaults }) => {
-    const saved = stored?.[key];
-    // Replace the original neutral hero defaults with the Golden Tender finish.
-    // Custom colors and other gradient styles remain untouched.
-    const legacyHero = legacyHeroEnds[key] && saved?.type === 'linear'
-      && hex(saved.start) === '#FFFFFF' && hex(saved.end) === legacyHeroEnds[key]
-      && (angle(saved.angle) ?? 135) === 135;
-    const previousGoldDefault = key.endsWith('-hero') && saved?.type === 'linear'
-      && hex(saved.start) === '#FFFFFF' && hex(saved.end) === '#FFEBBF'
-      && (angle(saved.angle) ?? 135) === 135;
-    const value = legacyHero || previousGoldDefault ? defaults : saved;
+    const value = stored?.[key];
     return [key, {
       type: types.includes(value?.type) ? value.type : defaults.type,
       start: hex(value?.start) || defaults.start,
       end: hex(value?.end) || defaults.end,
       angle: angle(value?.angle) ?? defaults.angle,
+      x: position(value?.x, 50) ?? 50,
+      y: position(value?.y, centerY(value?.type ?? defaults.type)) ?? centerY(value?.type ?? defaults.type),
       blur: bounded(value?.blur, 40, glassDefaults.blur) ?? glassDefaults.blur,
       opacity: bounded(value?.opacity, 100, glassDefaults.opacity) ?? glassDefaults.opacity,
       shine: bounded(value?.shine, 100, glassDefaults.shine) ?? glassDefaults.shine,
@@ -91,9 +87,25 @@ export function gradientCss(value) {
     const soft = (value.shine / 250).toFixed(2);
     return `linear-gradient(125deg, transparent 12%, rgb(255 255 255 / ${shine}) 24%, transparent 39%), radial-gradient(ellipse at 95% 0%, rgb(167 211 255 / ${soft}), transparent 55%), radial-gradient(ellipse at 0% 100%, rgb(255 205 134 / ${soft}), transparent 50%), linear-gradient(${value.angle}deg, ${value.start}${alpha}, ${value.end}${alpha})`;
   }
+  if (value.type === 'halo') {
+    const middle = value.start === '#FFE5AC' ? '#FFEBBF' : `color-mix(in srgb, ${value.start} 65%, ${value.end})`;
+    return `radial-gradient(ellipse at ${value.x ?? 50}% ${value.y ?? 115}%, ${value.start} 0%, color-mix(in srgb, ${middle} 56%, transparent) 27%, transparent 59%), linear-gradient(180deg, ${value.end} 0%, #F2F3F5 100%)`;
+  }
   if (value.type === 'solid') return `linear-gradient(${value.start}, ${value.start})`;
-  if (value.type === 'radial') return `radial-gradient(ellipse at center, ${value.start}, ${value.end})`;
+  if (value.type === 'radial') return `radial-gradient(ellipse at ${value.x ?? 50}% ${value.y ?? 50}%, ${value.start}, ${value.end})`;
   return `linear-gradient(${value.angle}deg, ${value.start}, ${value.end})`;
+}
+
+// Expand a compact editor submission using the currently published settings.
+export function expandGradientSubmission(body, stored) {
+  if (body.gradientPartial !== '1') return body;
+  const complete = {};
+  for (const [key, config] of Object.entries(resolveGradients(stored))) {
+    for (const field of ['type', 'start', 'end', 'angle', 'x', 'y', 'blur', 'opacity', 'shine']) {
+      complete[`${key}-${field}`] = config[field];
+    }
+  }
+  return { ...complete, ...body };
 }
 
 export function validateGradients(body) {
@@ -101,11 +113,13 @@ export function validateGradients(body) {
   for (const { key, title, defaults } of gradientGroups) {
     const type = body[`${key}-type`], start = hex(body[`${key}-start`]);
     const end = hex(body[`${key}-end`]), direction = angle(body[`${key}-angle`]);
+    const x = position(body[`${key}-x`], 50);
+    const y = position(body[`${key}-y`], centerY(type));
     const blur = bounded(body[`${key}-blur`], 40, glassDefaults.blur);
     const opacity = bounded(body[`${key}-opacity`], 100, glassDefaults.opacity);
     const shine = bounded(body[`${key}-shine`], 100, glassDefaults.shine);
-    if (!types.includes(type) || !start || !end || direction === null || blur === null || opacity === null || shine === null) errors[key] = `Choose a valid style, two six-digit hex colors and a direction from 0 to 360° for ${title.toLowerCase()}.`;
-    values[key] = { type: types.includes(type) ? type : defaults.type, start: start || defaults.start, end: end || defaults.end, angle: direction ?? defaults.angle, blur: blur ?? glassDefaults.blur, opacity: opacity ?? glassDefaults.opacity, shine: shine ?? glassDefaults.shine };
+    if (!types.includes(type) || !start || !end || direction === null || x === null || y === null || blur === null || opacity === null || shine === null) errors[key] = `Choose a valid style, two six-digit hex colors and a direction from 0 to 360° for ${title.toLowerCase()}.`;
+    values[key] = { type: types.includes(type) ? type : defaults.type, start: start || defaults.start, end: end || defaults.end, angle: direction ?? defaults.angle, x: x ?? 50, y: y ?? centerY(type), blur: blur ?? glassDefaults.blur, opacity: opacity ?? glassDefaults.opacity, shine: shine ?? glassDefaults.shine };
   }
   return { values, errors };
 }

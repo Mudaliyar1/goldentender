@@ -356,17 +356,17 @@
   </section>
 
   <% } else if (tab === 'gradients') { %>
-  <form action="/admin/settings/gradients" method="post" class="site-settings-form" data-gradient-editor>
+  <form action="/admin/settings/gradients" method="post" class="site-settings-form" data-gradient-editor <% if (Object.keys(errors).length) { %>data-gradient-draft<% } %>>
     <%- include('../partials/csrf') %>
     <input type="hidden" name="revision" value="<%= values.revision %>">
     <section class="workspace-panel settings-block gradient-settings" aria-labelledby="gradient-settings-title">
       <div class="branding-section-heading">
-        <div><h2 id="gradient-settings-title">Website gradients</h2><p class="muted">Customize each surface with a live preview. Restore clean backgrounds to return cards and hero sections to solid defaults.</p></div>
-        <a class="button secondary button-sm" href="/" target="_blank" rel="noopener">Preview website ↗</a>
+        <div><h2 id="gradient-settings-title">Website gradients</h2><p class="muted">Customize each surface with a live preview. Restore default backgrounds to return cards to solid colors and the homepage hero to its circular glow.</p></div>
+        <a class="button secondary button-sm" href="#gradient-versions">Saved versions</a>
       </div>
       <div class="gradient-editor-grid">
         <% for (const [index, group] of gradientGroups.entries()) { const config = values.gradients[group.key]; %>
-          <details class="gradient-editor-card" data-gradient-card="<%= group.key %>" data-gradient-default-type="<%= group.defaults.type %>" data-gradient-default-start="<%= group.defaults.start %>" data-gradient-default-end="<%= group.defaults.end %>" data-gradient-default-angle="<%= group.defaults.angle %>" <%= index === 0 || errors[group.key] ? 'open' : '' %>>
+          <details class="gradient-editor-card" id="gradient-<%= group.key %>" data-gradient-card="<%= group.key %>" <% if (gradientDraftKeys.includes(group.key)) { %>data-gradient-changed<% } %> data-gradient-default-type="<%= group.defaults.type %>" data-gradient-default-x="<%= group.defaults.x ?? 50 %>" data-gradient-default-y="<%= group.defaults.y ?? (group.defaults.type === 'halo' ? 115 : 50) %>" data-gradient-default-start="<%= group.defaults.start %>" data-gradient-default-end="<%= group.defaults.end %>" data-gradient-default-angle="<%= group.defaults.angle %>" <%= index === 0 || errors[group.key] ? 'open' : '' %>>
             <summary>
               <span class="gradient-editor-label"><strong><%= group.title %></strong><small><%= group.description %></small></span>
               <span class="gradient-swatch" data-gradient-preview aria-hidden="true"></span>
@@ -376,8 +376,28 @@
               <div class="gradient-preview-stage"><div class="gradient-live-preview<%= group.dark ? ' is-dark' : '' %>" data-gradient-preview>
                 <strong><%= group.title %></strong><span>Live preview</span>
               </div></div>
+              <% if (gradientVersions.length) { %>
+                <% const activeVersion = activeGradientVersions[group.key]; %>
+                <div class="gradient-version-picker">
+                  <label><span>Saved version</span><select name="version-<%= group.key %>" data-gradient-version-select data-active-version="<%= activeVersion %>">
+                    <option value="">Choose a saved version</option>
+                    <% for (const version of gradientVersions) { %>
+                      <% const sourceKey = version.surfaceKey || group.key; %>
+                      <option value="<%= version._id %>" data-config="<%= JSON.stringify(version.settings[sourceKey]) %>" data-css="<%= gradientCss(version.settings[sourceKey]) %>" <%= activeVersion === version._id.toString() ? 'selected' : '' %>><%= version.name %> (V<%= version.number %>) · <%= version.surfaceKey ? gradientGroups.find(item => item.key === version.surfaceKey)?.title : 'All cards' %></option>
+                    <% } %>
+                  </select></label>
+                  <div data-saved-gradient-code <%= activeVersion ? '' : 'hidden' %>>
+                    <small>Saved CSS</small>
+                    <pre><code data-gradient-code><% if (activeVersion) { const version = gradientVersions.find(item => item._id.toString() === activeVersion); %><%= 'background-image: ' + gradientCss(version.settings[version.surfaceKey || group.key]) + ';' %><% } %></code></pre>
+                  </div>
+                  <small data-version-status>Select a version to preview it. Save &amp; apply gradients to publish.</small>
+                </div>
+              <% } else { %>
+                <small>Save a gradient version to load it here later.</small>
+              <% } %>
               <label><span>Gradient style</span><select name="<%= group.key %>-type" data-gradient-type>
                 <option value="linear" <%= config.type === 'linear' ? 'selected' : '' %>>Linear gradient</option>
+                <option value="halo" <%= config.type === 'halo' ? 'selected' : '' %>>Bottom circular glow</option>
                 <option value="radial" <%= config.type === 'radial' ? 'selected' : '' %>>Radial gradient</option>
                 <option value="glass" <%= config.type === 'glass' ? 'selected' : '' %>>Liquid glass</option>
                 <option value="solid" <%= config.type === 'solid' ? 'selected' : '' %>>Solid color</option>
@@ -387,7 +407,13 @@
                   <div class="gradient-color-field"><label for="gradient-<%= group.key %>-<%= colorKey %>"><%= colorLabel %></label><div class="gradient-color-control"><input type="color" aria-label="<%= group.title %> <%= colorLabel.toLowerCase() %> picker" value="<%= config[colorKey] %>" data-gradient-picker="<%= colorKey %>"><input id="gradient-<%= group.key %>-<%= colorKey %>" name="<%= group.key %>-<%= colorKey %>" aria-label="<%= group.title %> <%= colorLabel.toLowerCase() %> hex" type="text" maxlength="7" pattern="^#[0-9A-Fa-f]{6}$" required value="<%= config[colorKey] %>" data-gradient-color="<%= colorKey %>"></div></div>
                 <% } %>
               </div>
-              <label><span class="gradient-direction-label">Linear direction <output data-gradient-angle-value><%= config.angle %>°</output></span><input type="range" min="0" max="360" step="1" name="<%= group.key %>-angle" value="<%= config.angle %>" data-gradient-angle></label>
+              <label data-linear-controls><span class="gradient-direction-label">Linear direction <output data-gradient-angle-value><%= config.angle %>°</output></span><input type="range" min="0" max="360" step="1" name="<%= group.key %>-angle" value="<%= config.angle %>" data-gradient-angle></label>
+              <div class="gradient-glass-controls" data-position-controls>
+                <small>Move the center of the circular glow. Values beyond 0–100% place it outside the card.</small>
+                <% for (const [axis, label, fallback] of [['x', 'Horizontal position', 50], ['y', 'Vertical position', config.type === 'halo' ? 115 : 50]]) { %>
+                  <label><span class="gradient-direction-label"><%= label %> <output data-position-value="<%= axis %>"><%= config[axis] ?? fallback %>%</output></span><input type="range" min="-25" max="125" step="1" name="<%= group.key %>-<%= axis %>" value="<%= config[axis] ?? fallback %>" data-position-field="<%= axis %>"></label>
+                <% } %>
+              </div>
               <div class="gradient-glass-controls" data-glass-controls>
                 <% for (const [field, label, max, unit] of [['blur', 'Background blur', 40, 'px'], ['opacity', 'Color opacity', 100, '%'], ['shine', 'Highlight strength', 100, '%']]) { %>
                   <label><span class="gradient-direction-label"><%= label %><output data-glass-value="<%= field %>"><%= config[field] %><%= unit %></output></span><input type="range" min="0" max="<%= max %>" step="1" name="<%= group.key %>-<%= field %>" value="<%= config[field] %>" data-glass-field="<%= field %>" data-unit="<%= unit %>"></label>
@@ -396,17 +422,61 @@
               </div>
               <div class="workspace-actions">
                 <button type="button" class="button secondary button-sm" data-gradient-reset>Reset this card</button></div>
+              <fieldset class="brand-slider-group branding-version-save">
+                <legend>Save version for this card</legend>
+                <p class="muted">Save this card’s current gradient and direction for reuse on any card.</p>
+                <label><span>Version name</span><input name="cardVersionName-<%= group.key %>" maxlength="80" value="<%= values['cardVersionName-' + group.key] || '' %>" placeholder="e.g. Amber glow"></label>
+                <button class="button secondary button-sm" type="submit" name="surface" value="<%= group.key %>" formaction="/admin/settings/gradients/versions/card">Save card version</button>
+              </fieldset>
               <% if (errors[group.key]) { %><p class="field-error"><%= errors[group.key] %></p><% } %>
             </div>
           </details>
         <% } %>
       </div>
+      <fieldset class="brand-slider-group branding-version-save">
+        <legend>Save all cards as a version</legend>
+        <p class="muted">Save the complete set of gradient settings as one version.</p>
+        <label><span>Version name</span><input name="versionName" type="text" maxlength="80" placeholder="e.g. Homepage orange glow" value="<%= values.versionName || '' %>"><% if (errors.versionName) { %><span class="field-error"><%= errors.versionName %></span><% } %></label>
+        <div><button class="button secondary" type="submit" formaction="/admin/settings/gradients/versions">Save gradient version</button></div>
+      </fieldset>
       <div class="publication-actions">
         <button class="button" type="submit">Save &amp; apply gradients</button>
-        <button class="button secondary" type="submit" formaction="/admin/settings/gradients/reset" formnovalidate>Restore clean backgrounds</button>
+        <button class="button secondary" type="submit" formaction="/admin/settings/gradients/reset" formnovalidate>Restore default backgrounds</button>
       </div>
     </section>
   </form>
+  <section class="workspace-panel settings-block" id="gradient-versions" aria-labelledby="gradient-versions-title">
+    <div class="branding-section-heading"><h2 id="gradient-versions-title">Saved gradient versions</h2><span class="muted"><%= gradientVersions.length %> saved</span></div>
+    <% if (!gradientVersions.length) { %><p class="branding-version-empty muted">No gradient versions saved yet.</p><% } else { %>
+      <div class="branding-version-list">
+        <% for (const version of gradientVersions) { %>
+          <article class="branding-version-row">
+            <div class="branding-version-info">
+              <span class="branding-version-number">Version <%= version.number %></span>
+              <h3><%= version.name %></h3>
+              <p class="muted">Covers <%= version.surfaceKey ? gradientGroups.find(item => item.key === version.surfaceKey)?.title : 'all cards' %></p>
+              <p class="muted"><%= formatDate(version.createdAt.toISOString()) %></p>
+            </div>
+            <div class="branding-version-actions">
+              <form action="/admin/settings/gradients/versions/<%= version._id %>/restore" method="post">
+                <%- include('../partials/csrf') %>
+                <input type="hidden" name="revision" value="<%= site.revision %>">
+                <button class="button button-sm" type="submit"><%= version.surfaceKey ? 'Restore to original card' : 'Restore version' %></button>
+              </form>
+              <details class="branding-version-delete">
+                <summary class="button secondary button-sm">Delete</summary>
+                <form action="/admin/settings/gradients/versions/<%= version._id %>/delete" method="post">
+                  <%- include('../partials/csrf') %>
+                  <label class="checkbox"><input type="checkbox" name="confirm" value="yes" required> Delete this saved version</label>
+                  <button class="button secondary button-sm danger-text" type="submit">Confirm deletion</button>
+                </form>
+              </details>
+            </div>
+          </article>
+        <% } %>
+      </div>
+    <% } %>
+  </section>
   <% } else { %>
   <form action="/admin/settings" method="post" class="site-settings-form">
     <%- include('../partials/csrf') %>

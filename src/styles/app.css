@@ -34,7 +34,7 @@
 }
 
 :root {
-  --surface-gradient-home-hero: linear-gradient(#FFFFFF, #FFFFFF);
+  --surface-gradient-home-hero: radial-gradient(ellipse at 50% 115%, #FFE5AC 0%, rgb(255 235 191 / .56) 27%, transparent 59%), linear-gradient(180deg, #F8F9FA 0%, #F2F3F5 100%);
   --surface-gradient-services-hero: linear-gradient(#FFFFFF, #FFFFFF);
   --surface-gradient-about-hero: linear-gradient(#FFFFFF, #FFFFFF);
   --surface-gradient-help-hero: linear-gradient(#FFFFFF, #FFFFFF);
@@ -11234,6 +11234,11 @@
 }
 .gradient-glass-controls { display: grid; gap: .75rem; }
 .gradient-glass-controls[hidden] { display: none; }
+[data-linear-controls][hidden] { display: none; }
+.gradient-version-picker { display: grid; gap: .6rem; }
+.gradient-version-picker > small { color: #626262; }
+[data-saved-gradient-code][hidden] { display: none; }
+[data-saved-gradient-code] pre { white-space: pre-wrap; overflow-wrap: anywhere; padding: .65rem; border: 1px solid #DDE2E7; border-radius: .5rem; background: #F8F9FA; font-size: .75rem; }
 .gradient-glass-controls small { color: #626262; line-height: 1.4; }
 
 

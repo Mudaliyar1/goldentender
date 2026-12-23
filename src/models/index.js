@@ -18,6 +18,7 @@ import { Content } from './content.model.js';
 import { SiteSettings } from './site-settings.model.js';
 import { BrandingVersion } from './branding-version.model.js';
 import { ThemeVersion } from './theme-version.model.js';
+import { GradientVersion } from './gradient-version.model.js';
 import { Audit } from './audit.model.js';
 import { AccessLock } from './access-lock.model.js';
 import { TrafficCounter } from './traffic-counter.model.js';
@@ -49,6 +50,7 @@ export {
   SiteSettings,
   BrandingVersion,
   ThemeVersion,
+  GradientVersion,
   Audit,
   AccessLock,
   TrafficCounter,
@@ -75,6 +77,7 @@ export const models = [
   SiteSettings,
   BrandingVersion,
   ThemeVersion,
+  GradientVersion,
   Audit,
   AccessLock,
   ImportRun,

@@ -4,11 +4,11 @@ import { pipeline } from 'node:stream/promises';
 import multer from 'multer';
 import sharp from 'sharp';
 import { z } from 'zod';
-import { AccessLock, BrandingVersion, SiteSettings, ThemeVersion } from './db.js';
+import { AccessLock, BrandingVersion, GradientVersion, SiteSettings, ThemeVersion } from './db.js';
 import { hasEmojiOrControl } from './auth.js';
 import { csrf, permit } from './security.js';
 import { guard } from './traffic.js';
-import { cleanSurfaceColors, glassSurfaceSelectors, gradientCss, gradientGroups, resolveGradients, validateGradients } from './gradients.js';
+import { cleanSurfaceColors, expandGradientSubmission, glassSurfaceSelectors, gradientCss, gradientGroups, resolveGradients, validateGradients } from './gradients.js';
 import { urlSafe } from './tenders.js';
 import { auditable, missingEntry, workspaceError } from './workspace-data.js';
 import { allowsLegacyMedia, cloudMediaEnabled, discardCloudMedia, mediaMatches, mediaUnavailable, openCloudMedia, queueCloudMedia, removeBrandingVersion, retainCloudMedia, stageCloudMedia } from './media.js';
@@ -287,7 +287,7 @@ function buildGoogleMapEmbedUrl(mapUrl, address) {
 }
 
 export async function readSite() {
-  const record = await SiteSettings.findById(id, Object.keys(siteDefaults).join(' ')).lean();
+  const record = await SiteSettings.findById(id, [...Object.keys(siteDefaults), 'gradientVersionSelections'].join(' ')).lean();
   const settings = { ...siteDefaults, ...record };
   if (settings.wordmarkMode !== 'image' || !settings.wordmarkVersion) settings.wordmarkMode = 'text';
   for (const [key, , min, max] of brandDimensions) {
@@ -455,14 +455,28 @@ export function registerSiteSettings(router) {
   const render = async (res, values = res.locals.site, errors = {}, status = 200, saved = '', tab = 'brand') => {
     const tabs = settingTabs.filter(([key]) => res.locals.user.role === 'superadmin' || !['closing', 'security', 'uploads', 'gradients', 'seasonal'].includes(key));
     if (!tabs.some(([key]) => key === tab)) return res.status(403).page('message', { title: 'Access denied', message: 'This setting is restricted.' });
-    const [brandVersions, themeVersions] = await Promise.all([
+    const [brandVersions, themeVersions, gradientVersions] = await Promise.all([
       tab === 'logo' ? BrandingVersion.find({}, 'number name createdAt settings.siteName settings.wordmarkMode settings.showSiteName logoVersion wordmarkVersion').sort({ number: -1 }).lean() : Promise.resolve([]),
       tab === 'theme' ? ThemeVersion.find({}, 'number name createdAt settings').sort({ number: -1 }).lean() : Promise.resolve([]),
+      tab === 'gradients' ? GradientVersion.find({}, 'number name createdAt settings surfaceKey').sort({ number: -1 }).lean() : Promise.resolve([]),
     ]);
+    const resolvedVersions = gradientVersions.map(version => ({ ...version, settings: resolveGradients(version.settings) }));
+    const currentGradients = tab === 'gradients' ? resolveGradients(values.gradients) : {};
+    const selections = res.locals.site.gradientVersionSelections || {};
+    const activeGradientVersions = Object.fromEntries(gradientGroups.map(({ key }) => {
+      if (tab !== 'gradients') return [key, ''];
+      const matches = version => gradientCss(version.settings[version.surfaceKey || key]) === gradientCss(currentGradients[key]);
+      const version = resolvedVersions.find(item => String(item._id) === selections[key] && matches(item));
+      return [key, version ? String(version._id) : ''];
+    }));
     return res.status(status).page('site-settings', {
       title: 'Website settings', values, errors, groups: siteSections, saved, tabs, tab,
       brandDimensions, brandPositions, brandVersions,
       themeColorFields, themeFontSuggestions, themeVersions,
+      gradientVersions: resolvedVersions, activeGradientVersions, gradientCss,
+      gradientDraftKeys: tab === 'gradients' && Object.keys(errors).length
+        ? gradientGroups.filter(({ key }) => JSON.stringify(resolveGradients(values.gradients)[key]) !== JSON.stringify(res.locals.site.gradients[key])).map(({ key }) => key)
+        : [],
       gradientGroups,
       cleanSurfaceColors, seasonalThemes,
     });
@@ -521,7 +535,11 @@ export function registerSiteSettings(router) {
     res.redirect(303, route + '?tab=closing&saved=closing');
   });
   router.get('/settings', access, (req, res) => render(res, res.locals.site, {}, 200,
-    req.query.saved === 'brand-version' ? 'Branding version saved. Restore it to apply its settings.'
+    req.query.saved === 'gradient-version' ? 'Gradient version saved.'
+      : req.query.saved === 'gradient-surface-applied' ? 'Gradient version applied to the selected card.'
+      : req.query.saved === 'gradient-version-restored' ? 'Gradient version restored.'
+      : req.query.saved === 'gradient-version-deleted' ? 'Gradient version deleted.'
+      : req.query.saved === 'brand-version' ? 'Branding version saved. Restore it to apply its settings.'
       : req.query.saved === 'brand-restored' ? 'Branding version restored.' : req.query.saved === 'brand-deleted' ? 'Branding version deleted.'
       : req.query.saved === 'seasonal' ? 'Seasonal theme applied.'
       : req.query.saved === 'theme' ? 'Website font and colors saved.'
@@ -530,7 +548,7 @@ export function registerSiteSettings(router) {
       : req.query.saved === 'theme-restored' ? 'Switched to selected theme version.'
       : req.query.saved === 'theme-deleted' ? 'Theme version deleted.'
       : req.query.saved === 'gradients' ? 'Website gradients saved.'
-      : req.query.saved === 'gradients-reset' ? 'Clean card and hero backgrounds restored.'
+      : req.query.saved === 'gradients-reset' ? 'Default card and hero backgrounds restored.'
       : req.query.saved === 'logo' ? 'Logo settings saved.' : req.query.saved === 'details' ? 'Website settings saved.'
       : req.query.saved === 'closing' ? 'Closing soon window saved.'
       : req.query.saved === 'two-factor' ? 'Two-factor authentication settings saved.' : req.query.saved === 'attachments' ? 'Tender upload limits saved.' : '',
@@ -690,12 +708,23 @@ export function registerSiteSettings(router) {
     res.redirect(303, route + '?tab=theme&saved=theme-reset');
   });
   router.post('/settings/gradients', access, superAdmin, guard('STAFF_WRITE'), async (req, res) => {
-    const { values, errors } = validateGradients(req.body);
+    const { values, errors } = validateGradients(expandGradientSubmission(req.body, res.locals.site.gradients));
     if (Object.keys(errors).length) return render(res, { ...res.locals.site, gradients: values }, errors, 422, '', 'gradients');
     const revision = brandRevision(req.body);
+    const gradientVersionSelections = { ...(res.locals.site.gradientVersionSelections || {}) };
+    const requestedIds = [...new Set(gradientGroups.map(({ key }) => req.body[`version-${key}`])
+      .filter(value => typeof value === 'string' && /^[a-f\d]{24}$/i.test(value)))];
+    const selectedVersions = requestedIds.length ? await GradientVersion.find({ _id: { $in: requestedIds } }).lean() : [];
+    for (const { key } of gradientGroups) {
+      if (gradientCss(values[key]) !== gradientCss(res.locals.site.gradients[key])) gradientVersionSelections[key] = null;
+      const selected = selectedVersions.find(version => String(version._id) === req.body[`version-${key}`]);
+      if (selected && gradientCss(resolveGradients(selected.settings)[selected.surfaceKey || key]) === gradientCss(values[key])) {
+        gradientVersionSelections[key] = String(selected._id);
+      }
+    }
     try {
       const target = await auditable(req, 'site.gradients.updated', async session => {
-        const result = await SiteSettings.updateOne({ _id: id, revision }, { $set: { gradients: values }, $inc: { revision: 1 } }, { upsert: revision === 0, session });
+        const result = await SiteSettings.updateOne({ _id: id, revision }, { $set: { gradients: values, gradientVersionSelections }, $inc: { revision: 1 } }, { upsert: revision === 0, session });
         return result.matchedCount || result.upsertedCount ? id : null;
       });
       if (!target) throw brandConflict();
@@ -705,13 +734,95 @@ export function registerSiteSettings(router) {
     }
     res.redirect(303, route + '?tab=gradients&saved=gradients');
   });
+  router.post('/settings/gradients/versions', access, superAdmin, guard('STAFF_WRITE'), async (req, res) => {
+    const { values, errors } = validateGradients(expandGradientSubmission(req.body, res.locals.site.gradients));
+    const name = typeof req.body.versionName === 'string' ? req.body.versionName.trim() : '';
+    if (!name || name.length > 80) errors.versionName = 'Enter a version name of up to 80 characters.';
+    if (Object.keys(errors).length) return render(res, { ...res.locals.site, gradients: values, versionName: name }, errors, 422, '', 'gradients');
+    const revision = brandRevision(req.body);
+    try {
+      await auditable(req, 'site.gradient-version.saved', async session => {
+        const latest = await SiteSettings.findById(id, 'revision').session(session);
+        if ((latest?.revision ?? 0) !== revision) throw brandConflict();
+        const counter = await AccessLock.findOneAndUpdate({ _id: 'gradient-version' }, { $inc: { revision: 1 } },
+          { upsert: true, returnDocument: 'after', session }).lean();
+        const [saved] = await GradientVersion.create([{ number: counter.revision, name, settings: values, actor: req.user._id }], { session });
+        return saved._id;
+      });
+    } catch (error) {
+      if (error.code === 11000) throw brandConflict();
+      throw error;
+    }
+    res.redirect(303, route + '?tab=gradients&saved=gradient-version#gradient-versions');
+  });
+  router.post('/settings/gradients/versions/card', access, superAdmin, guard('STAFF_WRITE'), async (req, res) => {
+    const surface = gradientGroups.find(({ key }) => key === req.body.surface);
+    if (!surface) throw workspaceError(422, 'Choose a valid gradient card.');
+    const name = typeof req.body[`cardVersionName-${surface.key}`] === 'string'
+      ? req.body[`cardVersionName-${surface.key}`].trim() : '';
+    const { values, errors } = validateGradients(expandGradientSubmission(req.body, res.locals.site.gradients));
+    if (!name || name.length > 80) errors[surface.key] = 'Enter a version name of up to 80 characters.';
+    if (Object.keys(errors).length) return render(res, {
+      ...res.locals.site, gradients: values, [`cardVersionName-${surface.key}`]: name,
+    }, errors, 422, '', 'gradients');
+    const revision = brandRevision(req.body);
+    try {
+      await auditable(req, 'site.gradient-version.saved', async session => {
+        const latest = await SiteSettings.findById(id, 'revision').session(session);
+        if ((latest?.revision ?? 0) !== revision) throw brandConflict();
+        const counter = await AccessLock.findOneAndUpdate({ _id: 'gradient-version' }, { $inc: { revision: 1 } },
+          { upsert: true, returnDocument: 'after', session }).lean();
+        const [saved] = await GradientVersion.create([{
+          number: counter.revision, name, surfaceKey: surface.key,
+          settings: { [surface.key]: values[surface.key] }, actor: req.user._id,
+        }], { session });
+        return saved._id;
+      });
+    } catch (error) {
+      if (error.code === 11000) throw brandConflict();
+      throw error;
+    }
+    res.redirect(303, route + '?tab=gradients&saved=gradient-version#gradient-' + surface.key);
+  });
+  router.post('/settings/gradients/versions/:id/restore', access, superAdmin, guard('STAFF_WRITE'), async (req, res) => {
+    const revision = brandRevision(req.body);
+    const saved = await GradientVersion.findById(req.params.id).lean();
+    if (!saved) throw missingEntry();
+    const gradients = resolveGradients(saved.settings);
+    try {
+      await auditable(req, 'site.gradient-version.restored', async session => {
+        if (!await GradientVersion.exists({ _id: saved._id }).session(session)) throw missingEntry();
+        const changes = saved.surfaceKey && gradientGroups.some(({ key }) => key === saved.surfaceKey)
+          ? { [`gradients.${saved.surfaceKey}`]: gradients[saved.surfaceKey], [`gradientVersionSelections.${saved.surfaceKey}`]: String(saved._id) }
+          : { gradients, gradientVersionSelections: Object.fromEntries(gradientGroups.map(({ key }) => [key, String(saved._id)])) };
+        const result = await SiteSettings.updateOne({ _id: id, revision }, { $set: changes, $inc: { revision: 1 } }, { upsert: revision === 0, session });
+        if (!result.matchedCount && !result.upsertedCount) throw brandConflict();
+        return saved._id;
+      });
+    } catch (error) {
+      if (error.code === 11000) throw brandConflict();
+      throw error;
+    }
+    res.redirect(303, route + '?tab=gradients&saved=gradient-version-restored#gradient-versions');
+  });
+  router.post('/settings/gradients/versions/:id/delete', access, superAdmin, guard('STAFF_WRITE'), async (req, res) => {
+    if (req.body.confirm !== 'yes') throw workspaceError(422, 'Confirm that you want to delete the gradient version.');
+    await auditable(req, 'site.gradient-version.deleted', async session => {
+      const removed = await GradientVersion.findOneAndDelete({ _id: req.params.id }, { session }).lean();
+      if (!removed) throw missingEntry();
+      return req.params.id;
+    });
+    res.redirect(303, route + '?tab=gradients&saved=gradient-version-deleted#gradient-versions');
+  });
   router.post('/settings/gradients/reset', access, superAdmin, guard('STAFF_WRITE'), async (req, res) => {
     const revision = brandRevision(req.body);
     try {
       const target = await auditable(req, 'site.gradients.reset', async session => {
-        const result = await SiteSettings.updateOne({ _id: id, revision }, { $set: Object.fromEntries(gradientGroups
-          .filter(({ key }) => cleanSurfaceColors[key])
-          .map(({ key, defaults }) => [`gradients.${key}`, defaults])), $inc: { revision: 1 } }, { upsert: revision === 0, session });
+        const resetGroups = gradientGroups.filter(({ key }) => cleanSurfaceColors[key] || key === 'home-hero');
+        const reset = Object.fromEntries(resetGroups.flatMap(({ key, defaults }) => [
+          [`gradients.${key}`, defaults], [`gradientVersionSelections.${key}`, null],
+        ]));
+        const result = await SiteSettings.updateOne({ _id: id, revision }, { $set: reset, $inc: { revision: 1 } }, { upsert: revision === 0, session });
         return result.matchedCount || result.upsertedCount ? id : null;
       });
       if (!target) throw brandConflict();

@@ -797,18 +797,28 @@ for (const card of document.querySelectorAll('[data-gradient-card]')) {
   const angleValue = card.querySelector('[data-gradient-angle-value]');
   const glassFields = [...card.querySelectorAll('[data-glass-field]')];
   const glassControls = card.querySelector('[data-glass-controls]');
+  const positionControls = card.querySelector('[data-position-controls]');
+  const positionFields = [...card.querySelectorAll('[data-position-field]')];
+  const linearControls = card.querySelector('[data-linear-controls]');
   const colors = [...card.querySelectorAll('[data-gradient-color]')];
   const previews = card.querySelectorAll('[data-gradient-preview]');
   const pickerFor = field => card.querySelector(`[data-gradient-picker="${field.dataset.gradientColor}"]`);
   const update = () => {
     const [start, end] = colors.map(field => /^#[0-9a-f]{6}$/i.test(field.value) ? field.value : pickerFor(field).value);
     const glass = Object.fromEntries(glassFields.map(field => [field.dataset.glassField, Number(field.value)]));
+    const position = Object.fromEntries(positionFields.map(field => [field.dataset.positionField, Number(field.value)]));
     const alpha = Math.round(glass.opacity * 2.55).toString(16).padStart(2, '0');
     const image = type.value === 'glass' ? `linear-gradient(125deg, transparent 12%, rgb(255 255 255 / ${(glass.shine / 100).toFixed(2)}) 24%, transparent 39%), radial-gradient(ellipse at 95% 0%, rgb(167 211 255 / ${(glass.shine / 250).toFixed(2)}), transparent 55%), radial-gradient(ellipse at 0% 100%, rgb(255 205 134 / ${(glass.shine / 250).toFixed(2)}), transparent 50%), linear-gradient(${angle.value}deg, ${start}${alpha}, ${end}${alpha})`
+      : type.value === 'halo' ? `radial-gradient(ellipse at ${position.x}% ${position.y}%, ${start} 0%, color-mix(in srgb, ${start.toUpperCase() === '#FFE5AC' ? '#FFEBBF' : `color-mix(in srgb, ${start} 65%, ${end})`} 56%, transparent) 27%, transparent 59%), linear-gradient(180deg, ${end} 0%, #F2F3F5 100%)`
       : type.value === 'solid' ? `linear-gradient(${start}, ${start})`
-      : type.value === 'radial' ? `radial-gradient(ellipse at center, ${start}, ${end})`
+      : type.value === 'radial' ? `radial-gradient(ellipse at ${position.x}% ${position.y}%, ${start}, ${end})`
         : `linear-gradient(${angle.value}deg, ${start}, ${end})`;
     glassControls.hidden = type.value !== 'glass';
+    positionControls.hidden = !['radial', 'halo'].includes(type.value);
+    linearControls.hidden = !['linear', 'glass'].includes(type.value);
+    for (const field of positionFields) {
+      card.querySelector(`[data-position-value="${field.dataset.positionField}"]`).textContent = field.value + '%';
+    }
     for (const field of glassFields) {
       card.querySelector(`[data-glass-value="${field.dataset.glassField}"]`).textContent = field.value + field.dataset.unit;
     }
@@ -830,13 +840,42 @@ for (const card of document.querySelectorAll('[data-gradient-card]')) {
       update();
     });
   }
-  for (const field of glassFields) field.addEventListener('input', update);
+  for (const field of [...glassFields, ...positionFields]) field.addEventListener('input', update);
   type.addEventListener('change', update);
   angle.addEventListener('input', update);
+  const versionSelect = card.querySelector('[data-gradient-version-select]');
+  if (versionSelect) {
+    const codePanel = card.querySelector('[data-saved-gradient-code]');
+    const code = card.querySelector('[data-gradient-code]');
+    const showCode = () => {
+      const option = versionSelect.selectedOptions[0];
+      codePanel.hidden = !option?.dataset.css;
+      code.textContent = option?.dataset.css ? `background-image: ${option.dataset.css};` : '';
+    };
+    versionSelect.addEventListener('change', () => {
+      const option = versionSelect.selectedOptions[0];
+      if (option?.dataset.config) {
+        const config = JSON.parse(option.dataset.config);
+        type.value = config.type;
+        angle.value = config.angle;
+        for (const field of colors) {
+          field.value = config[field.dataset.gradientColor];
+          pickerFor(field).value = field.value;
+        }
+        for (const field of glassFields) field.value = config[field.dataset.glassField];
+        for (const field of positionFields) field.value = config[field.dataset.positionField];
+        update();
+      }
+      showCode();
+    });
+    showCode();
+  }
   card.querySelector('[data-gradient-reset]').addEventListener('click', () => {
     type.value = card.dataset.gradientDefaultType || 'linear';
     for (const field of glassFields) field.value = { blur: 16, opacity: 72, shine: 35 }[field.dataset.glassField];
     angle.value = card.dataset.gradientDefaultAngle;
+    for (const field of positionFields) field.value = field.dataset.positionField === 'x'
+      ? card.dataset.gradientDefaultX : card.dataset.gradientDefaultY;
     for (const field of colors) {
       field.value = field.dataset.gradientColor === 'start' ? card.dataset.gradientDefaultStart : card.dataset.gradientDefaultEnd;
       pickerFor(field).value = field.value;
@@ -845,6 +884,41 @@ for (const card of document.querySelectorAll('[data-gradient-card]')) {
   });
   card.addEventListener('invalid', () => { card.open = true; }, true);
   update();
+}
+
+// Submit only edited surfaces. The server fills the remaining surfaces from
+// the published settings when saving or creating a version.
+const gradientEditor = document.querySelector('[data-gradient-editor]');
+if (gradientEditor) {
+  const cards = [...gradientEditor.querySelectorAll('[data-gradient-card]')];
+  const fields = card => [...card.querySelectorAll('input[name], select[name]')];
+  const snapshot = card => JSON.stringify(fields(card).map(field => [field.name, field.value]));
+  const initial = new Map(cards.map(card => [card, snapshot(card)]));
+  const marker = document.createElement('input');
+  marker.type = 'hidden';
+  marker.name = 'gradientPartial';
+  marker.value = '1';
+  marker.disabled = true;
+  gradientEditor.append(marker);
+  gradientEditor.addEventListener('submit', event => {
+    if (event.submitter?.formNoValidate) return;
+    marker.disabled = false;
+    for (const card of cards) {
+      if (!card.hasAttribute('data-gradient-changed') && snapshot(card) === initial.get(card)) {
+        for (const field of fields(card)) field.disabled = true;
+      }
+    }
+  });
+  window.addEventListener('pageshow', () => {
+    marker.disabled = true;
+    for (const card of cards) for (const field of fields(card)) field.disabled = false;
+  });
+}
+
+// Reopen the card after applying a saved version.
+if (location.hash.startsWith('#gradient-')) {
+  const card = document.getElementById(location.hash.slice(1));
+  if (card?.matches('[data-gradient-card]')) card.open = true;
 }
 
 // Website theme editor: sync color pickers with hex inputs and live-update theme preview.
