@@ -47,7 +47,7 @@ export function createApp(config, options = {}) {
     attachmentScannerEnabled: Boolean(config.scanner),
     attachmentScannerName: config.scannerKind === 'defender' ? 'Microsoft Defender' : config.scanner ? 'ClamAV' : '',
     attachmentScannerKind: config.scannerKind || 'clamav' };
-  app.locals.assets = { css: assetUrl('app.css'), surfaces: assetUrl('site-surfaces.css'), js: assetUrl('app.js') };
+  app.locals.assets = { css: assetUrl('app.css'), surfaces: assetUrl('site-surfaces.css'), aboutEditor: assetUrl('about-editor.css'), js: assetUrl('app.js') };
   app.locals.staffProfile = staffProfile;
   app.locals.effectivePermissions = effectivePermissions;
   app.locals.workspaceNavigation = workspaceNavigation;

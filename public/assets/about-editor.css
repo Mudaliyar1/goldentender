@@ -1,0 +1,114 @@
+/* About canvas and editor styles are served directly with the application. */
+.about-canvas,
+.about-canvas *,
+.about-canvas-controls,
+.about-preview-box,
+.about-preview-stage {
+  box-sizing: border-box;
+}
+
+.about-canvas {
+  margin: 0 auto;
+  width: 100%;
+  min-width: 0;
+  max-width: var(--about-canvas-width, 100%);
+  background: #fff;
+  border: 1px solid #dde0e4;
+  border-radius: 1.15rem;
+  padding: .55rem;
+  box-shadow: 0 12px 28px rgb(37 37 37 / .06);
+}
+
+.about-canvas-media {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  height: auto;
+  max-height: var(--about-canvas-height, 320px);
+  object-fit: var(--about-canvas-fit, contain);
+  padding: var(--about-canvas-padding, 16px);
+  border-radius: .8rem;
+  background: var(--about-canvas-bg, #fff);
+}
+
+.about-canvas-video { padding: 0; }
+.about-canvas-caption { margin-top: .55rem; padding: .15rem .35rem; font-size: .84rem; color: #626262; }
+.about-canvas[hidden],
+.about-canvas [hidden],
+[data-preview-empty][hidden] { display: none !important; }
+
+.about-canvas-controls {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 1rem 1.25rem;
+}
+.settings-grid:has([data-canvas-control]) {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem 1.25rem;
+  align-items: start;
+}
+.settings-grid:has([data-canvas-control]) > label { display: grid; gap: .35rem; min-width: 0; }
+.about-canvas-controls > label { display: grid; gap: .35rem; min-width: 0; }
+.about-canvas-controls .theme-color-pair {
+  display: grid;
+  grid-template-columns: 3rem minmax(0, 1fr);
+  align-items: center;
+  gap: .5rem;
+}
+.about-slider-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+.about-slider-value {
+  font-size: .82rem;
+  font-weight: 700;
+  color: #252525;
+  font-variant-numeric: tabular-nums;
+  background: #f2f3f5;
+  border: 1px solid #e3e5e8;
+  border-radius: .35rem;
+  padding: .1rem .45rem;
+}
+.about-range {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  min-height: 2rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  accent-color: #f5a000;
+  cursor: pointer;
+}
+.about-preview-box {
+  margin-top: 1rem;
+  border: 1px solid #dde0e4;
+  border-radius: .75rem;
+  background: #f7f8fa;
+  overflow: hidden;
+}
+.about-preview-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .4rem 1rem;
+  padding: .65rem 1rem;
+  border-bottom: 1px solid #e3e5e8;
+  background: #fff;
+  font-size: .85rem;
+  font-weight: 650;
+  color: #252525;
+}
+.about-preview-stage {
+  display: grid;
+  place-items: center;
+  min-height: 12rem;
+  padding: 1.25rem;
+}
+.about-preview-empty { margin: 0; text-align: center; }
+
+@media (max-width: 46rem) {
+  .about-canvas-controls,
+  .settings-grid:has([data-canvas-control]) { grid-template-columns: minmax(0, 1fr); }
+  .about-preview-stage { padding: .8rem; }
+}
