@@ -790,6 +790,45 @@ for (const orderEditor of document.querySelectorAll('[data-order-editor]')) {
   syncOrder();
 }
 
+// Website gradient editor: apply local previews without changing the saved website until submission.
+for (const card of document.querySelectorAll('[data-gradient-card]')) {
+  const type = card.querySelector('[data-gradient-type]');
+  const angle = card.querySelector('[data-gradient-angle]');
+  const angleValue = card.querySelector('[data-gradient-angle-value]');
+  const colors = [...card.querySelectorAll('[data-gradient-color]')];
+  const previews = card.querySelectorAll('[data-gradient-preview]');
+  const pickerFor = field => card.querySelector(`[data-gradient-picker="${field.dataset.gradientColor}"]`);
+  const update = () => {
+    const [start, end] = colors.map(field => /^#[0-9a-f]{6}$/i.test(field.value) ? field.value : pickerFor(field).value);
+    const image = type.value === 'solid' ? `linear-gradient(${start}, ${start})`
+      : type.value === 'radial' ? `radial-gradient(ellipse at center, ${start}, ${end})`
+        : `linear-gradient(${angle.value}deg, ${start}, ${end})`;
+    for (const preview of previews) preview.style.backgroundImage = image;
+    angleValue.textContent = `${angle.value}°`;
+  };
+  for (const field of colors) {
+    const picker = pickerFor(field);
+    picker.addEventListener('input', () => { field.value = picker.value.toUpperCase(); update(); });
+    field.addEventListener('input', () => {
+      if (/^#[0-9a-f]{6}$/i.test(field.value)) picker.value = field.value;
+      update();
+    });
+  }
+  type.addEventListener('change', update);
+  angle.addEventListener('input', update);
+  card.querySelector('[data-gradient-reset]').addEventListener('click', () => {
+    type.value = 'linear';
+    angle.value = card.dataset.gradientDefaultAngle;
+    for (const field of colors) {
+      field.value = field.dataset.gradientColor === 'start' ? card.dataset.gradientDefaultStart : card.dataset.gradientDefaultEnd;
+      pickerFor(field).value = field.value;
+    }
+    update();
+  });
+  card.addEventListener('invalid', () => { card.open = true; }, true);
+  update();
+}
+
 // Website theme editor: sync color pickers with hex inputs and live-update theme preview.
 const themeEditor = document.querySelector('[data-theme-editor]');
 if (themeEditor) {

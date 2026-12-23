@@ -8,6 +8,7 @@ import { AccessLock, BrandingVersion, SiteSettings, ThemeVersion } from './db.js
 import { hasEmojiOrControl } from './auth.js';
 import { csrf, permit } from './security.js';
 import { guard } from './traffic.js';
+import { gradientCss, gradientGroups, resolveGradients, validateGradients } from './gradients.js';
 import { urlSafe } from './tenders.js';
 import { auditable, missingEntry, workspaceError } from './workspace-data.js';
 import { allowsLegacyMedia, cloudMediaEnabled, discardCloudMedia, mediaMatches, mediaUnavailable, openCloudMedia, queueCloudMedia, removeBrandingVersion, retainCloudMedia, stageCloudMedia } from './media.js';
@@ -42,6 +43,7 @@ export const siteDefaults = Object.freeze({
   themeFontFamily: 'Inter', themeGoogleFont: false, themeFontUrl: '',
   themeBgColor: '#FFFFFF', themeTextColor: '#252525', themeCardColor: '#F2F3F5',
   themeBtnBgColor: '#F5A000', themeBtnTextColor: '#252525', themeBtnColor: '#F5A000',
+  gradients: {},
 });
 
 export const themeFontSuggestions = [
@@ -155,7 +157,7 @@ export const siteSections = [
 ];
 const editable = [...siteSections.flatMap((group) => group.fields), ['maintenanceMessage', 'Maintenance message', 600]];
 const settingTabs = [
-  ['brand', 'Brand and search'], ['logo', 'Website logo'], ['theme', 'Theme & fonts'], ['contact', 'Company and contact'],
+  ['brand', 'Brand and search'], ['logo', 'Website logo'], ['theme', 'Theme & fonts'], ['gradients', 'Gradients'], ['contact', 'Company and contact'],
   ['social', 'Social profiles'], ['maintenance', 'Maintenance'], ['closing', 'Closing soon'], ['security', 'Security'], ['uploads', 'Tender uploads'],
 ];
 const closingSoonMultipliers = { minutes: 60_000, hours: 3_600_000, days: 86_400_000 };
@@ -271,6 +273,7 @@ export async function readSite() {
   if (!validFontFamily(settings.themeFontFamily)) settings.themeFontFamily = siteDefaults.themeFontFamily;
   if (!validGoogleFontUrl(settings.themeFontUrl)) settings.themeFontUrl = '';
   settings.themeGoogleFont = Boolean(settings.themeGoogleFont);
+  settings.gradients = resolveGradients(settings.gradients);
   return {
     ...settings,
     themeGoogleFontHref: resolveGoogleFontHref(settings),
@@ -314,7 +317,9 @@ export async function sendBrandStyles(req, res) {
     `--color-btn-hover-border:${btnHoverBorder}`,
     `--font-sans:${resolveFontCssStack(site.themeFontFamily)}`,
   ];
-  res.type('text/css').set('Cache-Control', 'no-cache').send(`:root{${[...brandVars, ...themeVars].join(';')}}`);
+  const gradientVars = gradientGroups.map(({ key }) => `--surface-gradient-${key}:${gradientCss(site.gradients[key])}`);
+  const previews = gradientGroups.map(({ key }) => `[data-gradient-card="${key}"] [data-gradient-preview]{background-image:var(--surface-gradient-${key})}`).join('');
+  res.type('text/css').set('Cache-Control', 'no-cache').send(`:root{${[...brandVars, ...themeVars, ...gradientVars].join(';')}}${previews}`);
 }
 
 function sendBrandImage(kind) {
@@ -404,7 +409,7 @@ async function brandImageSnapshot(record) {
 export function registerSiteSettings(router) {
   const access = permit('settings');
   const render = async (res, values = res.locals.site, errors = {}, status = 200, saved = '', tab = 'brand') => {
-    const tabs = settingTabs.filter(([key]) => res.locals.user.role === 'superadmin' || !['closing', 'security', 'uploads'].includes(key));
+    const tabs = settingTabs.filter(([key]) => res.locals.user.role === 'superadmin' || !['closing', 'security', 'uploads', 'gradients'].includes(key));
     if (!tabs.some(([key]) => key === tab)) return res.status(403).page('message', { title: 'Access denied', message: 'This setting is restricted.' });
     const [brandVersions, themeVersions] = await Promise.all([
       tab === 'logo' ? BrandingVersion.find({}, 'number name createdAt settings.siteName settings.wordmarkMode settings.showSiteName logoVersion wordmarkVersion').sort({ number: -1 }).lean() : Promise.resolve([]),
@@ -414,6 +419,7 @@ export function registerSiteSettings(router) {
       title: 'Website settings', values, errors, groups: siteSections, saved, tabs, tab,
       brandDimensions, brandPositions, brandVersions,
       themeColorFields, themeFontSuggestions, themeVersions,
+      gradientGroups,
     });
   };
   const superAdmin = (req, res, next) => req.user.role === 'superadmin' ? next()
@@ -477,6 +483,8 @@ export function registerSiteSettings(router) {
       : req.query.saved === 'theme-version' ? 'Theme version saved. You can switch back to it anytime.'
       : req.query.saved === 'theme-restored' ? 'Switched to selected theme version.'
       : req.query.saved === 'theme-deleted' ? 'Theme version deleted.'
+      : req.query.saved === 'gradients' ? 'Website gradients saved.'
+      : req.query.saved === 'gradients-reset' ? 'Default gradients restored.'
       : req.query.saved === 'logo' ? 'Logo settings saved.' : req.query.saved === 'details' ? 'Website settings saved.'
       : req.query.saved === 'closing' ? 'Closing soon window saved.'
       : req.query.saved === 'two-factor' ? 'Two-factor authentication settings saved.' : req.query.saved === 'attachments' ? 'Tender upload limits saved.' : '',
@@ -616,6 +624,36 @@ export function registerSiteSettings(router) {
       throw error;
     }
     res.redirect(303, route + '?tab=theme&saved=theme-reset');
+  });
+  router.post('/settings/gradients', access, superAdmin, guard('STAFF_WRITE'), async (req, res) => {
+    const { values, errors } = validateGradients(req.body);
+    if (Object.keys(errors).length) return render(res, { ...res.locals.site, gradients: values }, errors, 422, '', 'gradients');
+    const revision = brandRevision(req.body);
+    try {
+      const target = await auditable(req, 'site.gradients.updated', async session => {
+        const result = await SiteSettings.updateOne({ _id: id, revision }, { $set: { gradients: values }, $inc: { revision: 1 } }, { upsert: revision === 0, session });
+        return result.matchedCount || result.upsertedCount ? id : null;
+      });
+      if (!target) throw brandConflict();
+    } catch (error) {
+      if (error.code === 11000) throw brandConflict();
+      throw error;
+    }
+    res.redirect(303, route + '?tab=gradients&saved=gradients');
+  });
+  router.post('/settings/gradients/reset', access, superAdmin, guard('STAFF_WRITE'), async (req, res) => {
+    const revision = brandRevision(req.body);
+    try {
+      const target = await auditable(req, 'site.gradients.reset', async session => {
+        const result = await SiteSettings.updateOne({ _id: id, revision }, { $set: { gradients: {} }, $inc: { revision: 1 } }, { upsert: revision === 0, session });
+        return result.matchedCount || result.upsertedCount ? id : null;
+      });
+      if (!target) throw brandConflict();
+    } catch (error) {
+      if (error.code === 11000) throw brandConflict();
+      throw error;
+    }
+    res.redirect(303, route + '?tab=gradients&saved=gradients-reset');
   });
   router.post('/settings/theme/versions', access, guard('STAFF_WRITE'), async (req, res) => {
     const { values, errors } = validateThemeSettings(req.body);

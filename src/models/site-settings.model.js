@@ -1,4 +1,4 @@
-import { model, ref } from './helpers.js';
+import { model, ref, Schema } from './helpers.js';
 
 export const SiteSettings = model('SiteSettings', {
   _id: String, revision: { type: Number, default: 0 }, siteName: String, legalName: String, tagline: String, seoDescription: String,
@@ -17,4 +17,5 @@ export const SiteSettings = model('SiteSettings', {
   themeFontFamily: String, themeGoogleFont: Boolean, themeFontUrl: String,
   themeBgColor: String, themeTextColor: String, themeCardColor: String,
   themeBtnBgColor: String, themeBtnTextColor: String, themeBtnColor: String,
+  gradients: Schema.Types.Mixed,
 });

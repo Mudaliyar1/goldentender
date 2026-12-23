@@ -7,6 +7,9 @@ import { MongoMemoryReplSet } from 'mongodb-memory-server';
 
 const dbPath = fileURLToPath(new URL('../var/mongo-demo-replica', import.meta.url));
 const mongoUri = 'mongodb://127.0.0.1:27019/?replicaSet=goldenTenderDemo';
+const startWeb = process.argv.includes('--web');
+const port = process.env.PORT;
+if (startWeb && !port) throw new Error('Set PORT in the environment before starting the demo web server.');
 await mkdir(dbPath, { recursive: true });
 
 const replica = await MongoMemoryReplSet.create({
@@ -20,8 +23,7 @@ const stopped = new Promise((stop) => {
   process.once('SIGTERM', stop);
 });
 try {
-  if (process.argv.includes('--web')) {
-    const port = process.env.PORT || '3000';
+  if (startWeb) {
     const web = spawn(process.execPath, [fileURLToPath(new URL('../src/server.js', import.meta.url))], {
       stdio: 'inherit',
       env: { ...process.env, NODE_ENV: 'development', PORT: port, APP_ORIGIN: `http://localhost:${port}`, APP_BIND_HOST: '127.0.0.1',

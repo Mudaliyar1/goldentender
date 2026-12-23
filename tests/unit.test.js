@@ -90,6 +90,10 @@ test('configuration requires a shared signing key and explicit live sender', () 
   assert.throws(() => loadConfig({ MONGODB_URI: 'mongodb://localhost' }), /SESSION_SECRET/);
   const env = { MONGODB_URI: 'mongodb://localhost', SESSION_SECRET: 'local-test-secret-must-have-adequate-length' };
   assert.equal(loadConfig(env).mailTransport, 'local');
+  assert.equal(loadConfig(env).port, undefined);
+  assert.equal(loadConfig({ ...env, PORT: '8080' }).port, 8080);
+  assert.equal(loadConfig({ ...env, PORT: '8080' }).origin, 'http://localhost:8080');
+  assert.throws(() => loadConfig({ ...env, PORT: '70000' }), /PORT/);
   assert.throws(() => loadConfig({ ...env, MAIL_TRANSPORT: 'brevo' }), /verified sender/);
   assert.throws(() => loadConfig({ ...env, NODE_ENV: 'production' }), /HTTPS/);
 });

@@ -14,6 +14,7 @@ import { configureMedia } from './media.js';
 
 try {
   const config = configureDocumentScanner(loadConfig());
+  if (config.port === undefined) throw new Error('Set PORT in the environment before starting the web server.');
   configureMedia(config);
   await connectDatabase(config);
   const migratedAccounts = await migrateAccountRoles();

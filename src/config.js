@@ -22,7 +22,11 @@ export function loadConfig(env = process.env) {
   if (production && !configuredOrigin) {
     throw new Error('Production requires an HTTPS APP_ORIGIN. Set it to the public website origin, such as https://tenders.example.org.');
   }
-  const origin = parseOrigin(configuredOrigin || 'http://localhost:3000', 'APP_ORIGIN', production);
+  const port = env.PORT === undefined ? undefined : Number(env.PORT);
+  if (port !== undefined && (!Number.isInteger(port) || port < 1 || port > 65535)) {
+    throw new Error('Set PORT to a valid port number (1–65535).');
+  }
+  const origin = parseOrigin(configuredOrigin || `http://localhost${port === undefined ? '' : `:${port}`}`, 'APP_ORIGIN', production);
   const originAliases = [...new Set((env.APP_ORIGIN_ALIASES || '').split(',').map(value => value.trim()).filter(Boolean)
     .map(value => parseOrigin(value, 'APP_ORIGIN_ALIASES', production).origin))];
   if (!env.MONGODB_URI) throw new Error('MONGODB_URI is required.');
@@ -52,10 +56,9 @@ export function loadConfig(env = process.env) {
       throw new Error('TRUST_PROXY_CIDRS requires comma-separated IP addresses or CIDR ranges.');
     }
   }
-  const port = Number(env.PORT || 3000);
   const searchMode = env.SEARCH_MODE || (production ? 'text' : 'regex');
-  if (!Number.isInteger(proxyHops) || proxyHops < 0 || !Number.isInteger(port) || port < 1 || port > 65535) {
-    throw new Error('Check PORT and TRUST_PROXY_HOPS.');
+  if (!Number.isInteger(proxyHops) || proxyHops < 0) {
+    throw new Error('Check TRUST_PROXY_HOPS.');
   }
   if (!['text', 'regex'].includes(searchMode)) throw new Error('Unknown SEARCH_MODE.');
   if (Boolean(env.GOOGLE_CLIENT_ID) !== Boolean(env.GOOGLE_CLIENT_SECRET)) {

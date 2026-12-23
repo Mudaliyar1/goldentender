@@ -3,11 +3,100 @@ import { mkdir } from 'node:fs/promises';
 import test from 'node:test';
 import { chromium } from 'playwright-core';
 import sharp from 'sharp';
-import { Attachment, AttendancePolicy, AttendanceSession, Tender } from '../src/db.js';
+import { Attachment, AttendancePolicy, AttendanceSession, Content, Tender } from '../src/db.js';
 import { migrateTenderReferences } from '../src/tender-references.js';
 import { createApp } from '../src/app.js';
 import { demoData } from '../scripts/demo-data.js';
 import { csrfToken, password, testDatabase, testUser } from './harness.js';
+
+test('public gradient surfaces render without horizontal overflow on desktop, tablet and mobile', async () => {
+  const { app, shutdown } = await testDatabase();
+  let browser, server;
+  try {
+    await Content.updateOne({ slug: 'homepage-testimonials' }, { $set: { title: 'Test testimonials', body: 'Test Fixture | Fixture Company\nTest-only quote for a responsive card layout.', publishedAt: new Date() } }, { upsert: true });
+    await Tender.insertMany(demoData());
+    await migrateTenderReferences();
+    server = app.listen(0, '127.0.0.1');
+    await new Promise((resolve, reject) => server.once('listening', resolve).once('error', reject));
+    const origin = `http://127.0.0.1:${server.address().port}`;
+    browser = await chromium.launch({ ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' }) });
+    const pages = [
+      ['/', ['.home-hero', '.home-stats-card', '.tender-card', '.tender-card-content', '.home-testimonial', '.home-directory', '.home-step-card', '.home-support']],
+      ['/tenders', ['.search-heading', '.tender-card', '.tender-card-content']],
+      ['/tenders/demo-notice-1', ['.notice-header', '.notice-summary-strip', '.notice-sidebar']],
+      ['/services', ['.services-hero', '.service-card']],
+      ['/pricing', ['.pricing-hero', '.pricing-card']],
+      ['/about', ['.about-hero', '.about-mission-card']],
+      ['/help', ['.help-hero', '.help-support']],
+      ['/contact', ['.contact-hero', '.contact-form-card']],
+      ['/callback', ['.contact-hero', '.contact-form-card']],
+      ['/login', ['.auth-intro', '.form-page']],
+    ];
+    const page = await browser.newPage();
+    for (const width of [1280, 768, 320]) {
+      await page.setViewportSize({ width, height: 900 });
+      for (const [path, selectors] of pages) {
+        await page.goto(origin + path);
+        for (const selector of selectors) {
+          const background = await page.locator(selector).first().evaluate(element => window.getComputedStyle(element).backgroundImage);
+          assert.match(background, /(?:linear|radial)-gradient\(/, `${path} ${selector} at ${width}px`);
+        }
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false, `${path} at ${width}px`);
+      }
+    }
+    const owner = await testUser('gradient-owner@example.org', 'superadmin');
+    const context = page.context();
+    const loginPage = await context.request.get(origin + '/login');
+    assert.equal((await context.request.post(origin + '/login', { maxRedirects: 0, form: { email: owner.email, password, _csrf: csrfToken(await loginPage.text()) } })).status(), 303);
+    const settings = origin + '/admin/settings?tab=gradients';
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(settings);
+    await page.getByRole('heading', { name: 'Website gradients' }).waitFor();
+    const editor = page.locator('[data-gradient-editor]');
+    const homeHero = editor.locator('[data-gradient-card="home-hero"]');
+    await homeHero.locator('[data-gradient-color="start"]').fill('#E1EBF9');
+    await homeHero.locator('[data-gradient-color="end"]').fill('#FFFFFF');
+    await homeHero.locator('[data-gradient-angle]').evaluate(element => { element.value = '45'; element.dispatchEvent(new window.Event('input', { bubbles: true })); });
+    const preview = homeHero.locator('.gradient-live-preview');
+    assert.match(await preview.evaluate(element => window.getComputedStyle(element).backgroundImage), /45deg, rgb\(225, 235, 249\)/);
+    const testimonial = editor.locator('[data-gradient-card="testimonial"]');
+    await testimonial.locator('summary').click();
+    await testimonial.locator('[data-gradient-type]').selectOption('radial');
+    const pricing = editor.locator('[data-gradient-card="pricing-card"]');
+    await pricing.locator('summary').click();
+    await pricing.locator('[data-gradient-type]').selectOption('solid');
+    const form = await editor.evaluate(element => Object.fromEntries(new window.FormData(element)));
+    assert.equal((await context.request.post(origin + '/admin/settings/gradients', { form: { ...form, 'home-hero-angle': '999' } })).status(), 422);
+    for (const width of [1280, 320]) {
+      await page.setViewportSize({ width, height: 900 });
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false, `gradient editor at ${width}px`);
+      await mkdir('var/screens', { recursive: true });
+      await page.screenshot({ path: `var/screens/gradient-settings-${width}.png` });
+    }
+    await page.getByRole('button', { name: 'Save & apply gradients' }).click();
+    await page.getByText('Website gradients saved.').waitFor();
+    assert.equal(await homeHero.locator('[data-gradient-color="start"]').inputValue(), '#E1EBF9');
+    await page.goto(origin);
+    assert.match(await page.locator('.home-hero').evaluate(element => window.getComputedStyle(element).backgroundImage), /45deg, rgb\(225, 235, 249\)/);
+    assert.match(await page.locator('.home-testimonial').evaluate(element => window.getComputedStyle(element).backgroundImage), /radial-gradient/);
+    await page.goto(origin + '/pricing');
+    assert.match(await page.locator('.pricing-card').first().evaluate(element => window.getComputedStyle(element).backgroundImage), /rgb\(255, 255, 255\), rgb\(255, 255, 255\)/);
+    await page.goto(settings);
+    await page.getByRole('button', { name: 'Restore default gradients' }).click();
+    await page.getByText('Default gradients restored.').waitFor();
+    assert.equal(await homeHero.locator('[data-gradient-color="start"]').inputValue(), '#FFFFFF');
+    const manager = await testUser('gradient-admin@example.org', 'admin');
+    const managerContext = await browser.newContext();
+    const managerLogin = await managerContext.request.get(origin + '/login');
+    assert.equal((await managerContext.request.post(origin + '/login', { maxRedirects: 0, form: { email: manager.email, password, _csrf: csrfToken(await managerLogin.text()) } })).status(), 303);
+    assert.equal((await managerContext.request.get(settings)).status(), 403);
+    await managerContext.close();
+  } finally {
+    await browser?.close();
+    if (server) await new Promise(resolve => server.close(resolve));
+    await shutdown();
+  }
+});
 
 test('desktop and mobile discovery, responsive navigation, saving and dashboard', async () => {
   const { config, shutdown } = await testDatabase();
@@ -167,7 +256,7 @@ test('desktop and mobile discovery, responsive navigation, saving and dashboard'
       await page.getByRole('button', { name: 'Continue with Google' }).waitFor();
       assert.equal(await page.locator('.google-button img').evaluate((element) => element.complete && element.naturalWidth > 0), true);
       await snapshot('login');
-      await page.getByLabel('Email address').fill(user.email);
+      await page.getByRole('form', { name: 'Sign in' }).getByLabel('Email address').fill(user.email);
       await page.getByLabel('Password', { exact: true }).fill(password);
       const [login] = await Promise.all([
         page.waitForResponse((response) => response.url() === origin + '/login' && response.request().method() === 'POST'),
@@ -228,7 +317,7 @@ test('desktop and mobile discovery, responsive navigation, saving and dashboard'
       const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
       const workspace = await context.newPage();
       await workspace.goto(origin + '/login');
-      await workspace.getByLabel('Email address').fill(address);
+      await workspace.getByRole('form', { name: 'Sign in' }).getByLabel('Email address').fill(address);
       await workspace.getByLabel('Password', { exact: true }).fill(password);
       const [login] = await Promise.all([
         workspace.waitForResponse((response) => response.url() === origin + '/login' && response.request().method() === 'POST'),
@@ -255,7 +344,7 @@ test('desktop and mobile discovery, responsive navigation, saving and dashboard'
         const activeContext = await browser.newContext({ viewport: { width: 1280, height: 900 } });
         const activeStaff = await activeContext.newPage();
         await activeStaff.goto(origin + '/login');
-        await activeStaff.getByLabel('Email address').fill('browser-staff@example.org');
+        await activeStaff.getByRole('form', { name: 'Sign in' }).getByLabel('Email address').fill('browser-staff@example.org');
         await activeStaff.getByLabel('Password', { exact: true }).fill(password);
         await activeStaff.getByRole('button', { name: 'Sign in', exact: true }).click();
         await activeStaff.waitForURL(origin + '/staff');
