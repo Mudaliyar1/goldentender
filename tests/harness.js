@@ -26,5 +26,6 @@ export async function testDatabase() {
 }
 
 export async function testUser(email, role = 'user', staffDuty) {
-  return User.create({ name: 'Workflow tester', email, role, staffDuty, verifiedAt: new Date(), passwordHash: await hashPassword(password) });
+  return User.create({ name: 'Workflow tester', email, role, staffDuty, verifiedAt: new Date(), passwordHash: await hashPassword(password),
+    ...(role === 'user' ? { accountConsent: { acceptedAt: new Date() } } : {}) });
 }

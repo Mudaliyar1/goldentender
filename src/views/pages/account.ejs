@@ -98,6 +98,13 @@
             <a href="/account/two-factor">Manage two-factor authentication</a>
           </div>
         </div>
+        <% if (user.role === 'user') { %>
+          <div class="account-actions">
+            <h3>Privacy and consent</h3>
+            <p>Review the terms and account data notice you accepted.</p>
+            <a class="button secondary" href="/account/consent/review">View consent record</a>
+          </div>
+        <% } %>
         <div class="account-actions account-actions-danger">
           <h3>Delete account</h3>
           <p>This permanently removes your account and saved items.</p>

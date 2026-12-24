@@ -24,4 +24,7 @@ PushCampaign.schema.index({ status: 1, sendAt: 1, leaseUntil: 1 });
 export const PushSettings = model('PushSettings', {
   _id: String, newTenders: { type: Boolean, default: false },
   closingSoon: { type: Boolean, default: false }, scanSince: Date, newCursorAt: Date,
+  bannerEnabled: { type: Boolean, default: true },
+  iconPng: { type: Buffer, select: false },
+  iconVersion: String,
 });

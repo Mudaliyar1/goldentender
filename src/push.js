@@ -1,10 +1,13 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
 import { Router } from 'express';
+import multer from 'multer';
+import sharp from 'sharp';
 import * as webpush from 'web-push';
 import { PushCampaign, PushSettings, PushSubscription, Tender } from './db.js';
 import { guard } from './traffic.js';
-import { requireUser, permit, requiresMfa } from './security.js';
+import { csrf, requireUser, permit, requiresMfa } from './security.js';
 import { auditable } from './workspace-data.js';
 
 const digest = value => createHash('sha256').update(value).digest('hex');
@@ -38,6 +41,26 @@ const imagePath = value => {
   return path && /^\/assets\/[a-zA-Z0-9_.-]+\.(?:png|webp|jpg|jpeg)$/i.test(path) ? path : '';
 };
 const settingsId = 'website';
+export const pushIconVersion = settings => settings?.iconVersion || (settings?.updatedAt ? String(+settings.updatedAt) : 'default');
+const automaticKinds = ['new-tender', 'closing-soon'];
+const finished = ['completed', 'no-recipients', 'failed'];
+const archivedFields = {
+  title: '', message: '', url: '', image: '', actor: '', target: '', cursor: '',
+  leaseId: '', leaseUntil: '', lastError: '', sent: '', failed: '', expired: '', retryCount: '',
+};
+async function clearFinishedHistory() {
+  // Keep only the source key for automatic alerts so the next scan cannot send them again.
+  await PushCampaign.updateMany({ status: { $in: finished }, kind: { $in: automaticKinds } },
+    { $set: { status: 'archived' }, $unset: archivedFields });
+  await PushCampaign.deleteMany({ status: { $in: finished }, kind: { $nin: automaticKinds } });
+}
+async function finishCampaign(lock, campaign) {
+  if (automaticKinds.includes(campaign.kind)) {
+    await PushCampaign.updateOne(lock, { $set: { status: 'archived' }, $unset: archivedFields });
+  } else {
+    await PushCampaign.deleteOne(lock);
+  }
+}
 
 export async function ensurePushIndexes(config) {
   if (!config.push) return;
@@ -46,6 +69,14 @@ export async function ensurePushIndexes(config) {
 export function pushRouter(config) {
   const router = Router();
   const unavailable = res => res.status(503).json({ error: 'Push notifications are not configured.' });
+  router.get('/push-icon.png', async (_req, res) => {
+    const settings = await PushSettings.findById(settingsId).select('+iconPng').lean();
+    res.set('Cache-Control', 'no-cache');
+    const size = _req.query.size === '512' ? 512 : 192;
+    if (!settings?.iconPng) return res.type('png').sendFile(fileURLToPath(new URL(`../public/assets/push-icon-${size}.png`, import.meta.url)));
+    const bytes = Buffer.isBuffer(settings.iconPng) ? settings.iconPng : Buffer.from(settings.iconPng.value());
+    return res.type('png').send(await sharp(bytes).resize(size, size).png().toBuffer());
+  });
   router.post('/api/push/subscribe', guard('SUBSCRIBE'), async (req, res) => {
     if (!config.push) return unavailable(res);
     const sub = parseSubscription(req.body.subscription);
@@ -70,16 +101,45 @@ export function pushRouter(config) {
   async function renderAdmin(req, res, form = {}, formError = '', status = 200) {
     const [count, campaigns, settings] = await Promise.all([
       PushSubscription.countDocuments({ active: true }),
-      PushCampaign.find({}, 'title message kind sendAt status sent failed expired lastError createdAt').sort({ createdAt: -1 }).limit(50).lean(),
-      PushSettings.findById(settingsId).lean(),
+      PushCampaign.find({ status: { $ne: 'archived' } }, 'title message kind sendAt status sent failed expired lastError createdAt').sort({ createdAt: -1 }).limit(50).lean(),
+      PushSettings.findById(settingsId).select('+iconPng').lean(),
     ]);
-    return res.status(status).page('push-admin', { title: 'Push notifications', count, campaigns, settings: settings || {}, pushReady: Boolean(config.push),
+    const hasIcon = Boolean(settings?.iconPng);
+    if (settings) delete settings.iconPng;
+    return res.status(status).page('push-admin', { title: 'Push notifications', count, campaigns, settings: settings || {}, hasIcon, pushReady: Boolean(config.push),
       compose: { title: text(form.title, 100), message: text(form.message, 400), url: text(form.url, 500) || '/tenders',
         image: text(form.image, 200), sendAt: text(form.sendAt, 16) }, formError,
       pushPublicOrigin: config.pushPublicOrigin || config.origin,
-      queued: req.query.queued === '1', settingsMessage: req.query.settings === '1' ? 'Automatic alert settings saved.' : '' });
+      queued: req.query.queued === '1', settingsMessage: req.query.settings === '1' ? 'Notification settings saved.'
+        : req.query.cleared === '1' ? 'Finished notification history cleared.' : '' });
   }
   router.get('/admin/push', (req, res) => renderAdmin(req, res));
+  router.post('/admin/push/history/clear', async (_req, res) => {
+    await clearFinishedHistory();
+    return res.redirect(303, '/admin/push?cleared=1');
+  });
+  const iconUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 2 * 1024 * 1024, files: 1, fields: 3 } }).single('icon');
+  router.post('/admin/push/icon', (req, res, next) => iconUpload(req, res, error => {
+    if (error) return renderAdmin(req, res, {}, 'Upload a PNG, JPEG or WebP image under 2 MB.', 422);
+    return next();
+  }), csrf, async (req, res) => {
+    if (!req.file) return renderAdmin(req, res, {}, 'Choose an icon image.', 422);
+    let icon;
+    try {
+      const input = sharp(req.file.buffer, { limitInputPixels: 12000000, failOn: 'error' });
+      const meta = await input.metadata();
+      if (!['png', 'jpeg', 'webp'].includes(meta.format)) throw new Error('Invalid format');
+      icon = await input.resize(512, 512, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } }).png().toBuffer();
+    } catch { return renderAdmin(req, res, {}, 'Choose a valid PNG, JPEG or WebP image.', 422); }
+    await PushSettings.updateOne({ _id: settingsId }, { $set: {
+      iconPng: icon, iconVersion: createHash('sha256').update(icon).digest('hex').slice(0, 20),
+    } }, { upsert: true });
+    return res.redirect(303, '/admin/push?settings=1');
+  });
+  router.post('/admin/push/icon/reset', async (_req, res) => {
+    await PushSettings.updateOne({ _id: settingsId }, { $unset: { iconPng: '' }, $set: { iconVersion: 'default' } });
+    return res.redirect(303, '/admin/push?settings=1');
+  });
   router.post('/admin/push/send', async (req, res) => {
     const invalid = message => renderAdmin(req, res, req.body, message, 422);
     if (!config.push) return renderAdmin(req, res, req.body, 'Configure the VAPID keys and restart the server first.', 503);
@@ -126,9 +186,13 @@ export function pushRouter(config) {
   });
   router.post('/admin/push/settings', async (req, res) => {
     const newTenders = req.body.newTenders === 'yes', closingSoon = req.body.closingSoon === 'yes';
+    const bannerEnabled = req.body.bannerEnabled === 'yes';
     await auditable(req, 'push.settings', async session => {
       const now = new Date();
-      await PushSettings.updateOne({ _id: settingsId }, { $set: { newTenders, closingSoon, scanSince: now, newCursorAt: now } }, { upsert: true, session });
+      const previous = await PushSettings.findById(settingsId).session(session).lean();
+      const startScan = !previous?.newTenders && newTenders;
+      await PushSettings.updateOne({ _id: settingsId }, { $set: { newTenders, closingSoon, bannerEnabled,
+        ...(startScan ? { scanSince: now, newCursorAt: now } : {}) } }, { upsert: true, session });
       return settingsId;
     });
     return res.redirect(303, '/admin/push?settings=1');
@@ -175,13 +239,13 @@ export async function processPushCampaign(config, sendNotification = webpush.sen
   { sort: { sendAt: 1 }, returnDocument: 'after' }).lean();
   if (!campaign) return false;
   const lock = { _id: campaign._id, leaseId };
+  const iconSettings = await PushSettings.findById(settingsId, 'iconVersion updatedAt').lean();
+  const icon = '/push-icon.png?v=' + pushIconVersion(iconSettings);
   const audience = { active: true, createdAt: { $lte: campaign.sendAt },
     _id: campaign.target ? (campaign.cursor ? { $in: [] } : campaign.target) : { $gt: campaign.cursor || '' } };
   const subs = await PushSubscription.find(audience).sort({ _id: 1 }).limit(10).lean();
   if (!subs.length) {
-    const empty = !campaign.sent && !campaign.failed && !campaign.expired;
-    await PushCampaign.updateOne(lock, { $set: { status: empty ? 'no-recipients' : 'completed', finishedAt: new Date() },
-      $unset: { leaseId: '', leaseUntil: '', ...(!campaign.failed && !campaign.expired ? { lastError: '' } : {}) } });
+    await finishCampaign(lock, campaign);
     return true;
   }
   for (const sub of subs) {
@@ -190,7 +254,7 @@ export async function processPushCampaign(config, sendNotification = webpush.sen
     let result = 'sent';
     try {
       await sendNotification({ endpoint: sub.endpoint, keys: sub.keys }, JSON.stringify({
-        title: campaign.title, body: campaign.message, url: campaign.url || '/tenders', image: campaign.image || '',
+        title: campaign.title, body: campaign.message, url: campaign.url || '/tenders', image: campaign.image || '', icon,
       }), { TTL: 86400, timeout: 15000, vapidDetails: config.push });
     } catch (error) {
       if ([404, 410].includes(error.statusCode)) {

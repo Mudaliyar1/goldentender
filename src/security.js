@@ -182,7 +182,7 @@ export function auditPayload(req, actor, action, target, detail = '') {
 
 export async function loadUser(req, res, next) {
   if (objectId(req.session.uid)) {
-    const user = await User.findById(req.session.uid, 'name email role employeeId staffDuty featurePermissions alerts alertsConsentAt verifiedAt suspendedAt sessionVersion mfaPersonalEnabled +googleSubject').lean();
+    const user = await User.findById(req.session.uid, 'name email role employeeId staffDuty featurePermissions alerts alertsConsentAt verifiedAt suspendedAt sessionVersion mfaPersonalEnabled accountConsent.acceptedAt accountConsent.withdrawnAt +googleSubject').lean();
     if (user && !user.suspendedAt && user.verifiedAt && user.sessionVersion === req.session.version) {
       const { googleSubject, ...profile } = user;
       req.user = { ...profile, googleConnected: Boolean(googleSubject) };

@@ -16,6 +16,7 @@ import { activeWindow, closingSoonScope, clean, directoryKinds, escapePattern, f
 import { attachmentFields, formatAttachmentSize, sendAttachment, sendContentMedia } from './attachments.js';
 import { markdownToPlainText, renderMarkdown } from './markdown.js';
 import { createSeo, geoMeta, seoScope } from './seo.js';
+import { defaultTerms } from './consent-copy.js';
 
 const parentField = { city: 'state', subcategory: 'category' };
 const homeCrumb = { href: '/', name: 'Home' };
@@ -25,6 +26,7 @@ const missing = (res) => res.status(404).page('message', {
   link: { href: '/tenders', text: 'Find tenders' }
 });
 const contentDefaults = {
+  terms: defaultTerms,
   help: 'Learn how to find a tender, read its notice and check the official submission details.',
   'dpdp-policy': 'This Digital Personal Data Protection (DPDP) Act Policy explains how Golden Tender collects, uses, stores, protects, and deletes personal data in compliance with India’s Digital Personal Data Protection Act, 2023 and applicable rules.',
 };
@@ -425,7 +427,7 @@ export function publicRouter(config) {
         slug === 'help' ? readFaq() : Promise.resolve(null),
       ]);
       const body = content?.body || contentDefaults[slug] || 'This policy is awaiting approval and publication.';
-      const useMarkdown = Boolean(content?.body) && content?.format !== 'text';
+      const useMarkdown = (Boolean(content?.body) && content?.format !== 'text') || (!content?.body && slug === 'terms');
       const isPolicy = policyPages.some((page) => page.slug === slug);
       const policyHeadings = [];
       const bodyHtml = useMarkdown ? renderMarkdown(body, isPolicy ? { headings: policyHeadings } : undefined) : '';

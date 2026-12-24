@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { PassThrough, Readable } from 'node:stream';
 import test from 'node:test';
 import yauzl from 'yauzl';
 import { loadConfig } from '../src/config.js';
@@ -8,6 +9,19 @@ import { buildTablePdf } from '../src/pdf.js';
 import { buildCsv, buildMultiSheetXlsx, buildXlsx } from '../src/workbook.js';
 import { geoMeta, safeJsonLd } from '../src/seo.js';
 import { markdownToPlainText, renderMarkdown } from '../src/markdown.js';
+import { pipeToResponse } from '../src/http-stream.js';
+
+test('media streaming releases sources for disconnected clients and propagates real failures', async () => {
+  const closed = new PassThrough();
+  closed.destroy();
+  const source = Readable.from(['media']);
+  await pipeToResponse(source, closed);
+  assert.equal(source.destroyed, true);
+  const destination = new PassThrough();
+  const failure = new Error('Storage failed');
+  const broken = new Readable({ read() { this.destroy(failure); } });
+  await assert.rejects(pipeToResponse(broken, destination), /Storage failed/);
+});
 
 test('policy Markdown exposes safe, unique section links without changing ordinary rendering', () => {
   const headings = [];

@@ -3,18 +3,17 @@
 <%- include('partials/head') %>
 <body class="view-<%= view %>" data-site-season="<%= site.seasonalTheme || 'normal' %>"<% if (user && profile && view !== 'maintenance') { %> data-attendance-csrf="<%= formToken() %>"<% } %>>
   <a class="skip" href="#main">Skip to content</a>
-  <% if (pushPublicKey && view !== 'maintenance' && view !== 'notifications' && statusCode < 500) { %>
+  <% if (pushPublicKey && pushBannerEnabled && view !== 'maintenance' && view !== 'notifications' && statusCode < 500) { %>
     <aside class="push-banner" data-push-banner data-public-key="<%= pushPublicKey %>" data-csrf="<%= formToken() %>" hidden aria-label="Mobile notifications">
       <div class="shell">
        <div class="push-banner-inner">
         <div class="push-banner-copy">
-          <span class="push-bell" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg></span>
-          <div><strong>Get instant tender alerts on your phone</strong><p data-push-message aria-live="polite">Enable mobile notifications for new opportunities and updates.</p></div>
+          <div><strong>Enable notifications</strong><p data-push-message aria-live="polite" hidden></p></div>
         </div>
         <div class="push-banner-actions">
-          <button class="button" type="button" data-push-enable>Enable notifications</button>
+          <button class="button" type="button" data-push-enable>Enable</button>
           <button class="button secondary" type="button" data-push-disable hidden>Disable notifications</button>
-          <button class="push-close" type="button" data-push-close aria-label="Close notification banner">×</button>
+          <button class="push-close" type="button" data-push-close aria-label="Close notification banner"><svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m5 5 10 10M15 5 5 15"/></svg></button>
         </div>
        </div>
       </div>

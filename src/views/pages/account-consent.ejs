@@ -1,0 +1,56 @@
+<div class="shell page-space consent-page">
+  <%- include('../partials/breadcrumbs') %>
+  <header class="consent-header">
+    <h1><%= review ? 'Your account consent' : 'Review your account consent' %></h1>
+    <% if (review) { %>
+      <p>Accepted <time datetime="<%= new Date(acceptedAt).toISOString() %>"><%= formatDate(acceptedAt) %></time>.</p>
+      <% if (withdrawnAt) { %><p>Consent withdrawn <%= formatDate(withdrawnAt) %>.</p><% } %>
+    <% } else { %>
+      <p>Read the account data notice and terms before opening your dashboard.</p>
+      <nav class="consent-steps" aria-label="Consent page sections">
+        <a href="#notice-title">1. Data notice</a>
+        <a href="#terms-title">2. Terms</a>
+        <a class="consent-jump" href="#consent-confirm">3. Go to confirmation ↓</a>
+      </nav>
+    <% } %>
+  </header>
+  <section class="consent-document" aria-labelledby="notice-title">
+    <h2 id="notice-title"><%= notice.title %></h2>
+    <p>We use the following information to provide and secure your Golden Tender account.</p>
+    <dl class="consent-data-list">
+      <% for (const item of notice.items) { %>
+        <div><dt><%= item.data %></dt><dd><%= item.purpose %></dd></div>
+      <% } %>
+    </dl>
+    <p><%= notice.closing %> <a href="/contact">Contact us</a> · <a href="/dpdp-policy">DPDP Act policy</a> · <a href="/privacy">Privacy policy</a></p>
+  </section>
+  <section class="consent-document" aria-labelledby="terms-title">
+    <h2 id="terms-title"><%= termsTitle %></h2>
+    <% if (termsHtml) { %><div class="markdown-body"><%- termsHtml %></div>
+    <% } else { %><p class="preserve"><%= termsText %></p><% } %>
+  </section>
+  <% if (review) { %>
+    <div class="consent-actions">
+      <% if (!withdrawnAt) { %>
+        <a class="button secondary" href="/account/consent/withdraw">Withdraw account consent</a>
+        <a class="button" href="/account?tab=settings">Back to settings</a>
+      <% } else { %><a class="button" href="/account/consent">Review current notice</a><% } %>
+    </div>
+  <% } else { %>
+    <form id="consent-confirm" action="/account/consent" method="post" class="consent-confirm">
+      <h2>3. Confirm your choices</h2>
+      <p>Review both sections before accepting. Both checkboxes are required to open your dashboard.</p>
+      <%- include('../partials/csrf') %>
+      <input type="hidden" name="version" value="<%= version %>">
+      <% if (error) { %><p class="form-error" role="alert"><%= error %></p><% } %>
+      <label class="checkbox"><input type="checkbox" name="terms" value="yes" required> I have read and accept the terms above.</label>
+      <label class="checkbox"><input type="checkbox" name="dataConsent" value="yes" required> I consent to the use of my account data for the purposes described above.</label>
+      <div class="consent-actions">
+        <button class="button" type="submit">Accept and open dashboard</button>
+      </div>
+    </form>
+    <form action="/logout" method="post" class="consent-signout">
+      <%- include('../partials/csrf') %><button class="text-button" type="submit">Sign out</button>
+    </form>
+  <% } %>
+</div>

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { Readable } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
+import { pipeToResponse, responseClosed } from './http-stream.js';
 import multer from 'multer';
 import sharp from 'sharp';
 import { z } from 'zod';
@@ -382,10 +382,11 @@ function sendBrandImage(kind) {
       try { stream = await openCloudMedia(record[kind + 'Media'], version); }
       catch { if (!record[bytes]) return res.status(503).end(); }
     }
+    if (responseClosed(res)) { stream?.destroy(); return; }
     if (!record[kind + 'Media'] && !record[bytes]) return res.status(404).end();
     res.type('image/webp').set('Cache-Control', 'public, max-age=31536000, immutable');
     if (req.method === 'HEAD') return res.end();
-    if (stream) return pipeline(stream, res);
+    if (stream) return pipeToResponse(stream, res);
     return res.send(record[bytes]);
   };
 }

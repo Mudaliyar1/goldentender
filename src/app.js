@@ -8,7 +8,7 @@ import express from 'express';
 import session from 'express-session';
 import helmet from 'helmet';
 import mongoose from 'mongoose';
-import { Content } from './db.js';
+import { Content, PushSettings } from './db.js';
 import { accountRouter, unsubscribeRouter } from './accounts.js';
 import { formatAttachmentSize } from './attachments.js';
 import { adminRouter } from './admin.js';
@@ -30,7 +30,9 @@ import { createTraffic, guard } from './traffic.js';
 import { storageRouter } from './storage.js';
 import { deletedAccountRouter } from './deleted-accounts.js';
 import { configureMedia } from './media.js';
-import { pushRouter } from './push.js';
+import { pushIconVersion, pushRouter } from './push.js';
+import { isClosedStreamError, responseClosed } from './http-stream.js';
+import { clientConsentGate, consentRouter } from './account-consent.js';
 
 const assetDirectory = new URL('../public/assets/', import.meta.url);
 function assetUrl(filename) {
@@ -50,6 +52,8 @@ export function createApp(config, options = {}) {
     attachmentScannerName: config.scannerKind === 'defender' ? 'Microsoft Defender' : config.scanner ? 'ClamAV' : '',
     attachmentScannerKind: config.scannerKind || 'clamav' };
   app.locals.pushPublicKey = config.push?.publicKey || '';
+  app.locals.pushBannerEnabled = true;
+  app.locals.pushIconVersion = 'default';
   app.locals.assets = { css: assetUrl('app.css'), surfaces: assetUrl('site-surfaces.css'), aboutEditor: assetUrl('about-editor.css'), js: assetUrl('app.js'), pushClient: assetUrl('push-client.js') };
   app.locals.staffProfile = staffProfile;
   app.locals.effectivePermissions = effectivePermissions;
@@ -120,8 +124,14 @@ export function createApp(config, options = {}) {
     res.set('Cache-Control', 'no-cache').set('Service-Worker-Allowed', '/')
       .sendFile(fileURLToPath(new URL('../public/push-sw.js', import.meta.url)));
   });
-  app.get('/manifest.webmanifest', (_req, res) => {
-    res.type('application/manifest+json').sendFile(fileURLToPath(new URL('../public/manifest.webmanifest', import.meta.url)));
+  app.get('/manifest.webmanifest', async (_req, res) => {
+    const settings = await PushSettings.findById('website', 'iconVersion updatedAt').lean();
+    const version = pushIconVersion(settings);
+    res.set('Cache-Control', 'no-cache').type('application/manifest+json').send(JSON.stringify({
+      name: 'Golden Tender', short_name: 'Golden Tender', start_url: '/', scope: '/', display: 'standalone',
+      background_color: '#ffffff', theme_color: '#f5a000',
+      icons: [192, 512].map(size => ({ src: `/push-icon.png?v=${version}&size=${size}`, sizes: `${size}x${size}`, type: 'image/png' })),
+    }));
   });
   app.use((req, res, next) => {
     res.set('Cache-Control', 'private, no-store');
@@ -184,11 +194,14 @@ export function createApp(config, options = {}) {
   }));
   app.use(loadUser);
   app.use(async (req, res, next) => {
-    const [site, customFooter] = await Promise.all([
+    const [site, customFooter, pushSettings] = await Promise.all([
       readSite(),
       Content.find({ isCustom: true, showInFooter: true, publishedAt: { $ne: null } }, 'slug title footerGroup').sort({ createdAt: 1, title: 1 }).lean(),
+      config.push ? PushSettings.findById('website', 'bannerEnabled iconVersion updatedAt').lean() : null,
     ]);
     res.locals.site = site;
+    res.locals.pushBannerEnabled = pushSettings?.bannerEnabled !== false;
+    res.locals.pushIconVersion = pushIconVersion(pushSettings);
     res.locals.footerCustomPages = {
       support: customFooter.filter((page) => page.footerGroup !== 'policies'),
       policies: customFooter.filter((page) => page.footerGroup === 'policies'),
@@ -206,11 +219,13 @@ export function createApp(config, options = {}) {
   });
   app.use(unsubscribeRouter(config));
   app.use((req, res, next) => {
-    const staffUpload = /^\/(?:staff\/(?:pricing|clients\/new)|admin\/(?:imports|settings\/(?:logo|wordmark)|sections\/about\/media|content\/(?:create|[a-z0-9-]+\/media)|tenders\/(?:new|[a-f0-9]{24}(?:\/documents)?)))\/?$/i.test(req.path);
+    const staffUpload = /^\/(?:staff\/(?:pricing|clients\/new)|admin\/(?:imports|push\/icon|settings\/(?:logo|wordmark)|sections\/about\/media|content\/(?:create|[a-z0-9-]+\/media)|tenders\/(?:new|[a-f0-9]{24}(?:\/documents)?)))\/?$/i.test(req.path);
     if (req.method === 'POST' && staffUpload && req.is('multipart/form-data')) return next();
     csrf(req, res, next);
   });
   app.use(pushRouter(config));
+  app.use(clientConsentGate);
+  app.use(consentRouter());
   app.use(async (req, res, next) => {
     const documentNavigation = req.method === 'GET' && req.get('sec-fetch-dest') === 'document';
     const workspaceActivity = (/^\/(?:admin|super-admin|staff|salesman|account)(?:\/|$)/i.test(req.path) || documentNavigation) && req.get('x-attendance-refresh') !== '1';
@@ -238,9 +253,12 @@ export function createApp(config, options = {}) {
       link: { href: '/tenders', text: 'Find tenders' } });
   });
   app.use((error, _req, res, next) => {
+    if (responseClosed(res) && isClosedStreamError(error)) return;
     if (res.headersSent) return next(error);
     const status = error.name === 'MulterError' ? 422 : Number.isInteger(error.status) && ((error.status >= 400 && error.status < 500) || error.status === 503) ? error.status : 500;
-    if (status === 500) console.error('Request failed', { requestId: res.locals.requestId, type: error.name, code: error.code });
+    if (status === 500) console.error('Request failed', {
+      requestId: res.locals.requestId, method: _req.method, route: _req.route?.path, type: error.name, code: error.code,
+    });
     if (/^\/api(?:\/|$)/i.test(_req.path)) {
       return res.status(status).json({ error: status === 500 ? 'Internal server error' : 'Request failed', requestId: res.locals.requestId });
     }

@@ -70,13 +70,18 @@
   const statusText = () => ios && !installed ? 'On iPhone, add Golden Tender to your Home Screen, then open it to enable alerts.'
       : !supported ? 'This browser does not support mobile notifications.'
       : Notification.permission === 'denied' ? 'Notifications are blocked. Change this in your browser settings.'
-      : subscription ? 'Notifications are enabled on this device.' : 'Enable mobile notifications for new opportunities and updates.';
+      : subscription ? 'Notifications are enabled on this device.' : 'Get alerts for new opportunities.';
   const canEnable = () => supported && !(ios && !installed) && Notification.permission !== 'denied';
   const render = (error = '') => {
     const status = error || statusText();
-    if (message) message.textContent = status;
+    if (banner && subscription && !error) banner.hidden = true;
+    if (message) {
+      const detail = error || (busy ? 'Starting notification service…' : '');
+      message.textContent = detail;
+      message.hidden = !detail;
+    }
     if (accountStatus) accountStatus.textContent = status;
-    if (enable) { enable.hidden = Boolean(subscription) || !canEnable(); enable.disabled = busy; }
+    if (enable) { enable.hidden = Boolean(subscription); enable.disabled = busy; }
     if (disable) { disable.hidden = !subscription; disable.disabled = busy; }
     if (accountEnable) { accountEnable.hidden = Boolean(subscription) || !canEnable(); accountEnable.disabled = busy; }
     if (accountDisable) { accountDisable.hidden = !subscription; accountDisable.disabled = busy; }
@@ -108,6 +113,7 @@
   }
   if (supported && !(ios && !installed)) {
     navigator.serviceWorker.getRegistration('/').then(async reg => {
+      if (reg) reg.update().catch(() => {});
       subscription = await reg?.pushManager.getSubscription() || null;
       if (subscription) {
         // Reconcile subscriptions removed from the server after a push service expiry.
@@ -134,13 +140,14 @@
   });
   banner?.querySelector('[data-push-close]').addEventListener('click', () => { storage.set(true); banner.hidden = true; });
   async function enableNotifications() {
-    if (busy || !canEnable()) return;
+    if (busy) return;
+    if (!canEnable()) { render(statusText()); return; }
     busy = true;
     render();
     try {
       const permission = await Notification.requestPermission();
       if (permission !== 'granted') return;
-      if (message) message.textContent = 'Starting the notification service…';
+      if (message) { message.textContent = 'Starting the notification service…'; message.hidden = false; }
       if (accountStatus) accountStatus.textContent = 'Starting the notification service…';
       const reg = await activeRegistration();
       const key = controls.dataset.publicKey.replace(/-/g, '+').replace(/_/g, '/');
@@ -152,7 +159,7 @@
       storage.set(false);
       render();
     } catch (error) { render(await subscriptionError(error)); }
-    finally { busy = false; if (enable) enable.disabled = false; if (accountEnable) accountEnable.disabled = false; if (disable) disable.disabled = false; if (accountDisable) accountDisable.disabled = false; if (Notification.permission !== 'granted') render(); }
+    finally { busy = false; if (enable) enable.disabled = false; if (accountEnable) accountEnable.disabled = false; if (disable) disable.disabled = false; if (accountDisable) accountDisable.disabled = false; if (Notification.permission !== 'granted') render(statusText()); }
   }
   async function disableNotifications() {
     if (busy || !subscription) return;
@@ -164,7 +171,8 @@
       subscription = null;
       storage.set(true);
       render();
-      if (message) message.textContent = 'Notifications are disabled on this device.';
+      if (message) { message.textContent = 'Notifications are disabled on this device.'; message.hidden = false; }
+      if (accountStatus) accountStatus.textContent = 'Notifications are disabled on this device.';
     } catch { render('Could not disable notifications. Please try again.'); }
     finally { busy = false; if (enable) enable.disabled = false; if (accountEnable) accountEnable.disabled = false; if (disable) disable.disabled = false; if (accountDisable) accountDisable.disabled = false; }
   }

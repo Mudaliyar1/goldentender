@@ -50,6 +50,35 @@ test('notification settings remain discoverable when push is unconfigured', asyn
   assert.match(settings.text, /Mobile notifications are currently unavailable/);
   assert.doesNotMatch(settings.text, /data-push-account-enable/);
 });
+
+test('client consent gates dashboard, records the reviewed version and can be withdrawn', async () => {
+  const app = createApp(runtime.config, { store: new MemoryStore() });
+  const user = await testUser('consent-client@example.org');
+  await User.updateOne({ _id: user._id }, { $unset: { accountConsent: '' } });
+  const agent = request.agent(app);
+  await login(agent, user.email).then(response => assert.equal(response.status, 303));
+  await agent.get('/account').expect(303).expect('Location', '/account/consent');
+  const page = await agent.get('/account/consent').expect(200);
+  const version = page.text.match(/name="version" value="([^"]+)"/)[1];
+  const _csrf = csrfToken(page.text);
+  await agent.post('/account/settings').type('form').send({ _csrf, name: 'Blocked' }).expect(403);
+  await agent.post('/account/consent').type('form').send({ _csrf, version, terms: 'yes' }).expect(422);
+  await agent.post('/account/consent').type('form').send({ _csrf, version: 'stale', terms: 'yes', dataConsent: 'yes' }).expect(409);
+  await agent.post('/account/consent').type('form').send({ _csrf, version, terms: 'yes', dataConsent: 'yes' }).expect(303);
+  const dashboard = await agent.get('/account?tab=settings').expect(200);
+  assert.match(dashboard.text, /View consent record/);
+  const review = await agent.get('/account/consent/review').expect(200);
+  assert.match(review.text, /Account data notice/);
+  const stored = await User.findById(user._id).lean();
+  assert.equal(stored.accountConsent.version, version);
+  assert.ok(stored.accountConsent.acceptedAt);
+  const withdraw = await agent.get('/account/consent/withdraw').expect(200);
+  await agent.post('/account/consent/withdraw').type('form').send({ _csrf: csrfToken(withdraw.text), confirm: 'yes' }).expect(303);
+  await agent.get('/account').expect(303).expect('Location', '/account/consent');
+  const after = await User.findById(user._id).lean();
+  assert.ok(after.accountConsent.withdrawnAt);
+  assert.equal(after.alerts, false);
+});
 const fixture = (name) => fileURLToPath(new URL(`./fixtures/${name}`, import.meta.url));
 
 async function login(agent, email, pass = password) {

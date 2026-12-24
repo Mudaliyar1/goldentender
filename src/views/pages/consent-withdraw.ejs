@@ -1,0 +1,16 @@
+<div class="shell page-space consent-page">
+  <header class="consent-header"><h1>Withdraw account consent</h1></header>
+  <section class="consent-document">
+    <p>Withdrawing consent removes access to your dashboard and turns off email alerts. Your account record remains until it is deleted or otherwise handled under the applicable retention rules.</p>
+    <p>You can review the notice and give consent again to restore access. To request deletion, use the account deletion option.</p>
+    <form action="/account/consent/withdraw" method="post" class="consent-confirm">
+      <%- include('../partials/csrf') %>
+      <input type="hidden" name="confirm" value="yes">
+      <div class="consent-actions">
+        <button class="button danger" type="submit">Confirm withdrawal</button>
+        <a class="button secondary" href="/account/consent/review">Cancel</a>
+        <a href="/account/delete">Delete account</a>
+      </div>
+    </form>
+  </section>
+</div>

@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import { pipeToResponse, responseClosed } from './http-stream.js';
 import { setInterval, clearInterval } from 'node:timers';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Router } from 'express';
@@ -436,8 +437,9 @@ export async function sendContentMedia(res, file, { inline = false } = {}) {
   let stream;
   if (streamed && res.req.method !== 'HEAD') {
     try { stream = await attachmentStream(file); }
-    catch { return feedback(res, 'Media storage is temporarily unavailable. Please try again.', 503); }
+    catch { if (responseClosed(res)) return; return feedback(res, 'Media storage is temporarily unavailable. Please try again.', 503); }
   }
+  if (responseClosed(res)) { stream?.destroy(); return; }
   if (inline) {
     res.type(file.mediaType || 'application/octet-stream')
       .set('Content-Disposition', `inline; filename="${(file.filename || 'file').replace(/[^a-zA-Z0-9._-]/g, '_')}"`)
@@ -451,7 +453,7 @@ export async function sendContentMedia(res, file, { inline = false } = {}) {
   res.set('Content-Length', String(file.size));
   if (res.req.method === 'HEAD') return res.end();
   res.req.setTimeout(0);
-  return pipeline(stream, res);
+  return pipeToResponse(stream, res);
 }
 
 export async function sendAttachment(res, attachment) {
@@ -459,15 +461,16 @@ export async function sendAttachment(res, attachment) {
   let stream;
   if (streamed && res.req.method !== 'HEAD') {
     try { stream = await attachmentStream(attachment); }
-    catch { return feedback(res, 'Media storage is temporarily unavailable. Please try again.', 503); }
+    catch { if (responseClosed(res)) return; return feedback(res, 'Media storage is temporarily unavailable. Please try again.', 503); }
   }
+  if (responseClosed(res)) { stream?.destroy(); return; }
   res.attachment(attachment.filename || `tender-document-${attachment._id}.pdf`).type(attachment.mediaType || 'application/pdf')
     .set('Content-Security-Policy', "sandbox; default-src 'none'");
   if (!streamed) return res.send(attachment.bytes);
   res.set('Content-Length', String(attachment.size));
   if (res.req.method === 'HEAD') return res.end();
   res.req.setTimeout(0);
-  return pipeline(stream, res);
+  return pipeToResponse(stream, res);
 }
 
 export function attachmentRouter(config) {

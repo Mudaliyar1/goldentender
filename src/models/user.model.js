@@ -14,6 +14,11 @@ export const User = model('User', {
   firstName: String, lastName: String, businessName: String, gstNumber: String,
   verifiedAt: Date, suspendedAt: Date, sessionVersion: { type: Number, default: 0 },
   alerts: { type: Boolean, default: false }, alertsConsentAt: Date,
+  accountConsent: {
+    acceptedAt: Date, withdrawnAt: Date, version: String,
+    termsTitle: String, termsBody: String, termsFormat: String,
+    noticeSnapshot: String,
+  },
   verification: { hash: String, expiresAt: Date, issuedAt: Date },
   verificationCode: { challenge: String, hash: String, attempts: Number, expiresAt: Date, issuedAt: Date },
   recovery: { hash: String, expiresAt: Date, issuedAt: Date },

@@ -27,8 +27,8 @@
   <% } %>
   <link rel="icon" href="<%= site.logoUrl || '/assets/favicon.svg' %>" type="<%= site.logoUrl ? 'image/webp' : 'image/svg+xml' %>">
   <% if (pushPublicKey) { %>
-    <link rel="manifest" href="/manifest.webmanifest">
-    <link rel="apple-touch-icon" href="/assets/push-icon-192.png">
+    <link rel="manifest" href="/manifest.webmanifest?v=<%= pushIconVersion %>">
+    <link rel="apple-touch-icon" href="/push-icon.png?v=<%= pushIconVersion %>">
   <% } %>
   <% if (site.themeGoogleFontHref) { %><link rel="stylesheet" href="<%= site.themeGoogleFontHref %>"><% } %>
   <link rel="stylesheet" href="<%= assets.css %>">

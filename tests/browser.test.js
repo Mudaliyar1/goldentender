@@ -12,6 +12,49 @@ import { createECDH, randomBytes } from 'node:crypto';
 import * as webpush from 'web-push';
 import { PushSubscription } from '../src/db.js';
 
+test('public navigation stays on one row or uses the compact menu', async () => {
+  const { app, shutdown } = await testDatabase();
+  let browser, server;
+  try {
+    const admin = await testUser('navbar-admin@example.org', 'superadmin');
+    server = app.listen(0, '127.0.0.1');
+    await new Promise((resolve, reject) => server.once('listening', resolve).once('error', reject));
+    const origin = `http://127.0.0.1:${server.address().port}`;
+    browser = await chromium.launch({ ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' }) });
+    const context = await browser.newContext();
+    const login = await context.request.get(origin + '/login');
+    assert.equal((await context.request.post(origin + '/login', {
+      maxRedirects: 0, form: { _csrf: csrfToken(await login.text()), email: admin.email, password },
+    })).status(), 303);
+    const page = await context.newPage();
+    for (const width of [1920, 1536, 1280, 1024, 768, 390]) {
+      await page.setViewportSize({ width, height: 850 });
+      await page.goto(origin);
+      const layout = await page.evaluate(() => {
+        const nav = document.querySelector('.desktop-nav');
+        const actions = document.querySelector('.desktop-actions');
+        const visible = window.getComputedStyle(nav).display !== 'none';
+        const rows = visible ? [...nav.children, ...actions.querySelectorAll('a')]
+          .map(item => { const rect = item.getBoundingClientRect(); return rect.top + rect.height / 2; }) : [];
+        return { visible, rows, overflow: document.documentElement.scrollWidth > window.innerWidth };
+      });
+      assert.equal(layout.overflow, false, `horizontal overflow at ${width}`);
+      if (layout.visible) {
+        assert.ok(Math.max(...layout.rows) - Math.min(...layout.rows) < 4, `header wraps at ${width}`);
+        await page.locator('.desktop-actions').getByRole('link', { name: 'Notifications' }).waitFor();
+      } else {
+        await page.locator('.mobile-nav > summary').click();
+        await page.locator('.mobile-nav').getByRole('link', { name: 'Notifications' }).waitFor();
+      }
+    }
+    await context.close();
+  } finally {
+    await browser?.close();
+    if (server) await new Promise(resolve => server.close(resolve));
+    await shutdown();
+  }
+});
+
 test('push opt-in waits for an activated service worker', async () => {
   const { config, shutdown } = await testDatabase();
   let browser, server;
@@ -42,11 +85,22 @@ test('push opt-in waits for an activated service worker', async () => {
       };
     }, { sub });
     await page.goto(origin);
-    await page.getByRole('button', { name: 'Enable notifications' }).click();
-    await page.getByText('Notifications are enabled on this device.').waitFor();
+    for (const width of [320, 375, 640]) {
+      await page.setViewportSize({ width, height: 800 });
+      const banner = page.locator('[data-push-banner]');
+      await banner.waitFor();
+      const bounds = await banner.locator('.push-banner-inner').boundingBox();
+      const close = await banner.getByRole('button', { name: 'Close notification banner' }).boundingBox();
+      const enable = await banner.getByRole('button', { name: 'Enable', exact: true }).boundingBox();
+      assert.ok(bounds && close && enable && bounds.x >= 0 && bounds.x + bounds.width <= width + 1);
+      assert.ok(close.x + close.width <= bounds.x + bounds.width + 1);
+      assert.ok(enable.x + enable.width <= bounds.x + bounds.width + 1);
+    }
+    await page.locator('[data-push-banner]').getByRole('button', { name: 'Enable', exact: true }).click();
+    await page.locator('[data-push-banner]').waitFor({ state: 'hidden' });
     assert.equal(await PushSubscription.countDocuments(), 1);
     assert.equal(await page.evaluate(async () => (await window.navigator.serviceWorker.getRegistration('/'))?.active?.state), 'activated');
-    await page.getByRole('button', { name: 'Manage mobile notifications' }).click();
+    await page.goto(origin + '/notifications');
     await page.getByRole('button', { name: 'Disable notifications' }).click();
     await page.getByText('Notifications are disabled on this device.').waitFor();
     assert.equal(await PushSubscription.countDocuments(), 0);

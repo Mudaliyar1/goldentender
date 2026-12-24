@@ -7,7 +7,7 @@
   <% if (!pushReady) { %>
     <p class="empty" role="status">Push is not configured. Set the three PUSH_VAPID environment variables and restart the server to enable sending.</p>
   <% } %>
-  <% if (typeof queued !== 'undefined' && queued) { %><p class="empty" role="status">Notification queued. Check the history below for progress.</p><% } %>
+  <% if (typeof queued !== 'undefined' && queued) { %><p class="empty" role="status">Notification queued for processing.</p><% } %>
   <% if (formError) { %><p class="field-error" role="alert"><%= formError %></p><% } %>
   <div class="metric-grid"><dl class="metric-card"><dt>Enabled devices</dt><dd><%= count.toLocaleString('en-IN') %></dd></dl></div>
   <section class="workspace-panel">
@@ -31,9 +31,32 @@
     </form>
   </section>
   <section class="workspace-panel section-space">
+    <div class="panel-header"><h2>Notification appearance</h2></div>
+    <form method="post" action="/admin/push/settings" class="stack-form">
+      <%- include('../partials/csrf') %>
+      <label class="checkbox"><input type="checkbox" name="bannerEnabled" value="yes" <%= settings.bannerEnabled !== false ? 'checked' : '' %>> Show the notification opt-in banner to visitors</label>
+      <input type="hidden" name="newTenders" value="<%= settings.newTenders ? 'yes' : '' %>">
+      <input type="hidden" name="closingSoon" value="<%= settings.closingSoon ? 'yes' : '' %>">
+      <p class="muted">Hiding the banner leaves existing subscriptions and notification settings available.</p>
+      <div><button class="button secondary" type="submit">Save banner setting</button></div>
+    </form>
+    <form method="post" action="/admin/push/icon" enctype="multipart/form-data" class="stack-form section-space">
+      <img src="/push-icon.png?v=<%= settings.iconVersion || (settings.updatedAt ? +new Date(settings.updatedAt) : 'default') %>" width="64" height="64" alt="Current notification icon">
+      <%- include('../partials/csrf') %>
+      <label>Notification icon<input type="file" name="icon" accept="image/png,image/jpeg,image/webp" required><small>PNG, JPEG or WebP, up to 2 MB. A square logo works best.</small></label>
+      <div><button class="button secondary" type="submit">Upload icon</button></div>
+    </form>
+    <% if (hasIcon) { %>
+      <form method="post" action="/admin/push/icon/reset" class="section-space">
+        <%- include('../partials/csrf') %><button class="text-button" type="submit">Restore default icon</button>
+      </form>
+    <% } %>
+  </section>
+  <section class="workspace-panel section-space">
     <div class="panel-header"><h2>Automatic alerts</h2></div>
     <form method="post" action="/admin/push/settings" class="stack-form">
       <%- include('../partials/csrf') %>
+      <input type="hidden" name="bannerEnabled" value="<%= settings.bannerEnabled !== false ? 'yes' : '' %>">
       <label class="checkbox"><input type="checkbox" name="newTenders" value="yes" <%= settings.newTenders ? 'checked' : '' %>> Notify when a public tender is newly published</label>
       <label class="checkbox"><input type="checkbox" name="closingSoon" value="yes" <%= settings.closingSoon ? 'checked' : '' %>> Notify when a public tender closes within 24 hours</label>
       <div><button class="button secondary" type="submit">Save automatic alerts</button></div>
@@ -41,9 +64,12 @@
     </form>
   </section>
   <section class="workspace-panel section-space">
-    <div class="panel-header"><h2>Notification history</h2><a class="button secondary button-sm" href="/admin/push">Refresh status</a></div>
-    <p class="muted">Sent counts indicate acceptance by the push service. Device display depends on browser and phone settings.</p>
-    <% if (!campaigns.length) { %><p class="empty">No notifications have been queued yet.</p><% } else { %>
+    <div class="panel-header"><h2>Notification queue and history</h2><a class="button secondary button-sm" href="/admin/push">Refresh status</a></div>
+    <p class="muted">Finished messages are removed after processing. Scheduled and in-progress messages remain until processed. Clear removes finished records from earlier sends.</p>
+    <form method="post" action="/admin/push/history/clear" class="section-space">
+      <%- include('../partials/csrf') %><button class="button secondary danger-text" type="submit">Clear all finished history</button>
+    </form>
+    <% if (!campaigns.length) { %><p class="empty">No queued or retained notifications.</p><% } else { %>
       <div class="table-wrap" role="region" aria-label="Notification history" tabindex="0">
         <table><thead><tr><th>Notification</th><th>Scheduled (IST)</th><th>Status</th><th>Sent</th><th>Failed</th><th>Expired</th></tr></thead>
           <tbody><% for (const item of campaigns) { %><tr>

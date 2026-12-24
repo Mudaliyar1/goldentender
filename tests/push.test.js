@@ -2,9 +2,10 @@ import assert from 'node:assert/strict';
 import { createECDH, randomBytes } from 'node:crypto';
 import test from 'node:test';
 import request from 'supertest';
+import sharp from 'sharp';
 import * as webpush from 'web-push';
 import { createApp } from '../src/app.js';
-import { PushCampaign, PushSubscription } from '../src/db.js';
+import { PushCampaign, PushSettings, PushSubscription } from '../src/db.js';
 import { ensurePushIndexes, parseSubscription, processPushCampaign, pushPath, validPushEndpoint } from '../src/push.js';
 import { csrfToken, password, testDatabase, testUser } from './harness.js';
 
@@ -64,7 +65,7 @@ test('guest subscription, super admin queue and worker processing', async () => 
     assert.equal(await processPushCampaign({ push }, send), true);
     assert.equal(await processPushCampaign({ push }, send), true);
     assert.equal(sent, 1);
-    assert.equal((await PushCampaign.findOne().lean()).status, 'completed');
+    assert.equal(await PushCampaign.countDocuments(), 0, 'Finished broadcasts are removed.');
     await admin.post('/admin/push/send').type('form').send({
       _csrf: csrfToken(page.text), title: 'Test alert', message: 'Device test', url: '/tenders', mode: 'test', endpoint: sub.endpoint,
     }).expect(303);
@@ -82,6 +83,42 @@ test('guest subscription, super admin queue and worker processing', async () => 
       _csrf: csrfToken(page.text), title: 'Alert', message: 'Message', url: '/tenders', mode: 'broadcast',
     }).expect(422);
     assert.match(empty.text, /No devices have enabled notifications yet/);
+    await PushCampaign.create([
+      { sourceKey: 'legacy-broadcast', title: 'Old message', message: 'Old text', status: 'completed', sendAt: new Date() },
+      { sourceKey: 'closing:legacy', kind: 'closing-soon', title: 'Old alert', message: 'Old text', status: 'completed', sendAt: new Date() },
+      { sourceKey: 'scheduled', title: 'Later', message: 'Later text', status: 'queued', sendAt: new Date(Date.now() + 60000) },
+    ]);
+    await admin.post('/admin/push/history/clear').type('form').send({ _csrf: csrfToken(page.text) }).expect(303);
+    assert.equal(await PushCampaign.countDocuments({ sourceKey: 'legacy-broadcast' }), 0);
+    const marker = await PushCampaign.findOne({ sourceKey: 'closing:legacy' }).lean();
+    assert.equal(marker.status, 'archived');
+    assert.equal(marker.message, undefined);
+    assert.equal(await PushCampaign.countDocuments({ sourceKey: 'scheduled' }), 1);
+    await admin.post('/admin/push/settings').type('form').send({ _csrf: csrfToken(page.text) }).expect(303);
+    assert.equal((await PushSettings.findById('website').lean()).bannerEnabled, false);
+    assert.doesNotMatch((await guest.get('/').expect(200)).text, /data-push-banner/);
+    const icon = await sharp({ create: { width: 64, height: 64, channels: 4, background: '#ff9900' } }).png().toBuffer();
+    await admin.post('/admin/push/icon').field('_csrf', csrfToken(page.text)).attach('icon', icon, 'icon.png').expect(303);
+    const preview = await guest.get('/push-icon.png').expect(200).expect('Content-Type', /image\/png/);
+    assert.equal((await sharp(preview.body).metadata()).width, 192);
+    const iconSettings = await PushSettings.findById('website').lean();
+    const manifest = await guest.get('/manifest.webmanifest').expect(200);
+    const manifestData = typeof manifest.text === 'string' ? JSON.parse(manifest.text) : manifest.body;
+    assert.equal(manifestData.icons[0].src, `/push-icon.png?v=${iconSettings.iconVersion}&size=192`);
+    const largeIcon = await guest.get(manifestData.icons[1].src).expect(200);
+    assert.equal((await sharp(largeIcon.body).metadata()).width, 512);
+    await guest.post('/api/push/subscribe').type('form').send({ _csrf: csrf, subscription: JSON.stringify(sub) }).expect(200);
+    await PushCampaign.create({ sourceKey: 'icon-check', title: 'Icon test', message: 'Test', status: 'queued', sendAt: new Date() });
+    let iconSent = false;
+    await processPushCampaign({ push }, async (_sub, payload) => {
+      assert.equal(JSON.parse(payload).icon, '/push-icon.png?v=' + iconSettings.iconVersion);
+      iconSent = true;
+    });
+    assert.equal(iconSent, true);
+    await processPushCampaign({ push }, async () => {});
+    await admin.post('/admin/push/icon/reset').type('form').send({ _csrf: csrfToken(page.text) }).expect(303);
+    const defaultIcon = await guest.get('/push-icon.png').expect(200);
+    assert.equal((await sharp(defaultIcon.body).metadata()).width, 192);
   } finally {
     await shutdown();
   }
