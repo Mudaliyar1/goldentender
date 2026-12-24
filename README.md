@@ -255,6 +255,18 @@ On a counter-store error, page and search limits allow traffic through while sen
 
 Before launch, confirm approved tender sources, collection permissions, expected record and email volume, fields for public and premium use, retention and support procedures, and final legal wording. Confirm commercial terms separately, including prices, gateway, recurring billing, GST invoices and refunds. This build starts with staff entry and import. Checkout and automated source ingestion require those approvals and specifications.
 
+## Mobile Web Push
+
+The public website displays an opt-in banner above the header when Web Push is configured. Visitors can subscribe without an account, close the banner, or disable notifications later through **Notification settings** in the footer. iPhone and iPad users need to add the site to the Home Screen and open it from there on supported versions.
+
+Super Admin can open **Push notifications** in the workspace sidebar to compose broadcasts, schedule them in IST, send a test to an already subscribed device, review queue history, and enable automatic public tender and 24-hour closing alerts. Automatic alerts are off until enabled. Notifications link to a path on the website. Optional images must be existing files under `/assets/`.
+
+Generate a stable VAPID key pair once with `npm run push:keys`. Set `PUSH_VAPID_PUBLIC_KEY`, `PUSH_VAPID_PRIVATE_KEY`, and `PUSH_VAPID_SUBJECT` (an HTTPS contact URL or mailto address) in the environment of every web and worker process. Keep the private key secret and reuse the same pair across restarts and instances. Rotating keys requires visitors to subscribe again. The website must use HTTPS in production. Localhost is supported for development.
+
+When developing on localhost, set `PUSH_PUBLIC_ORIGIN` to the public HTTPS origin to accept full production URLs in the notification composer. It defaults to `APP_ORIGIN`. Restart the process after changing it.
+
+The web process runs the push queue while it is online. The separate worker also processes it. Push delivery uses browser-operated push services and requires no paid notification provider. Hosting, database and network usage still apply. Sent counts mean the push service accepted the message; they do not confirm the phone displayed it. Test on an actual Android or installed iOS device before launch.
+
 ## Verification
 
 ```powershell

@@ -16,6 +16,7 @@
     "read-excel-file": "^9.3.25",
     "saxen": "^11.2.0",
     "sharp": "^0.35.6",
+    "web-push": "^4.0.0",
     "yauzl": "^3.4.0",
     "zod": "^4.6.7"
   },
@@ -42,8 +43,9 @@
     "dev:demo": "node --env-file-if-exists=.env scripts/demo-replica.js --web",
     "worker": "node --env-file-if-exists=.env src/worker.js",
     "build": "tailwindcss -i src/styles/app.css -o public/assets/app.css --minify",
+    "push:keys": "node scripts/generate-push-keys.js",
     "lint": "eslint .",
-    "test": "node --test tests/unit.test.js tests/integration.test.js",
+    "test": "node --test tests/unit.test.js tests/integration.test.js tests/push.test.js",
     "test:browser": "node --test tests/browser.test.js",
     "db:indexes": "node --env-file-if-exists=.env scripts/setup-indexes.js",
     "db:demo:serve": "node --env-file-if-exists=.env scripts/demo-replica.js",

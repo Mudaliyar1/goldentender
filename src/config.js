@@ -1,4 +1,5 @@
 import { isIP } from 'node:net';
+import { createECDH } from 'node:crypto';
 import { trafficSettings } from './traffic.js';
 
 function parseOrigin(value, name, production) {
@@ -17,6 +18,18 @@ export function requestOrigin(req, config) {
 }
 
 export function loadConfig(env = process.env) {
+  const pushPublicKey = env.PUSH_VAPID_PUBLIC_KEY?.trim() || '';
+  const pushPrivateKey = env.PUSH_VAPID_PRIVATE_KEY?.trim() || '';
+  const pushSubject = env.PUSH_VAPID_SUBJECT?.trim() || '';
+  if ([pushPublicKey, pushPrivateKey, pushSubject].some(Boolean)) {
+    try {
+      const ecdh = createECDH('prime256v1');
+      if (!/^[A-Za-z0-9_-]{87}$/.test(pushPublicKey) || !/^[A-Za-z0-9_-]{43}$/.test(pushPrivateKey)
+        || !/^(?:mailto:[^\s@]+@[^\s@]+\.[^\s@]+|https:\/\/[^\s]+)$/.test(pushSubject)) throw new Error();
+      ecdh.setPrivateKey(Buffer.from(pushPrivateKey, 'base64url'));
+      if (ecdh.getPublicKey().toString('base64url') !== pushPublicKey) throw new Error();
+    } catch { throw new Error('Set matching PUSH_VAPID_PUBLIC_KEY, PUSH_VAPID_PRIVATE_KEY and PUSH_VAPID_SUBJECT values.'); }
+  }
   const production = env.NODE_ENV === 'production';
   const configuredOrigin = env.APP_ORIGIN?.trim();
   if (!configuredOrigin) {
@@ -28,6 +41,8 @@ export function loadConfig(env = process.env) {
     throw new Error('Set PORT to a valid port number (1–65535).');
   }
   const origin = parseOrigin(configuredOrigin, 'APP_ORIGIN', production);
+  const pushPublicOrigin = env.PUSH_PUBLIC_ORIGIN?.trim()
+    ? parseOrigin(env.PUSH_PUBLIC_ORIGIN.trim(), 'PUSH_PUBLIC_ORIGIN', production).origin : origin.origin;
   const originAliases = [...new Set((env.APP_ORIGIN_ALIASES || '').split(',').map(value => value.trim()).filter(Boolean)
     .map(value => parseOrigin(value, 'APP_ORIGIN_ALIASES', production).origin))];
   if (!env.MONGODB_URI) throw new Error('MONGODB_URI is required.');
@@ -89,6 +104,8 @@ export function loadConfig(env = process.env) {
     throw new Error('Private staging requires an HTTPS APP_ORIGIN, a STAGING_PASSWORD of at least 16 characters, and indexing disabled.');
   }
   return {
+    pushPublicOrigin,
+    push: pushPublicKey ? { publicKey: pushPublicKey, privateKey: pushPrivateKey, subject: pushSubject } : null,
     production, origin: origin.origin, originAliases, port, bindHost: env.APP_BIND_HOST?.trim() || undefined,
     trustProxy: proxyRanges?.length ? proxyRanges : proxyHops, searchMode,
     traffic: trafficSettings(env), sitemapCacheMs, importConcurrency, importLeaseMs: importLeaseSeconds * 1000, stagingPassword,

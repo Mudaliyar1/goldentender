@@ -25,6 +25,7 @@ import { AccessLock } from './access-lock.model.js';
 import { TrafficCounter } from './traffic-counter.model.js';
 import { Job } from './job.model.js';
 import { DeletedAccount } from './deleted-account.model.js';
+import { PushSubscription, PushCampaign, PushSettings } from './push.model.js';
 
 export { closingEndFor } from './helpers.js';
 export {
@@ -59,6 +60,7 @@ export {
   TrafficCounter,
   Job,
   DeletedAccount,
+  PushSubscription, PushCampaign, PushSettings,
 };
 
 export const models = [
@@ -89,4 +91,5 @@ export const models = [
   Job,
   TrafficCounter,
   DeletedAccount,
+  PushSubscription, PushCampaign, PushSettings,
 ];

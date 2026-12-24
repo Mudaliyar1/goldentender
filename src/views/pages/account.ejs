@@ -17,6 +17,17 @@
       <form action="/logout" method="post"><%- include('../partials/csrf') %><button class="text-button" type="submit">Sign out</button></form>
     </nav>
     <div class="account-content">
+      <% if (pushPublicKey) { %>
+        <div class="account-actions push-account" data-push-account data-public-key="<%= pushPublicKey %>" data-csrf="<%= formToken() %>">
+          <h3>Mobile notifications</h3>
+          <p data-push-account-status role="status">Checking this device’s notification settings…</p>
+          <div class="account-action-links">
+            <button class="button" type="button" data-push-account-enable hidden>Enable notifications</button>
+            <button class="button secondary" type="button" data-push-account-disable hidden>Disable notifications</button>
+          </div>
+          <p class="push-account-help">This setting applies to this browser on this device. Manage other devices separately.</p>
+        </div>
+      <% } %>
       <% if (activeTab === 'saved-tenders') { %>
       <section id="saved-tenders" class="account-section">
         <h2>Saved tenders</h2>

@@ -8,6 +8,66 @@ import { migrateTenderReferences } from '../src/tender-references.js';
 import { createApp } from '../src/app.js';
 import { demoData } from '../scripts/demo-data.js';
 import { csrfToken, password, testDatabase, testUser } from './harness.js';
+import { createECDH, randomBytes } from 'node:crypto';
+import * as webpush from 'web-push';
+import { PushSubscription } from '../src/db.js';
+
+test('push opt-in waits for an activated service worker', async () => {
+  const { config, shutdown } = await testDatabase();
+  let browser, server;
+  try {
+    const push = { ...webpush.generateVAPIDKeys(), subject: 'https://goldentender.in' };
+    const app = createApp({ ...config, push });
+    server = app.listen(0, '127.0.0.1');
+    await new Promise((resolve, reject) => server.once('listening', resolve).once('error', reject));
+    const origin = `http://127.0.0.1:${server.address().port}`;
+    browser = await chromium.launch({ ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' }) });
+    const context = await browser.newContext({ permissions: ['notifications'] });
+    const page = await context.newPage();
+    const sub = { endpoint: 'https://fcm.googleapis.com/fcm/send/browser-test',
+      keys: { p256dh: createECDH('prime256v1').generateKeys().toString('base64url'), auth: randomBytes(16).toString('base64url') } };
+    // Exercise real service-worker activation while substituting the external push service.
+    await page.addInitScript(({ sub }) => {
+      const makeSubscription = () => ({
+        endpoint: sub.endpoint, toJSON: () => sub,
+        unsubscribe: async () => { window.sessionStorage.removeItem('test-push-sub'); return true; },
+      });
+      window.PushManager.prototype.getSubscription = async () =>
+        window.sessionStorage.getItem('test-push-sub') ? makeSubscription() : null;
+      window.PushManager.prototype.subscribe = async () => {
+        const reg = await window.navigator.serviceWorker.getRegistration('/');
+        if (reg?.active?.state !== 'activated') throw new Error('No active Service Worker');
+        window.sessionStorage.setItem('test-push-sub', '1');
+        return makeSubscription();
+      };
+    }, { sub });
+    await page.goto(origin);
+    await page.getByRole('button', { name: 'Enable notifications' }).click();
+    await page.getByText('Notifications are enabled on this device.').waitFor();
+    assert.equal(await PushSubscription.countDocuments(), 1);
+    assert.equal(await page.evaluate(async () => (await window.navigator.serviceWorker.getRegistration('/'))?.active?.state), 'activated');
+    await page.getByRole('button', { name: 'Manage mobile notifications' }).click();
+    await page.getByRole('button', { name: 'Disable notifications' }).click();
+    await page.getByText('Notifications are disabled on this device.').waitFor();
+    assert.equal(await PushSubscription.countDocuments(), 0);
+    const user = await testUser('push-browser@example.org');
+    const login = await context.request.get(origin + '/login');
+    assert.equal((await context.request.post(origin + '/login', {
+      maxRedirects: 0, form: { _csrf: csrfToken(await login.text()), email: user.email, password },
+    })).status(), 303);
+    await page.goto(origin + '/account');
+    const account = page.locator('[data-push-account]');
+    await account.getByRole('button', { name: 'Enable notifications' }).click();
+    await account.getByRole('button', { name: 'Disable notifications' }).click();
+    await account.getByRole('button', { name: 'Enable notifications' }).waitFor();
+    assert.equal(await PushSubscription.countDocuments(), 0);
+    await context.close();
+  } finally {
+    await browser?.close();
+    if (server) await new Promise(resolve => server.close(resolve));
+    await shutdown();
+  }
+});
 
 test('responsive layout across screen widths', async () => {
   const { app, shutdown } = await testDatabase();

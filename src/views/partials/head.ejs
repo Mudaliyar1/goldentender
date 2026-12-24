@@ -26,11 +26,16 @@
     <link rel="alternate" type="text/plain" title="LLM context" href="<%= config.origin %>/llms.txt">
   <% } %>
   <link rel="icon" href="<%= site.logoUrl || '/assets/favicon.svg' %>" type="<%= site.logoUrl ? 'image/webp' : 'image/svg+xml' %>">
+  <% if (pushPublicKey) { %>
+    <link rel="manifest" href="/manifest.webmanifest">
+    <link rel="apple-touch-icon" href="/assets/push-icon-192.png">
+  <% } %>
   <% if (site.themeGoogleFontHref) { %><link rel="stylesheet" href="<%= site.themeGoogleFontHref %>"><% } %>
   <link rel="stylesheet" href="<%= assets.css %>">
   <link rel="stylesheet" href="<%= assets.surfaces %>">
   <link rel="stylesheet" href="<%= assets.aboutEditor %>">
   <link rel="stylesheet" href="/assets/site-brand.css?v=<%= site.revision %>">
   <script src="<%= assets.js %>" defer></script>
+  <% if (pushPublicKey) { %><script src="<%= assets.pushClient %>" defer></script><% } %>
   <% if (structuredData) { %><script type="application/ld+json"><%- structuredData %></script><% } %>
 </head>

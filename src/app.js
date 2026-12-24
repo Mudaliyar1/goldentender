@@ -30,6 +30,7 @@ import { createTraffic, guard } from './traffic.js';
 import { storageRouter } from './storage.js';
 import { deletedAccountRouter } from './deleted-accounts.js';
 import { configureMedia } from './media.js';
+import { pushRouter } from './push.js';
 
 const assetDirectory = new URL('../public/assets/', import.meta.url);
 function assetUrl(filename) {
@@ -48,7 +49,8 @@ export function createApp(config, options = {}) {
     attachmentScannerEnabled: Boolean(config.scanner),
     attachmentScannerName: config.scannerKind === 'defender' ? 'Microsoft Defender' : config.scanner ? 'ClamAV' : '',
     attachmentScannerKind: config.scannerKind || 'clamav' };
-  app.locals.assets = { css: assetUrl('app.css'), surfaces: assetUrl('site-surfaces.css'), aboutEditor: assetUrl('about-editor.css'), js: assetUrl('app.js') };
+  app.locals.pushPublicKey = config.push?.publicKey || '';
+  app.locals.assets = { css: assetUrl('app.css'), surfaces: assetUrl('site-surfaces.css'), aboutEditor: assetUrl('about-editor.css'), js: assetUrl('app.js'), pushClient: assetUrl('push-client.js') };
   app.locals.staffProfile = staffProfile;
   app.locals.effectivePermissions = effectivePermissions;
   app.locals.workspaceNavigation = workspaceNavigation;
@@ -114,6 +116,13 @@ export function createApp(config, options = {}) {
     next();
   });
   app.use('/assets', express.static(fileURLToPath(assetDirectory), { maxAge: config.production ? '1h' : 0, index: false, redirect: false }));
+  app.get('/push-sw.js', (_req, res) => {
+    res.set('Cache-Control', 'no-cache').set('Service-Worker-Allowed', '/')
+      .sendFile(fileURLToPath(new URL('../public/push-sw.js', import.meta.url)));
+  });
+  app.get('/manifest.webmanifest', (_req, res) => {
+    res.type('application/manifest+json').sendFile(fileURLToPath(new URL('../public/manifest.webmanifest', import.meta.url)));
+  });
   app.use((req, res, next) => {
     res.set('Cache-Control', 'private, no-store');
     res.page = (view, data) => {
@@ -201,6 +210,7 @@ export function createApp(config, options = {}) {
     if (req.method === 'POST' && staffUpload && req.is('multipart/form-data')) return next();
     csrf(req, res, next);
   });
+  app.use(pushRouter(config));
   app.use(async (req, res, next) => {
     const documentNavigation = req.method === 'GET' && req.get('sec-fetch-dest') === 'document';
     const workspaceActivity = (/^\/(?:admin|super-admin|staff|salesman|account)(?:\/|$)/i.test(req.path) || documentNavigation) && req.get('x-attendance-refresh') !== '1';

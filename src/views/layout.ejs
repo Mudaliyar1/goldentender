@@ -3,6 +3,23 @@
 <%- include('partials/head') %>
 <body class="view-<%= view %>" data-site-season="<%= site.seasonalTheme || 'normal' %>"<% if (user && profile && view !== 'maintenance') { %> data-attendance-csrf="<%= formToken() %>"<% } %>>
   <a class="skip" href="#main">Skip to content</a>
+  <% if (pushPublicKey && view !== 'maintenance' && statusCode < 500) { %>
+    <aside class="push-banner" data-push-banner data-public-key="<%= pushPublicKey %>" data-csrf="<%= formToken() %>" hidden aria-label="Mobile notifications">
+      <div class="shell">
+       <div class="push-banner-inner">
+        <div class="push-banner-copy">
+          <span class="push-bell" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg></span>
+          <div><strong>Get instant tender alerts on your phone</strong><p data-push-message aria-live="polite">Enable mobile notifications for new opportunities and updates.</p></div>
+        </div>
+        <div class="push-banner-actions">
+          <button class="button" type="button" data-push-enable>Enable notifications</button>
+          <button class="button secondary" type="button" data-push-disable hidden>Disable notifications</button>
+          <button class="push-close" type="button" data-push-close aria-label="Close notification banner">×</button>
+        </div>
+       </div>
+      </div>
+    </aside>
+  <% } %>
   <% if (view === 'maintenance') { %>
     <header class="masthead"><div class="shell"><div class="maintenance-brand wordmark"><%- include('partials/site-name') %></div></div></header>
   <% } else { %><%- include('partials/header') %><% } %>
@@ -29,6 +46,7 @@
         <a class="wordmark" href="/" aria-label="<%= site.siteName %> home"><%- include('partials/site-name') %></a>
         <% if (site.tagline) { %><p><%= site.tagline %></p><% } %>
         <%- include('partials/company-contact') %>
+        <% if (pushPublicKey && view !== 'maintenance') { %><button class="text-button" type="button" data-push-manage>Manage mobile notifications</button><% } %>
       </div>
       <% if (view !== 'maintenance') { %><nav aria-label="Support"><h2>Company &amp; support</h2>
         <a href="/about">About</a>

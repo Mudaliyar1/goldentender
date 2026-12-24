@@ -1,0 +1,59 @@
+<div class="workspace-page push-admin-page">
+  <header class="workspace-header">
+    <div><h1>Push notifications</h1><p class="muted">Send mobile alerts to visitors who enabled website notifications.</p></div>
+    <a class="button secondary" href="/super-admin">Back to dashboard</a>
+  </header>
+  <% if (settingsMessage) { %><p role="status"><%= settingsMessage %></p><% } %>
+  <% if (!pushReady) { %>
+    <p class="empty" role="status">Push is not configured. Set the three PUSH_VAPID environment variables and restart the server to enable sending.</p>
+  <% } %>
+  <% if (typeof queued !== 'undefined' && queued) { %><p class="empty" role="status">Notification queued. Check the history below for progress.</p><% } %>
+  <% if (formError) { %><p class="field-error" role="alert"><%= formError %></p><% } %>
+  <div class="metric-grid"><dl class="metric-card"><dt>Enabled devices</dt><dd><%= count.toLocaleString('en-IN') %></dd></dl></div>
+  <section class="workspace-panel">
+    <div class="panel-header"><h2>Compose notification</h2></div>
+    <form method="post" action="/admin/push/send" class="stack-form" data-push-test-form>
+      <%- include('../partials/csrf') %>
+      <input type="hidden" name="endpoint" value="">
+      <div class="edit-grid">
+        <label class="full-row">Title<input name="title" maxlength="100" required value="<%= compose.title %>" placeholder="New tenders in your area"></label>
+        <label class="full-row">Message<textarea name="message" maxlength="400" rows="3" required placeholder="Explore the latest opportunities on Golden Tender."><%= compose.message %></textarea></label>
+        <label>Website destination<input name="url" value="<%= compose.url %>" maxlength="500" required><small>Use a path like /tenders or a full URL starting with <%= pushPublicOrigin %>.</small></label>
+        <label>Image path (optional)<input name="image" value="<%= compose.image %>" maxlength="200" placeholder="/assets/social-preview.png"><small>Use an image in the website assets folder.</small></label>
+        <label>Schedule (IST, optional)<input type="datetime-local" name="sendAt" value="<%= compose.sendAt %>"><small>Leave blank to send now.</small></label>
+      </div>
+      <div class="workspace-actions">
+        <button class="button" name="mode" value="broadcast" <% if (!pushReady) { %>disabled<% } %>>Send notification</button>
+        <button class="button secondary" name="mode" value="test" <% if (!pushReady) { %>disabled<% } %>>Send test to this device</button>
+      </div>
+      <p class="muted">Test sends require notifications to be enabled on this device from the public website.</p>
+      <% if (!count) { %><p class="muted">No devices are enabled yet. Visitors must enable mobile notifications on the public website before they can receive messages.</p><% } %>
+    </form>
+  </section>
+  <section class="workspace-panel section-space">
+    <div class="panel-header"><h2>Automatic alerts</h2></div>
+    <form method="post" action="/admin/push/settings" class="stack-form">
+      <%- include('../partials/csrf') %>
+      <label class="checkbox"><input type="checkbox" name="newTenders" value="yes" <%= settings.newTenders ? 'checked' : '' %>> Notify when a public tender is newly published</label>
+      <label class="checkbox"><input type="checkbox" name="closingSoon" value="yes" <%= settings.closingSoon ? 'checked' : '' %>> Notify when a public tender closes within 24 hours</label>
+      <div><button class="button secondary" type="submit">Save automatic alerts</button></div>
+      <p class="muted">Automatic alerts go to all enabled devices. Each tender is notified once per alert type.</p>
+    </form>
+  </section>
+  <section class="workspace-panel section-space">
+    <div class="panel-header"><h2>Notification history</h2><a class="button secondary button-sm" href="/admin/push">Refresh status</a></div>
+    <p class="muted">Sent counts indicate acceptance by the push service. Device display depends on browser and phone settings.</p>
+    <% if (!campaigns.length) { %><p class="empty">No notifications have been queued yet.</p><% } else { %>
+      <div class="table-wrap" role="region" aria-label="Notification history" tabindex="0">
+        <table><thead><tr><th>Notification</th><th>Scheduled (IST)</th><th>Status</th><th>Sent</th><th>Failed</th><th>Expired</th></tr></thead>
+          <tbody><% for (const item of campaigns) { %><tr>
+            <td><strong><%= item.title %></strong><br><small><%= item.message %></small>
+              <% if (item.lastError) { %><p class="field-error"><%= item.lastError %></p><% } %></td>
+            <td><%= formatDate(item.sendAt) %></td><td><%= item.status === 'no-recipients' ? 'No enabled devices' : item.status %></td>
+            <td><%= item.sent %></td><td><%= item.failed %></td><td><%= item.expired %></td>
+          </tr><% } %></tbody>
+        </table>
+      </div>
+    <% } %>
+  </section>
+</div>

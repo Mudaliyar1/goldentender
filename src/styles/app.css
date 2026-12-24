@@ -11863,3 +11863,57 @@
   .admin-tender-detail .workspace-actions { width: 100%; }
   .admin-tender-detail .workspace-actions .button { flex: 1 1 auto; }
 }
+
+.push-banner {
+  background: var(--color-paper, #fff);
+  color: var(--color-ink, #252525);
+  padding-block: .65rem;
+}
+.push-banner[hidden], .push-banner [hidden], .push-account [hidden] { display: none !important; }
+.push-banner-inner, .push-banner-actions, .push-banner-copy {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .65rem;
+}
+.push-banner-inner {
+  justify-content: space-between;
+  padding: .8rem 1rem;
+  gap: .75rem 1rem;
+  border: 1px solid #E6C785;
+  border-radius: .85rem;
+  background: linear-gradient(115deg, #FFF5DF, #FAF1E0 65%, #F1F2F4);
+  box-shadow: 0 2px 8px rgb(75 55 15 / .05);
+}
+.push-banner-copy { flex: 1 1 18rem; flex-wrap: nowrap; min-width: 0; gap: .8rem; }
+.push-banner-copy > div { min-width: 0; }
+.push-bell {
+  display: grid;
+  place-items: center;
+  width: 2.65rem;
+  height: 2.65rem;
+  flex: 0 0 auto;
+  color: #805200;
+  background: #FFE4A8;
+  border-radius: .7rem;
+}
+.push-banner-inner p { margin: .15rem 0 0; font-size: .87rem; line-height: 1.45; overflow-wrap: anywhere; }
+.push-banner-actions .button { min-height: 2.65rem; }
+.push-close {
+  min-width: 2.6rem;
+  min-height: 2.6rem;
+  border: 1px solid #D3B678;
+  border-radius: .5rem;
+  background: transparent;
+  color: inherit;
+  font-size: 1.4rem;
+  cursor: pointer;
+}
+.push-account p { margin: .25rem 0 .75rem; color: var(--color-muted, #555); }
+.push-account .push-account-help { margin: .65rem 0 0; font-size: .82rem; }
+@media (max-width: 40rem) {
+  .push-banner-inner { align-items: flex-start; }
+  .push-banner-copy { flex-basis: 100%; }
+  .push-banner-actions { width: 100%; }
+  .push-banner-actions .button { flex: 1 1 auto; }
+}
