@@ -1,7 +1,7 @@
 export const cleanCardColors = {
   'tender-card': '#FFFFFF', 'tender-summary': '#F2F3F5',
   testimonial: '#FFFFFF', 'pricing-card': '#FFFFFF',
-  'service-card': '#FFFFFF', 'info-card': '#FFFFFF',
+  'service-card': '#FFFFFF', 'info-card': '#FFFFFF', 'home-stats': '#FFFFFF',
 };
 
 // Restoring clean backgrounds includes the public hero sections.
@@ -32,11 +32,13 @@ export const gradientGroups = [
   definition('tender-hero', 'Tender detail hero', 'Tender notice title and issuing authority.', '#FFFFFF', '#FFEBBF'),
   definition('content-hero', 'Information page hero', 'Published information and policy page titles.', '#FFFFFF', '#FFEBBF'),
   definition('tender-card', 'Tender cards', 'Tender listing titles and the tender detail header.', '#FFFFFF', '#F8F9FA'),
+  definition('closing-soon', 'Closing soon cards', 'Tender cards with an approaching deadline.', '#FFFFFF', '#F8F9FA'),
   definition('tender-summary', 'Tender summary strip', 'Tender value, location and closing dates.', '#F5F6F8', '#ECEFF2', 110),
   definition('testimonial', 'Testimonials', 'Customer testimonial cards.', '#FFFFFF', '#F3F5F7'),
   definition('pricing-card', 'Pricing packages', 'Public and staff pricing package cards.', '#FFFFFF', '#F3F5F7'),
   definition('service-card', 'Services and about cards', 'Service offerings, mission and team cards.', '#FFFFFF', '#F3F5F7'),
   definition('info-card', 'Statistics and information cards', 'Homepage statistics, categories, steps, support and information cards.', '#FFFFFF', '#F3F5F7'),
+  definition('home-stats', 'Homepage tender statistics', 'The Live tenders, Total published tenders and Active tender value strip.', '#FFFFFF', '#F3F5F7'),
   definition('forms', 'Search and form panels', 'Search header, account, sign-in and enquiry forms.', '#FFFFFF', '#F8F9FA'),
   definition('callout', 'Call-to-action panels', 'Dark support and free callback banners.', '#252525', '#363D44', 115, true),
 ];
@@ -64,7 +66,7 @@ const centerY = type => type === 'halo' ? 115 : 50;
 
 export function resolveGradients(stored = {}) {
   return Object.fromEntries(gradientGroups.map(({ key, defaults }) => {
-    const value = stored?.[key];
+    const value = stored?.[key] ?? (key === 'home-stats' ? stored?.['info-card'] : undefined);
     return [key, {
       type: types.includes(value?.type) ? value.type : defaults.type,
       start: hex(value?.start) || defaults.start,
@@ -136,11 +138,13 @@ export const glassSurfaceSelectors = {
   'tender-hero': '.notice-header',
   'content-hero': '.public-content-hero',
   'tender-card': '.tender-card-content',
+  'closing-soon': '.tender-card.is-closing-soon',
   'tender-summary': '.tender-card, .notice-summary-strip',
   testimonial: '.home-testimonial',
   'pricing-card': '.pricing-card',
   'service-card': '.about-mission-card, .about-offer-card, .service-card',
-  'info-card': '.home-stats-card, .home-directory, .home-step-card, .notice-sidebar, .sitemap-card, .help-question[open] summary, .help-support, .contact-info-card, .contact-confirmation-card, .contact-map-title',
+  'info-card': '.home-directory, .home-step-card, .notice-sidebar, .sitemap-card, .help-question[open] summary, .help-support, .contact-info-card, .contact-confirmation-card, .contact-map-title',
+  'home-stats': '.home-stats-card',
   forms: '.customer-account .account-section, .auth-intro, .auth-layout .form-page, .contact-form-card',
   callout: '.home-support, .services-contact',
 };

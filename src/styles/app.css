@@ -49,6 +49,7 @@
   --surface-gradient-pricing-card: linear-gradient(135deg, #FFFFFF, #F3F5F7);
   --surface-gradient-service-card: linear-gradient(135deg, #FFFFFF, #F3F5F7);
   --surface-gradient-info-card: linear-gradient(135deg, #FFFFFF, #F3F5F7);
+  --surface-gradient-home-stats: linear-gradient(135deg, #FFFFFF, #F3F5F7);
   --surface-gradient-forms: linear-gradient(135deg, #FFFFFF, #F8F9FA);
   --surface-gradient-callout: linear-gradient(115deg, #252525, #363D44);
   --surface-gradient-border: #DDE2E7;
@@ -3177,10 +3178,10 @@
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(0, 1.45fr);
     background: var(--color-card);
-    background-image: var(--surface-gradient-info-card);
-    background-color: var(--surface-base-info-card, transparent);
-    -webkit-backdrop-filter: var(--surface-blur-info-card, none);
-    backdrop-filter: var(--surface-blur-info-card, none);
+    background-image: var(--surface-gradient-home-stats);
+    background-color: var(--surface-base-home-stats, transparent);
+    -webkit-backdrop-filter: var(--surface-blur-home-stats, none);
+    backdrop-filter: var(--surface-blur-home-stats, none);
     border: 1px solid var(--surface-gradient-border);
     border-radius: 1.1rem;
     overflow: hidden;
@@ -3809,6 +3810,19 @@
     backdrop-filter: var(--surface-blur-tender-card, none);
     padding: .9rem 1.05rem .82rem;
     min-width: 0;
+  }
+
+  .tender-card.is-closing-soon {
+    background-image: var(--surface-gradient-closing-soon, var(--surface-gradient-tender-summary));
+    background-color: var(--surface-base-closing-soon, transparent);
+    -webkit-backdrop-filter: var(--surface-blur-closing-soon, none);
+    backdrop-filter: var(--surface-blur-closing-soon, none);
+  }
+
+  .tender-card.is-closing-soon .tender-card-content {
+    background: transparent;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
   }
 
   .tender-card-topline {
