@@ -57,10 +57,10 @@
     <form method="post" action="/admin/push/settings" class="stack-form">
       <%- include('../partials/csrf') %>
       <input type="hidden" name="bannerEnabled" value="<%= settings.bannerEnabled !== false ? 'yes' : '' %>">
-      <label class="checkbox"><input type="checkbox" name="newTenders" value="yes" <%= settings.newTenders ? 'checked' : '' %>> Notify when a public tender is newly published</label>
+      <label class="checkbox"><input type="checkbox" name="newTenders" value="yes" <%= settings.newTenders ? 'checked' : '' %>> Notify once per batch of newly published public tenders</label>
       <label class="checkbox"><input type="checkbox" name="closingSoon" value="yes" <%= settings.closingSoon ? 'checked' : '' %>> Notify when a public tender closes within 24 hours</label>
       <div><button class="button secondary" type="submit">Save automatic alerts</button></div>
-      <p class="muted">Automatic alerts go to all enabled devices. Each tender is notified once per alert type.</p>
+      <p class="muted">New tenders are grouped into one alert per five-minute scan, linking to the latest tender. Closing alerts are sent once per tender.</p>
     </form>
   </section>
   <section class="workspace-panel section-space">

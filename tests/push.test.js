@@ -5,8 +5,8 @@ import request from 'supertest';
 import sharp from 'sharp';
 import * as webpush from 'web-push';
 import { createApp } from '../src/app.js';
-import { PushCampaign, PushSettings, PushSubscription } from '../src/db.js';
-import { ensurePushIndexes, parseSubscription, processPushCampaign, pushPath, validPushEndpoint } from '../src/push.js';
+import { PushCampaign, PushSettings, PushSubscription, Tender } from '../src/db.js';
+import { ensurePushIndexes, parseSubscription, processPushCampaign, pushPath, scanAutomatic, validPushEndpoint } from '../src/push.js';
 import { csrfToken, password, testDatabase, testUser } from './harness.js';
 
 test('push endpoints and destinations reject unsafe values', () => {
@@ -17,6 +17,37 @@ test('push endpoints and destinations reject unsafe values', () => {
   assert.equal(pushPath('/tenders?q=water'), '/tenders?q=water');
   for (const path of ['//evil.test', '/admin/settings', '/x/../admin', '/\\\\evil.test']) assert.equal(pushPath(path), null);
   assert.equal(parseSubscription('{}'), null);
+});
+
+test('new public tenders produce one alert per scan window', async () => {
+  const { shutdown } = await testDatabase();
+  try {
+    const start = new Date(Date.now() - 60000);
+    await PushSettings.create({ _id: 'website', newTenders: true, scanSince: start, newCursorAt: start });
+    await Tender.insertMany(Array.from({ length: 100 }, (_, i) => ({
+      title: 'Tender ' + i, slug: 'tender-' + i, publication: 'published', visibility: 'public',
+      status: 'open', publishedAt: new Date(+start + 1000 + i),
+    })));
+    await Promise.all([scanAutomatic(), scanAutomatic()]);
+    const alerts = await PushCampaign.find({ kind: 'new-tender' }).lean();
+    assert.equal(alerts.length, 1);
+    assert.equal(alerts[0].message, '100 new tenders have been published.');
+    assert.equal(alerts[0].url, '/tenders/tender-99');
+    await scanAutomatic();
+    assert.equal(await PushCampaign.countDocuments({ kind: 'new-tender' }), 1);
+    await Tender.create({ title: 'Next tender', slug: 'next-tender', publication: 'published',
+      visibility: 'public', status: 'open', publishedAt: new Date() });
+    await scanAutomatic();
+    assert.equal(await PushCampaign.countDocuments({ kind: 'new-tender' }), 2);
+    assert.ok(await PushCampaign.exists({ url: '/tenders/next-tender', message: 'A new tender has been published.' }));
+    await PushCampaign.create([0, 1, 2].map(i => ({
+      sourceKey: 'new:legacy-' + i, kind: 'new-tender', title: 'Old alert', message: 'Tender',
+      url: '/tenders/legacy-' + i, sendAt: new Date(), status: 'queued',
+    })));
+    await scanAutomatic();
+    assert.equal(await PushCampaign.countDocuments({ sourceKey: /^new:legacy-/, status: 'archived' }), 3);
+    assert.ok(await PushCampaign.exists({ sourceKey: /^new-batch:legacy:/, message: '3 new tenders have been published.' }));
+  } finally { await shutdown(); }
 });
 
 test('guest subscription, super admin queue and worker processing', async () => {

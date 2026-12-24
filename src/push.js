@@ -192,7 +192,9 @@ export function pushRouter(config) {
       const previous = await PushSettings.findById(settingsId).session(session).lean();
       const startScan = !previous?.newTenders && newTenders;
       await PushSettings.updateOne({ _id: settingsId }, { $set: { newTenders, closingSoon, bannerEnabled,
-        ...(startScan ? { scanSince: now, newCursorAt: now } : {}) } }, { upsert: true, session });
+        ...(startScan ? { scanSince: now, newCursorAt: now } : {}) },
+        ...(startScan || !newTenders ? { $unset: { newScanUntil: '', newScanLeaseId: '', newScanLeaseUntil: '' } } : {})
+      }, { upsert: true, session });
       return settingsId;
     });
     return res.redirect(303, '/admin/push?settings=1');
@@ -200,7 +202,68 @@ export function pushRouter(config) {
   return router;
 }
 
-async function scanAutomatic() {
+// One durable time window produces one alert, even when multiple workers scan or a worker restarts.
+async function scanNewTenderBatch(base, now) {
+  const leaseId = randomUUID();
+  const settings = await PushSettings.findOneAndUpdate({
+    _id: settingsId, newTenders: true,
+    $or: [{ newScanLeaseUntil: null }, { newScanLeaseUntil: { $lte: now } }],
+  }, { $set: { newScanLeaseId: leaseId, newScanLeaseUntil: new Date(+now + 120000) } },
+  { returnDocument: 'after' }).lean();
+  if (!settings) return;
+  const lock = { _id: settingsId, newTenders: true, newScanLeaseId: leaseId };
+  const since = settings.newCursorAt || settings.scanSince || now;
+  const until = settings.newScanUntil || new Date(Math.max(+now, +since));
+  try {
+    // Save the boundary before enqueueing so retries reuse the same source key.
+    if (!(await PushSettings.updateOne(lock, { $set: { newScanUntil: until } })).matchedCount) return;
+    const filter = { ...base, publishedAt: { $gt: since, $lte: until } };
+    const [count, latest] = await Promise.all([
+      Tender.countDocuments(filter),
+      Tender.findOne(filter, 'slug').sort({ publishedAt: -1, _id: -1 }).lean(),
+    ]);
+    if (count && latest) {
+      const key = 'new-batch:' + digest(since.toISOString() + ':' + until.toISOString());
+      try {
+        await PushCampaign.updateOne({ sourceKey: key }, { $setOnInsert: {
+          sourceKey: key, kind: 'new-tender', title: 'New tenders on Golden Tender',
+          message: count === 1 ? 'A new tender has been published.' : `${count} new tenders have been published.`,
+          url: '/tenders/' + latest.slug, sendAt: now,
+        } }, { upsert: true });
+      } catch (error) { if (error.code !== 11000) throw error; }
+    }
+    await PushSettings.updateOne(lock, { $set: { newCursorAt: until },
+      $unset: { newScanUntil: '', newScanLeaseId: '', newScanLeaseUntil: '' } });
+  } finally {
+    await PushSettings.updateOne({ _id: settingsId, newScanLeaseId: leaseId },
+      { $unset: { newScanLeaseId: '', newScanLeaseUntil: '' } });
+  }
+}
+
+// Older versions queued one campaign per tender. Consolidate unsent campaigns
+// before delivery so an upgrade does not release a backlog of alerts.
+async function coalesceQueuedNewTenderAlerts() {
+  const queued = { kind: 'new-tender', status: 'queued', sourceKey: /^new:/ };
+  if (!await PushCampaign.exists(queued)) return;
+  const session = await PushCampaign.startSession();
+  try {
+    await session.withTransaction(async () => {
+      const latest = await PushCampaign.findOne(queued).sort({ sendAt: -1, _id: -1 }).session(session).lean();
+      if (!latest) return;
+      const count = await PushCampaign.countDocuments(queued).session(session);
+      const key = 'new-batch:legacy:' + latest._id;
+      await PushCampaign.updateMany(queued, { $set: { status: 'archived' }, $unset: archivedFields }, { session });
+      await PushCampaign.updateOne({ sourceKey: key }, { $setOnInsert: {
+        sourceKey: key, kind: 'new-tender', title: 'New tenders on Golden Tender',
+        message: count === 1 ? 'A new tender has been published.' : `${count} new tenders have been published.`,
+        url: latest.url || '/tenders', sendAt: new Date(),
+      } }, { upsert: true, session });
+    });
+  } finally { await session.endSession(); }
+}
+
+export async function scanAutomatic() {
+  await coalesceQueuedNewTenderAlerts();
   const settings = await PushSettings.findById(settingsId).lean();
   if (!settings || (!settings.newTenders && !settings.closingSoon)) return;
   const now = new Date();
@@ -213,13 +276,7 @@ async function scanAutomatic() {
     } catch (error) { if (error.code !== 11000) throw error; }
   };
   if (settings.newTenders) {
-    // Persist the watermark after the scan; unique source keys make overlapping scans safe.
-    const since = settings.newCursorAt || settings.scanSince || now;
-    for await (const notice of Tender.find({ ...base, publishedAt: { $gte: since, $lte: now } }, 'title slug').lean().cursor()) {
-      await enqueue(notice, 'new-tender', 'new:' + notice._id, 'New tender on Golden Tender', notice.title.slice(0, 400));
-    }
-    await PushSettings.updateOne({ _id: settingsId, newTenders: true, scanSince: settings.scanSince },
-      { $max: { newCursorAt: now } });
+    await scanNewTenderBatch(base, now);
   }
   if (settings.closingSoon) {
     for await (const notice of Tender.find({ ...base, closingAt: { $gt: now, $lte: new Date(+now + 86400000) } }, 'title slug closingAt').lean().cursor()) {
@@ -234,6 +291,8 @@ export async function processPushCampaign(config, sendNotification = webpush.sen
   const now = new Date(), leaseId = randomUUID();
   const campaign = await PushCampaign.findOneAndUpdate({
     status: { $in: ['queued', 'running'] }, sendAt: { $lte: now },
+    // Queued legacy alerts are consolidated by the scanner first.
+    $and: [{ $or: [{ status: 'running' }, { sourceKey: { $not: /^new:/ } }] }],
     $or: [{ leaseUntil: null }, { leaseUntil: { $lte: now } }],
   }, { $set: { status: 'running', leaseId, leaseUntil: new Date(+now + 60000) } },
   { sort: { sendAt: 1 }, returnDocument: 'after' }).lean();
