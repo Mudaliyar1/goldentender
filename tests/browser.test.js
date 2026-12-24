@@ -9,6 +9,52 @@ import { createApp } from '../src/app.js';
 import { demoData } from '../scripts/demo-data.js';
 import { csrfToken, password, testDatabase, testUser } from './harness.js';
 
+test('responsive layout across screen widths', async () => {
+  const { app, shutdown } = await testDatabase();
+  let browser, server;
+  try {
+    await Tender.insertMany(demoData());
+    await migrateTenderReferences();
+    const owner = await testUser('responsive-owner@example.org', 'superadmin');
+    server = app.listen(0, '127.0.0.1');
+    await new Promise((resolve, reject) => server.once('listening', resolve).once('error', reject));
+    const origin = `http://127.0.0.1:${server.address().port}`;
+    browser = await chromium.launch({ ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' }) });
+    const page = await browser.newPage();
+    const widths = [320, 375, 480, 640, 768, 900, 1024, 1120, 1244, 1366, 1440, 1920];
+    const checkPage = async (path) => {
+      const response = await page.goto(origin + path);
+      assert.ok(response && response.status() < 400, `${path} returned ${response?.status()}`);
+      const dimensions = await page.evaluate(() => ({
+        viewport: document.documentElement.clientWidth,
+        page: document.documentElement.scrollWidth,
+      }));
+      assert.ok(dimensions.page <= dimensions.viewport, `${path} at ${dimensions.viewport}px overflows to ${dimensions.page}px`);
+    };
+    for (const width of widths) {
+      await page.setViewportSize({ width, height: 900 });
+      for (const path of ['/', '/tenders', '/tenders/demo-notice-1', '/services', '/pricing', '/about', '/help', '/contact', '/callback', '/login']) {
+        await checkPage(path);
+      }
+    }
+    const context = page.context();
+    const login = await context.request.get(origin + '/login');
+    assert.equal((await context.request.post(origin + '/login', {
+      maxRedirects: 0, form: { email: owner.email, password, _csrf: csrfToken(await login.text()) },
+    })).status(), 303);
+    for (const width of widths) {
+      await page.setViewportSize({ width, height: 900 });
+      for (const path of ['/super-admin', '/admin/tenders', '/admin/storage', '/admin/settings?tab=gradients', '/account?tab=settings']) {
+        await checkPage(path);
+      }
+    }
+  } finally {
+    await browser?.close();
+    if (server) await new Promise(resolve => server.close(resolve));
+    await shutdown();
+  }
+});
+
 test('public gradient surfaces render without horizontal overflow on desktop, tablet and mobile', async () => {
   const { app, shutdown } = await testDatabase();
   let browser, server;
