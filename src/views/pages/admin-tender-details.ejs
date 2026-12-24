@@ -1,11 +1,64 @@
-<div class="workspace-page">
-  <header class="workspace-header"><div><h1>Tender details</h1><p class="muted"><%= record.publicReference || record.reference || '' %></p></div>
-    <div class="workspace-actions"><a class="button secondary" href="/admin/tenders?lifecycle=all">Back to tenders</a><a class="button" href="/admin/tenders/<%= record._id %>">Edit tender</a></div>
+<%
+  const display = value => value == null || value === '' ? 'Not provided' : value;
+  const label = value => value ? String(value).replace(/-/g, ' ').replace(/^./, char => char.toUpperCase()) : 'Not provided';
+%>
+<div class="workspace-page admin-tender-detail">
+  <header class="workspace-header">
+    <div>
+      <p class="admin-tender-eyebrow">Tender register</p>
+      <h1>Tender details</h1>
+    </div>
+    <div class="workspace-actions">
+      <a class="button secondary" href="/admin/tenders?lifecycle=all">Back to tenders</a>
+      <a class="button" href="/admin/tenders/<%= record._id %>">Edit tender</a>
+    </div>
   </header>
-  <section class="workspace-panel"><h2><%= record.title %></h2>
-    <dl class="detail-list"><% for (const [key, label] of Object.entries(fields)) { if (key === 'title') continue; %>
-      <div><dt><%= label %></dt><dd><%= record[key] == null || record[key] === '' ? '—' : key === 'value' && record[key]?.minor != null ? formatMoney(record[key]) : record[key] %></dd></div>
-    <% } %><div><dt>Publication</dt><dd><%= record.publication %></dd></div></dl>
-    <% if (attachments.length) { %><h3>Documents</h3><ul><% for (const file of attachments) { %><li><%= file.filename || file.label %></li><% } %></ul><% } %>
+
+  <section class="admin-tender-overview" aria-labelledby="tender-detail-title">
+    <div class="admin-tender-badges">
+      <span class="admin-tender-badge status-<%= record.status %>"><%= label(record.status) %></span>
+      <span class="admin-tender-badge"><%= label(record.publication) %></span>
+      <span class="admin-tender-badge"><%= label(record.visibility) %></span>
+    </div>
+    <h2 id="tender-detail-title"><%= display(record.title) %></h2>
+    <% if (record.publicReference) { %><p class="admin-tender-reference">Public reference · <strong><%= record.publicReference %></strong></p><% } %>
+    <dl class="admin-tender-highlights">
+      <div><dt>Estimated value</dt><dd><%= record.value?.minor != null ? formatMoney(record.value) : 'Not provided' %></dd></div>
+      <div><dt>Notice date</dt><dd><%= record.noticeDate ? formatDate(record.noticeDate) : 'Not provided' %></dd></div>
+      <div><dt>Closing date</dt><dd><%= record.closingDate ? formatDate(record.closingDate) : 'Not provided' %></dd></div>
+    </dl>
+  </section>
+
+  <div class="admin-tender-detail-grid">
+    <section class="workspace-panel admin-tender-section">
+      <div class="panel-header"><h2>Notice information</h2></div>
+      <dl class="admin-tender-facts">
+        <% for (const [key, name] of [['reference', 'Original reference'], ['authority', 'Issuing authority'], ['department', 'Department'], ['type', 'Tender type'], ['category', 'Category'], ['subcategory', 'Subcategory'], ['state', 'State'], ['city', 'City or district'], ['duration', 'Contract duration']]) { %>
+          <div><dt><%= name %></dt><dd><%= display(record[key]) %></dd></div>
+        <% } %>
+      </dl>
+    </section>
+    <section class="workspace-panel admin-tender-section">
+      <div class="panel-header"><h2>Summary</h2></div>
+      <p class="admin-tender-summary"><%= display(record.summary) %></p>
+    </section>
+  </div>
+
+  <section class="workspace-panel admin-tender-section">
+    <div class="panel-header"><h2>Documents and photos</h2><span class="admin-tender-badge"><%= attachments.length %> files</span></div>
+    <% if (attachments.length) { %>
+      <ul class="admin-tender-files">
+        <% for (const file of attachments) { %>
+          <li>
+            <div><strong><%= file.label || file.filename || 'File' %></strong>
+              <p><%= file.filename || 'File' %> · <%= file.size != null ? formatAttachmentSize(file.size) : 'Size unavailable' %> · <%= file.released ? 'Released' : 'Private' %></p>
+            </div>
+            <% if (file.scan === 'clean') { %>
+              <a class="button secondary button-sm" href="/admin/tenders/<%= record._id %>/documents/<%= file._id %>">Download</a>
+            <% } else { %><span class="admin-tender-badge"><%= label(file.scan) %></span><% } %>
+          </li>
+        <% } %>
+      </ul>
+    <% } else { %><p class="admin-tender-summary">No documents or photos attached.</p><% } %>
   </section>
 </div>

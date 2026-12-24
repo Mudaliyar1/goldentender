@@ -13,7 +13,7 @@ test('responsive layout across screen widths', async () => {
   const { app, shutdown } = await testDatabase();
   let browser, server;
   try {
-    await Tender.insertMany(demoData());
+    const notices = await Tender.insertMany(demoData());
     await migrateTenderReferences();
     const owner = await testUser('responsive-owner@example.org', 'superadmin');
     server = app.listen(0, '127.0.0.1');
@@ -42,6 +42,12 @@ test('responsive layout across screen widths', async () => {
     assert.equal((await context.request.post(origin + '/login', {
       maxRedirects: 0, form: { email: owner.email, password, _csrf: csrfToken(await login.text()) },
     })).status(), 303);
+    for (const width of [320, 768, 1244, 1920]) {
+      await page.setViewportSize({ width, height: 900 });
+      await checkPage(`/admin/tenders/${notices[0]._id}?view=details`);
+      await page.getByRole('heading', { name: 'Notice information' }).waitFor();
+      await page.getByRole('link', { name: 'Edit tender' }).waitFor();
+    }
     for (const width of widths) {
       await page.setViewportSize({ width, height: 900 });
       for (const path of ['/super-admin', '/admin/tenders', '/admin/storage', '/admin/settings?tab=gradients', '/account?tab=settings']) {
