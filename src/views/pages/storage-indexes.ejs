@@ -1,0 +1,33 @@
+<div class="workspace-page">
+  <header class="workspace-header"><div><h1>Optimize indexes</h1><p class="muted"><%= label %> · <%= name %></p></div><a class="button secondary" href="/admin/storage">Back to storage</a></header>
+  <section class="workspace-panel">
+    <% if (details) { %>
+      <h2>Current index usage</h2>
+      <p><%= details.count.toLocaleString('en-IN') %> documents · <strong><%= formatBytes(details.indexBytes) %></strong> allocated to indexes</p>
+      <details><summary>Show individual indexes</summary><ul><% for (const item of details.indexes) { %><li><%= item.index %> · <%= formatBytes(item.bytes) %></li><% } %></ul></details>
+    <% } %>
+    <% if (task) { %><p role="status">Last maintenance status <strong><%= task.status %></strong><% if (task.status === 'complete') { %> · <%= formatBytes(task.freedBytes) %> reported freed<% } %></p>
+      <% if (task.message) { %><p class="notice"><%= task.message %></p><% } %>
+    <% } %>
+    <% if (task && ['queued', 'running'].includes(task.status)) { %>
+      <p>Maintenance is pending or running. Keep the worker running. If it remains running after a server crash, ask your database administrator to verify the operation.</p>
+      <a class="button secondary" href="/admin/storage/indexes/<%= encodeURIComponent(name) %>">Refresh status</a>
+    <% } else if (estimate?.error) { %><p class="notice"><%= estimate.error %></p>
+      <p class="muted">Allocated index space can be reused by MongoDB. Deleting documents already removes their index entries. Reclaiming disk space depends on the storage engine and cluster tier. Required indexes are preserved.</p>
+      <a class="button secondary" href="https://www.mongodb.com/docs/manual/reference/command/compact/" target="_blank" rel="noopener noreferrer">MongoDB compaction documentation ↗</a>
+    <% } else if (estimate) { %>
+      <h2>Estimated reclaimable space</h2><p><strong><%= formatBytes(estimate.estimatedBytes) %></strong></p>
+      <p class="muted">MongoDB compacts collection data and indexes together. Index definitions and documents are preserved. Actual space reclaimed may vary.</p>
+      <% if (estimate.estimatedBytes > 0) { %>
+        <form method="post" action="/admin/storage/indexes/<%= encodeURIComponent(name) %>" class="stack-form">
+          <%- include('../partials/csrf') %>
+          <% if (estimate.requiresForce) { %><p class="notice">This connection points to the replica-set primary. Compaction can increase disk and CPU load and affect live traffic. Schedule a maintenance window.</p>
+            <label class="checkbox"><input type="checkbox" name="forcePrimary" value="yes" required> I approve compaction on the primary.</label><% } %>
+          <label>Type OPTIMIZE <input name="confirm" required autocomplete="off"></label>
+          <label>Super Admin password <input type="password" name="password" autocomplete="current-password" required></label>
+          <button class="button" type="submit">Queue optimization</button>
+        </form>
+      <% } else { %><p>No reclaimable space was estimated.</p><% } %>
+    <% } %>
+  </section>
+</div>

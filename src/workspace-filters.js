@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { activeWindow, clean, oldWindow, statuses } from './tenders.js';
+import { clean, statuses } from './tenders.js';
 import { objectId, roleLabel } from './security.js';
 
 const isoDay = z.iso.date();
@@ -55,11 +55,11 @@ function filterUrl(path, values) {
 export async function listPage({ model, filter, fields, sort, query, panel, size = 20 }) {
   const requested = clean(query.page, 12);
   const total = await model.countDocuments(filter).maxTimeMS(5000);
-  const pages = Math.max(1, Math.min(200, Math.ceil(total / size)));
-  const page = /^\d{1,4}$/.test(requested) ? Math.min(pages, Math.max(1, Number(requested))) : 1;
+  const pages = Math.max(1, Math.ceil(total / size));
+  const page = /^\d{1,9}$/.test(requested) ? Math.min(pages, Math.max(1, Number(requested))) : 1;
   const rows = await model.find(filter, fields).sort(sort).skip((page - 1) * size).limit(size).maxTimeMS(5000).lean();
-  const link = (number) => filterUrl(panel.path, { ...panel.preserve, ...panel.values, ...(number > 1 ? { page: number } : {}) });
-  return { records: rows, pager: { page, pages, total, previous: page > 1 ? link(page - 1) : '', next: page < pages ? link(page + 1) : '' } };
+  const link = (number) => filterUrl(panel.path, { ...panel.preserve, ...panel.values, ...(panel.path === '/admin/tenders' ? { size } : {}), ...(number > 1 ? { page: number } : {}) });
+  return { records: rows, pager: { page, pages, total, size, previous: page > 1 ? link(page - 1) : '', next: page < pages ? link(page + 1) : '' } };
 }
 
 export function buildTenderControls({ departments = [], categories = [], subcategories = [], states = [], cities = [] } = {}) {
@@ -68,7 +68,6 @@ export function buildTenderControls({ departments = [], categories = [], subcate
     : exact(name, label);
   return [
     keyword(['title', 'reference', 'referenceHistory', 'publicReference', 'publicReferenceHistory', 'authority'], 'q', 'Title, original or public reference'),
-    choice('lifecycle', 'Tender period', { active: 'Active tenders', old: 'Old tenders (closed ≤ 1 month)' }, (value) => value === 'old' ? oldWindow() : activeWindow()),
     choice('publication', 'Publication', ['draft', 'published', 'archived']),
     choice('status', 'Tender status', statuses), choice('visibility', 'Visibility', ['public', 'restricted']),
     selectOrExact('department', 'Dept', departments),

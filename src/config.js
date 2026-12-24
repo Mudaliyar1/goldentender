@@ -52,6 +52,9 @@ export function loadConfig(env = process.env) {
   if (mailTransport === 'brevo' && (!env.BREVO_API_KEY || !senderEmail)) {
     throw new Error('Brevo requires an API key and verified sender address.');
   }
+  if (mailTransport === 'brevo' && !/^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?\.[A-Za-z]{2,}$/.test(senderEmail)) {
+    throw new Error('BREVO_SENDER_EMAIL must be a valid email address without quotes or trailing characters.');
+  }
   const mailWorker = env.MAIL_WORKER || 'inline';
   if (!['inline', 'external'].includes(mailWorker)) throw new Error('Set MAIL_WORKER to inline or external.');
   const proxyHops = Number(env.TRUST_PROXY_HOPS?.trim() || 0);

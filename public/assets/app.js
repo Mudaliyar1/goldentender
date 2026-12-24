@@ -33,6 +33,46 @@ if (importUploadForm) {
   });
 }
 
+const tenderDeletions = document.querySelector('[data-tender-deletions]');
+if (tenderDeletions && tenderDeletions.querySelector('[data-deletion-id]')) {
+  const format = value => Number(value || 0).toLocaleString('en-IN');
+  const refreshDeletions = async () => {
+    try {
+      const response = await window.fetch(tenderDeletions.dataset.url, { cache: 'no-store', headers: { 'x-attendance-refresh': '1' } });
+      if (!response.ok) throw new Error('Progress unavailable');
+      const tasks = await response.json();
+      const current = new Map([...tenderDeletions.querySelectorAll('[data-deletion-id]')].map(el => [el.dataset.deletionId, el]));
+      for (const task of tasks) {
+        let panel = current.get(task._id);
+        if (!panel) {
+          panel = document.createElement('section');
+          panel.className = 'workspace-panel';
+          panel.dataset.deletionId = task._id;
+          const label = document.createElement('p');
+          label.dataset.deletionLabel = '';
+          label.setAttribute('role', 'status');
+          const bar = document.createElement('progress');
+          bar.dataset.deletionBar = '';
+          bar.setAttribute('aria-label', 'Tender deletion progress');
+          panel.append(label, bar);
+          tenderDeletions.append(panel);
+        }
+        current.delete(task._id);
+        panel.querySelector('[data-deletion-label]').textContent = `${task.status === 'queued' ? 'Waiting to delete' : 'Deleting tenders'} · ${format(task.deleted)} of ${format(task.total)} deleted`;
+        const bar = panel.querySelector('[data-deletion-bar]');
+        bar.max = task.total || 1;
+        bar.value = task.deleted || 0;
+      }
+      for (const panel of current.values()) panel.remove();
+      if (!tasks.length) return;
+    } catch {
+      // Keep the current panels and retry without interrupting selection.
+    }
+    window.setTimeout(refreshDeletions, 2000);
+  };
+  void refreshDeletions();
+}
+
 const importProgress = document.querySelector('[data-import-progress]');
 if (importProgress) {
   const bar = importProgress.querySelector('progress');

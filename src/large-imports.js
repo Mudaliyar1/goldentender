@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { setTimeout as delay } from 'node:timers/promises';
+import { setInterval, clearInterval } from 'node:timers';
 import mongoose from 'mongoose';
 import multer from 'multer';
 import { Audit, ImportRow, ImportRun, Tender } from './db.js';
@@ -114,7 +115,7 @@ async function preview(run, owner, signal) {
       signal.throwIfAborted();
       await classify(run, batch, depts);
       corrections += batch.filter(r => r.outcome === 'correction').length;
-      const progress = await ImportRun.updateOne({ _id: run._id, leaseOwner: owner }, { $set: { processedRows: count, correctionCount: corrections, leaseUntil: new Date(Date.now() + leaseMs) } });
+      const progress = await ImportRun.updateOne({ _id: run._id, leaseOwner: owner, status: 'processing' }, { $set: { processedRows: count, correctionCount: corrections, leaseUntil: new Date(Date.now() + leaseMs) } });
       if (!progress.matchedCount) throw issue('Import ownership was lost.');
       batch = [];
     };
@@ -133,11 +134,12 @@ async function preview(run, owner, signal) {
     }
     await flush();
     if (!count) throw issue('Include at least one tender row.');
-    const updated = await ImportRun.updateOne({ _id: run._id, leaseOwner: owner }, {
+    const updated = await ImportRun.updateOne({ _id: run._id, leaseOwner: owner, status: 'processing' }, {
       $set: { status: 'preview', totalRows: count, processedRows: count, correctionCount: corrections },
       $unset: { leaseOwner: 1, leaseUntil: 1, fileId: 1, error: 1 },
     });
-    if (updated.matchedCount) await removeFile(run.fileId);
+    if (!updated.matchedCount) throw issue('Import stopped.');
+    await removeFile(run.fileId);
   } finally { await rm(dir, { recursive: true, force: true }); }
 }
 
@@ -208,7 +210,8 @@ async function commit(run, owner, signal) {
   await mongoose.connection.transaction(async session => {
     const done = await ImportRun.updateOne({ _id: run._id, leaseOwner: owner, status: 'committing' },
       { $set: { status: 'complete' }, $unset: { leaseOwner: 1, leaseUntil: 1, error: 1 } }, { session });
-    if (done.matchedCount) await Audit.create([auditPayload(null, { _id: run.actor }, 'import.complete', run._id, `${run.totalRows} rows`)], { session });
+    if (!done.matchedCount) throw issue('Import stopped.');
+    await Audit.create([auditPayload(null, { _id: run.actor }, 'import.complete', run._id, `${run.totalRows} rows`)], { session });
   });
 }
 
@@ -236,13 +239,38 @@ export async function queueCommit(id, actor, selected, { publish, applyAllCorrec
   });
 }
 
+async function finishCancellation(run, owner, signal) {
+  // Keep committed rows and counts. Remove only the temporary preview data.
+  while (!signal.aborted) {
+    const rows = await ImportRow.find({ run: run._id }, '_id').limit(500).lean();
+    if (!rows.length) break;
+    await ImportRow.deleteMany({ run: run._id, _id: { $in: rows.map(row => row._id) } });
+  }
+  if (signal.aborted) return;
+  await removeFile(run.fileId);
+  await ImportRun.updateOne({ _id: run._id, leaseOwner: owner, status: 'cancelling' },
+    { $set: { status: 'cancelled' }, $unset: { leaseOwner: 1, leaseUntil: 1, fileId: 1 } });
+}
+
+async function cleanCompletedRows(run, owner, signal) {
+  while (!signal.aborted) {
+    const rows = await ImportRow.find({ run: run._id }, '_id').limit(10000).lean();
+    if (!rows.length) break;
+    await ImportRow.deleteMany({ run: run._id, _id: { $in: rows.map(row => row._id) } });
+    await ImportRun.updateOne({ _id: run._id, leaseOwner: owner, status: 'cleaning' },
+      { $set: { leaseUntil: new Date(Date.now() + leaseMs) } });
+  }
+  if (!signal.aborted) await ImportRun.updateOne({ _id: run._id, leaseOwner: owner, status: 'cleaning' },
+    { $set: { status: 'complete', rowsCleanedAt: new Date() }, $unset: { leaseOwner: 1, leaseUntil: 1 } });
+}
+
 export async function runImportWorker(signal) {
   while (!signal.aborted) {
     const owner = randomUUID();
     try {
       const now = new Date();
       const run = await ImportRun.findOneAndUpdate({
-        streaming: true, status: { $in: ['queued', 'processing', 'committing', 'deleting'] },
+        streaming: true, status: { $in: ['queued', 'processing', 'committing', 'deleting', 'cancelling', 'cleaning'] },
         $or: [{ leaseUntil: null }, { leaseUntil: { $lte: now } }],
       }, [{ $set: { leaseOwner: owner, leaseUntil: new Date(Date.now() + leaseMs),
         status: { $cond: [{ $eq: ['$status', 'queued'] }, 'processing', '$status'] } } }],
@@ -252,10 +280,20 @@ export async function runImportWorker(signal) {
           void ImportRun.updateOne({ _id: run._id, leaseOwner: owner }, { $set: { leaseUntil: new Date(Date.now() + leaseMs) } }).catch(() => {});
         }, 30000).unref();
         try {
-          if (run.status === 'deleting') await deleteRun(run, owner, signal);
+          if (run.status === 'cleaning') await cleanCompletedRows(run, owner, signal);
+          else if (run.status === 'cancelling') await finishCancellation(run, owner, signal);
+          else if (run.status === 'deleting') await deleteRun(run, owner, signal);
           else if (run.status === 'committing') await commit(run, owner, signal);
           else await preview(run, owner, signal);
         } catch (error) {
+          if (run.status === 'cleaning') {
+            await ImportRun.updateOne({ _id: run._id, leaseOwner: owner, status: 'cleaning' },
+              { $unset: { leaseOwner: 1 }, $set: { leaseUntil: new Date(Date.now() + 30000) } });
+            continue;
+          }
+          const cancelling = await ImportRun.updateOne({ _id: run._id, leaseOwner: owner, status: 'cancelling' },
+            { $unset: { leaseOwner: 1, leaseUntil: 1 } });
+          if (cancelling.matchedCount) continue;
           if (signal.aborted || run.status === 'deleting') {
             await ImportRun.updateOne({ _id: run._id, leaseOwner: owner }, { $unset: { leaseOwner: 1 },
               $set: { leaseUntil: new Date(Date.now() + (signal.aborted ? 0 : 30000)) } });

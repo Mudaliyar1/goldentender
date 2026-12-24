@@ -2,7 +2,8 @@ import { Schema, model, ref } from './helpers.js';
 
 export const ImportRun = model('ImportRun', {
   actor: ref('User'), checksum: String, name: String, rows: [Schema.Types.Mixed],
-  status: { type: String, enum: ['queued', 'processing', 'preview', 'committing', 'complete', 'failed', 'deleting'], default: 'preview' },
+  status: { type: String, enum: ['queued', 'processing', 'preview', 'committing', 'complete', 'failed', 'deleting', 'cancelling', 'cancelled', 'cleaning'], default: 'preview' },
+  rowsCleanedAt: Date,
   streaming: Boolean, fileId: Schema.Types.ObjectId, format: String, rowLimit: Number, maxMb: Number, totalRows: Number, processedRows: Number,
   createdRows: Number, updatedRows: Number,
   correctionCount: Number, error: String, failedPhase: String, leaseOwner: String, leaseUntil: Date,

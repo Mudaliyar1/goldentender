@@ -12,7 +12,7 @@ import { readFaq } from './faq.js';
 import { emailField, locationField, nameField, phoneField, phonePatternHtml } from './auth.js';
 import { can, objectId } from './security.js';
 import { guard } from './traffic.js';
-import { activeWindow, closingSoonScope, clean, directoryKinds, escapePattern, findTenders, listFields, publicFields, publicNotice, publicScope, publicTender, readFilters, redactReference, searchUrl, slugify, statuses, tenderQuery, textFilters, sortOptions } from './tenders.js';
+import { activeWindow, closingSoonScope, clean, directoryKinds, escapePattern, findTenders, formatDate, listFields, publicFields, publicNotice, publicScope, publicTender, readFilters, redactReference, searchUrl, slugify, statuses, tenderQuery, textFilters, sortOptions } from './tenders.js';
 import { attachmentFields, formatAttachmentSize, sendAttachment, sendContentMedia } from './attachments.js';
 import { markdownToPlainText, renderMarkdown } from './markdown.js';
 import { createSeo, geoMeta, seoScope } from './seo.js';
@@ -277,7 +277,8 @@ export function publicRouter(config) {
     const browseLinks = relatedTenderLinks(tender, record);
     const canonical = `/tenders/${tender.slug}`;
     const location = [tender.city, tender.state].filter(Boolean).join(', ') || 'India';
-    const description = tender.summary?.slice(0, 155) || `${tender.title}. ${tender.authority || 'Tender notice'} with key dates and tender details.`.slice(0, 165);
+    const description = [tender.title, tender.authority, location, tender.closingDate ? `Closes ${formatDate(tender.closingDate)}` : '',
+      tender.summary?.replace(/\s+/g, ' ')].filter(Boolean).join(' · ').slice(0, 160);
     const service = {
       '@type': 'GovernmentService',
       name: tender.title,

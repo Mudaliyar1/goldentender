@@ -11,6 +11,8 @@ import { configureDocumentScanner } from './src/document-scanner.js';
 import { cleanupExpiredTenders, migrateClosingTimestamps } from './src/tenders.js';
 import { migrateImportIndexes } from './src/imports.js';
 import { runImportWorker } from './src/large-imports.js';
+import { runTenderDeletionWorker } from './src/tender-deletion.js';
+import { runIndexMaintenanceWorker } from './src/index-maintenance.js';
 import { migrateTenderReferences } from './src/tender-references.js';
 import { connectDatabase, migrateAccountRoles, migrateMfaPreferences, models } from './src/db.js';
 import { runMailWorker } from './src/mail-worker.js';
@@ -53,6 +55,8 @@ async function startServer() {
     console.log(`Outbound mail uses ${config.mailTransport} sender ${config.senderName} <${config.senderEmail || 'not configured'}>.`);
     const scanner = runAttachmentScanner(config, controller.signal);
     const imports = runImportWorker(controller.signal);
+    const deletions = runTenderDeletionWorker(controller.signal);
+    const maintenance = runIndexMaintenanceWorker(controller.signal);
     const mail = config.mailWorker === 'inline' ? runMailWorker(config, controller.signal) : undefined;
     // Large multipart uploads may take longer than a fixed total request deadline.
     // Idle connections are still bounded; attachment routes apply their own streaming timeouts.
@@ -81,7 +85,7 @@ async function startServer() {
         clearInterval(cleanupTimer);
         controller.abort();
         server.close(async () => {
-          await Promise.all([mail, scanner, imports]);
+          await Promise.all([mail, scanner, imports, deletions, maintenance]);
           await mongoose.disconnect();
           process.exit(0);
         });

@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en-IN">
 <%- include('partials/head') %>
-<body class="view-<%= view %>"<% if (user && profile && view !== 'maintenance') { %> data-attendance-csrf="<%= formToken() %>"<% } %>>
+<body class="view-<%= view %>" data-site-season="<%= site.seasonalTheme || 'normal' %>"<% if (user && profile && view !== 'maintenance') { %> data-attendance-csrf="<%= formToken() %>"<% } %>>
   <a class="skip" href="#main">Skip to content</a>
   <% if (view === 'maintenance') { %>
     <header class="masthead"><div class="shell"><div class="maintenance-brand wordmark"><%- include('partials/site-name') %></div></div></header>

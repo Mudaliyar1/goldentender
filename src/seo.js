@@ -318,6 +318,14 @@ export function createSeo(config, contentSlugs) {
 
   router.get('/sitemap.xml', async (_req, res) => {
     if (!config.indexing) return sendXml(res, false, []);
+    const pages = await pageEntries();
+    const noticeCount = await sitemapCount();
+    if (pages.length + noticeCount > 50_000) {
+      const entries = [];
+      for (let i = 0; i < Math.ceil(pages.length / sitemapSize); i++) entries.push([`/sitemaps/${i ? `pages-${i + 1}` : 'pages'}.xml`, null]);
+      for (let i = 1; i <= Math.ceil(noticeCount / sitemapSize); i++) entries.push([`/sitemaps/${i}.xml`, null]);
+      return sendXml(res, true, entries);
+    }
     const entries = await cache('xml-urlset', async () => {
       const pages = (await pageEntries()).slice(0, 50_000);
       const remaining = 50_000 - pages.length;

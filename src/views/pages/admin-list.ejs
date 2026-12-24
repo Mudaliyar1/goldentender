@@ -6,6 +6,7 @@
     <% } %>
     <% if (kind === 'tenders') { %>
       <div class="workspace-actions">
+        <a href="/admin/tenders?lifecycle=all" class="button secondary">All tenders</a>
         <a href="<%= oldView ? '/admin/tenders' : '/admin/tenders?lifecycle=old' %>" class="button secondary"><%= oldView ? 'Active tenders' : 'Old tenders' %></a>
         <% if (can('imports')) { %><a href="/admin/imports" class="button secondary">Import CSV/XLSX</a><% } %>
         <a href="/admin/tenders/new" class="button">Add tender</a>
@@ -13,9 +14,29 @@
     <% } %>
   </header>
 
+  <% if (kind === 'tenders') { %>
+    <div data-tender-deletions data-url="/admin/tenders/deletions/progress" aria-label="Tender deletion progress">
+      <% for (const task of deletionTasks) { %>
+        <section class="workspace-panel" data-deletion-id="<%= task._id %>">
+          <p role="status" data-deletion-label>Deleting tenders · <%= task.deleted.toLocaleString('en-IN') %> of <%= (task.total || 0).toLocaleString('en-IN') %> deleted</p>
+          <progress data-deletion-bar aria-label="Tender deletion progress" max="<%= task.total || 1 %>" value="<%= task.deleted %>"></progress>
+        </section>
+      <% } %>
+    </div>
+  <% } %>
+
   <% if (kind === 'accounts' && accountDeleted) { %><p class="settings-feedback" role="status">Account deleted.</p><% } %>
   <% if ((kind === 'tenders' || kind === 'enquiries') && typeof statusMessage === 'string' && statusMessage === 'bulk-deleted') { %><p class="settings-feedback" role="status">Selected <%= kind === 'enquiries' ? 'enquiries' : 'tenders' %> permanently deleted.</p><% } %>
   <%- include('../partials/workspace-filters', kind === 'accounts' ? { filterTitle: 'Account filters', filtersOpen: true } : {}) %>
+  <% if (kind === 'tenders') { %>
+    <form method="get" action="/admin/tenders" class="workspace-actions">
+      <% for (const [key, value] of Object.entries(workspaceFilters.values)) { %><input type="hidden" name="<%= key %>" value="<%= value %>"><% } %>
+      <label>Tender period <select name="lifecycle"><% for (const [value, label] of [['active', 'Active tenders'], ['old', 'Old tenders'], ['all', 'All tenders']]) { %><option value="<%= value %>" <%= workspaceFilters.preserve.lifecycle === value ? 'selected' : '' %>><%= label %></option><% } %></select></label>
+      <label>Records per page <input type="number" name="size" min="1" max="100000" value="<%= pager.size %>" required></label>
+      <button class="button secondary" type="submit">Apply count</button>
+      <small>Up to 10,000 records per page can be loaded.</small>
+    </form>
+  <% } %>
 
   <% if (!records.length) { %>
     <p class="empty"><%= kind === 'accounts' ? 'No accounts match these filters.' : 'No records found.' %></p>
@@ -23,7 +44,7 @@
     <% if (kind === 'tenders') { %>
       <form id="bulk-tender-delete" method="post" action="/admin/tenders/bulk-delete" class="bulk-toolbar">
         <%- include('../partials/csrf') %>
-        <input type="hidden" name="returnTo" value="<%= oldView ? 'old' : 'active' %>">
+        <input type="hidden" name="returnTo" value="<%= workspaceFilters.preserve.lifecycle || 'active' %>">
         <button type="submit" class="button secondary button-sm danger-text" data-bulk-submit="tender-bulk">Delete selected</button>
         <span class="muted" data-bulk-count="tender-bulk"></span>
       </form>
@@ -48,7 +69,7 @@
                   <td><% if (oldView) { %><%= formatDate(row.closingDate) %><% } else { %><span class="badge badge-<%= row.publication %>"><%= row.publication %></span><% } %></td>
                   <td><%= row.visibility %></td>
                   <td class="tabular"><%= formatDate(row.updatedAt) %></td>
-                  <td><%- include('../partials/entry-actions', { entryPath: '/admin/tenders/' + row._id, editPath: '/admin/tenders/' + row._id }) %></td>
+                  <td><%- include('../partials/entry-actions', { entryPath: '/admin/tenders/' + row._id, viewPath: '/admin/tenders/' + row._id + '?view=details', editPath: '/admin/tenders/' + row._id }) %></td>
                 </tr>
               <% } %>
             </tbody>

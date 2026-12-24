@@ -287,12 +287,36 @@ async function messageFor(job, config) {
       + `${job.linkOrigin || config.origin}/${verification ? 'verify' : 'reset'}/${value}\n\nIf you did not request this, you can ignore this email.` };
 }
 
+const authenticatedDomains = new Map();
+
+async function verifyBrevoSenderDomain(config) {
+  const domain = config.senderEmail?.split('@')[1]?.toLowerCase();
+  const cacheKey = `${domain}:${config.brevoKey}`;
+  if (!domain) throw new Error('Brevo sender domain is missing.');
+  if ((authenticatedDomains.get(cacheKey) || 0) > Date.now()) return;
+  let response;
+  try {
+    response = await fetch(`https://api.brevo.com/v3/senders/domains/${encodeURIComponent(domain)}`, {
+      headers: { 'api-key': config.brevoKey, accept: 'application/json' }, signal: AbortSignal.timeout(12000),
+    });
+  } catch {
+    throw Object.assign(new Error('Brevo domain verification is unavailable.'), { outcome: 'sender-domain-check-unavailable' });
+  }
+  if (!response.ok) throw Object.assign(new Error('Brevo could not verify the sender domain.'), { outcome: `sender-domain-check-${response.status}` });
+  const result = await response.json();
+  if (result.verified !== true || result.authenticated !== true) {
+    throw Object.assign(new Error('Authenticate the sender domain in Brevo before sending.'), { outcome: 'sender-domain-not-authenticated' });
+  }
+  authenticatedDomains.set(cacheKey, Date.now() + 5 * min);
+}
+
 export async function sendMail(message, job, config) {
   if (config.mailTransport === 'local') {
     await mkdir('var/mail', { recursive: true });
     await writeFile(`var/mail/${job._id}.json`, JSON.stringify(message, null, 2), { mode: 0o600 });
     return 'local';
   }
+  await verifyBrevoSenderDomain(config);
   const hex = digest(String(job._id));
   const idempotencyKey = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
   const response = await fetch('https://api.brevo.com/v3/smtp/email', {

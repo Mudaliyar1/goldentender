@@ -6,6 +6,8 @@ import { connectDatabase, models } from './db.js';
 import { runMailWorker } from './mail-worker.js';
 import { migrateTenderReferences } from './tender-references.js';
 import { configureMedia } from './media.js';
+import { runTenderDeletionWorker } from './tender-deletion.js';
+import { runIndexMaintenanceWorker } from './index-maintenance.js';
 
 const controller = new AbortController();
 for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => controller.abort());
@@ -18,7 +20,7 @@ try {
   console.log('Golden Tender worker started.');
   console.log(`Outbound mail uses ${config.mailTransport} sender ${config.senderName} <${config.senderEmail || 'not configured'}>.`);
   await cleanupAbandonedUploads().catch(error => console.error('Attachment cleanup failed', error.code || error.name));
-  await Promise.all([runMailWorker(config, controller.signal), runAttachmentScanner(config, controller.signal)]);
+  await Promise.all([runMailWorker(config, controller.signal), runAttachmentScanner(config, controller.signal), runTenderDeletionWorker(controller.signal), runIndexMaintenanceWorker(controller.signal)]);
 } catch (error) {
   console.error('Worker startup failed', error.name, error.code || '');
   process.exitCode = 1;

@@ -1,0 +1,11 @@
+<div class="workspace-page">
+  <header class="workspace-header"><div><h1>Tender details</h1><p class="muted"><%= record.publicReference || record.reference || '' %></p></div>
+    <div class="workspace-actions"><a class="button secondary" href="/admin/tenders?lifecycle=all">Back to tenders</a><a class="button" href="/admin/tenders/<%= record._id %>">Edit tender</a></div>
+  </header>
+  <section class="workspace-panel"><h2><%= record.title %></h2>
+    <dl class="detail-list"><% for (const [key, label] of Object.entries(fields)) { if (key === 'title') continue; %>
+      <div><dt><%= label %></dt><dd><%= record[key] == null || record[key] === '' ? '—' : key === 'value' && record[key]?.minor != null ? formatMoney(record[key]) : record[key] %></dd></div>
+    <% } %><div><dt>Publication</dt><dd><%= record.publication %></dd></div></dl>
+    <% if (attachments.length) { %><h3>Documents</h3><ul><% for (const file of attachments) { %><li><%= file.filename || file.label %></li><% } %></ul><% } %>
+  </section>
+</div>

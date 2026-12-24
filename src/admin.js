@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { accountRoles, Attachment, Content, Enquiry, ImportRow, ImportRun, Tender, User } from './db.js';
 import { buildExportFile, buildTemplateFile, commitImport, importColumns } from './imports.js';
 import { importUpload, queueCommit, queueImport } from './large-imports.js';
+import { activeTenderDeletions, queueSelectedTenderDeletion, selectedTenderDeletionStatus } from './tender-deletion.js';
 import { can, csrf, objectId, permit, requireUser } from './security.js';
 import { guard, runImport } from './traffic.js';
 import { staffAccessRouter } from './staff-access.js';
@@ -79,8 +80,9 @@ export function adminRouter(config) {
   registerDeleteRoutes(router, { path: '/enquiries', model: Enquiry, permission: enquiryAccess, name: 'enquiry', action: 'enquiry' });
   router.get('/tenders', tenderAccess, async (req, res) => {
     await cleanupExpiredTenders();
-    const oldView = clean(req.query.lifecycle) === 'old';
-    const base = oldView ? oldWindow() : activeWindow();
+    const lifecycle = ['active', 'old', 'all'].includes(req.query.lifecycle) ? req.query.lifecycle : 'active';
+    const oldView = lifecycle === 'old';
+    const base = lifecycle === 'all' ? {} : oldView ? oldWindow() : activeWindow();
     const collator = new Intl.Collator('en-IN', { sensitivity: 'base', numeric: true });
     const cleanValues = (items) => [...new Set(items.filter((v) => typeof v === 'string' && v.trim()).map((v) => v.trim()))].sort(collator.compare);
     const [rawDepts, rawCats, rawSubs, rawStates, rawCities] = await Promise.all([
@@ -98,27 +100,35 @@ export function adminRouter(config) {
       cities: cleanValues(rawCities),
     });
     const { panel, filter, values } = workspaceFilter(req.query, '/admin/tenders', controls, base);
+    panel.preserve = { lifecycle };
+    panel.clear = `/admin/tenders?lifecycle=${lifecycle}`;
     const results = await listPage({ model: Tender, filter, fields: 'title authority department reference publicReference publication visibility closingDate updatedAt',
-      sort: values.sort === 'title' ? byName('title') : byTime('updatedAt', values.sort), query: req.query, panel });
+      sort: values.sort === 'title' ? byName('title') : byTime('updatedAt', values.sort), query: req.query, panel,
+      size: Math.min(10000, Math.max(1, /^\d{1,6}$/.test(String(req.query.size)) ? Number(req.query.size) : 20)) });
+    const deletionTasks = await activeTenderDeletions(req.user._id);
     res.page('admin-list', { title: oldView ? 'Old tenders' : 'Tender register', kind: 'tenders',
-      ...results, workspaceFilters: panel, oldView, statusMessage: clean(req.query.status, 40) });
+      ...results, workspaceFilters: panel, oldView, deletionTasks, statusMessage: clean(req.query.status, 40) });
+  });
+  router.get('/tenders/deletions/progress', tenderAccess, async (req, res) => {
+    const tasks = await activeTenderDeletions(req.user._id);
+    return res.set('Cache-Control', 'no-store').json(tasks);
   });
   router.post('/tenders/bulk-delete', tenderAccess, guard('STAFF_WRITE'), async (req, res) => {
-    const ids = [...new Set([req.body.ids].flat().filter((id) => objectId(id)))].slice(0, 100);
-    const targetPath = clean(req.body.returnTo) === 'old' ? '/admin/tenders?lifecycle=old' : '/admin/tenders';
-    if (!ids.length) return res.redirect(303, targetPath);
-    let removedAttachments = [];
-    await auditable(req, 'tender.bulk.deleted', async (session) => {
-      await taxonomyLock(session);
-      const found = await Tender.find({ _id: { $in: ids } }, '_id').session(session).lean();
-      if (!found.length) return null;
-      const foundIds = found.map((item) => item._id);
-      removedAttachments = await purgeTenderData(foundIds, session);
-      await Tender.deleteMany({ _id: { $in: foundIds } }, { session });
-      return `${foundIds.length} tenders`;
+    const ids = [...new Set([req.body.ids].flat().filter((id) => objectId(id)))];
+    if (ids.length > 10000) return invalid(res, 'Select up to 10,000 tenders per request.');
+    if (!ids.length) return res.redirect(303, '/admin/tenders');
+    await auditable(req, 'tender.bulk.deletion-queued', async session => {
+      await queueSelectedTenderDeletion(req.user._id, ids, session);
+      return `${ids.length} selected tenders`;
     });
-    await discardAttachments(removedAttachments);
-    res.redirect(303, targetPath + (targetPath.includes('?') ? '&' : '?') + 'status=bulk-deleted');
+    const lifecycle = ['active', 'old', 'all'].includes(req.body.returnTo) ? req.body.returnTo : 'active';
+    return res.redirect(303, `/admin/tenders?${new URLSearchParams({ lifecycle })}`);
+  });
+  router.get('/tenders/deletion/:task', tenderAccess, async (req, res) => {
+    if (!/^[a-f\d-]{36}$/.test(req.params.task)) return missing(res);
+    const task = await selectedTenderDeletionStatus(req.params.task, req.user._id);
+    if (!task) return missing(res);
+    return res.set('Cache-Control', 'no-store').json({ status: task.status, deleted: task.deleted, total: task.total });
   });
   router.get('/tenders/new', tenderAccess, async (req, res) => {
     const now = new Date();
@@ -133,6 +143,10 @@ export function adminRouter(config) {
   router.get('/tenders/:id', tenderAccess, async (req, res) => {
     const record = await Tender.findOne({ _id: req.params.id }, Object.keys(tenderInputs).join(' ') + ' publication amendments demo updatedAt dummyNumber publicReference').lean();
     if (!record) return missing(res);
+    if (req.query.view === 'details') {
+      const attachments = await Attachment.find({ tender: record._id }, attachmentFields).sort({ createdAt: -1 }).limit(100).lean();
+      return res.page('admin-tender-details', { title: 'Tender details', record, fields: tenderInputs, attachments });
+    }
     const [duplicates, attachments, depts, suggestions] = await Promise.all([
       Tender.find({ _id: { $ne: record._id }, $or: [
         { title: record.title, authority: record.authority }, ...(record.reference ? [{ reference: record.reference }] : []),
@@ -346,6 +360,12 @@ export function adminRouter(config) {
       title: run.name, run: { _id: run._id, status: run.status, rows: rows.slice(start, start + rowSize), correctionCount },
       records: [], pager, workspaceFilters: panel,
     });
+  });
+  router.post('/imports/:id/cancel', importAccess, guard('IMPORT'), async (req, res) => {
+    const run = await ImportRun.findOneAndUpdate({ _id: req.params.id, actor: req.user._id, streaming: true,
+      status: { $in: ['queued', 'processing', 'committing', 'preview'] } }, { $set: { status: 'cancelling' } });
+    if (!run) return missing(res);
+    return res.redirect(303, `/admin/imports/${run._id}`);
   });
   router.post('/imports/:id/commit', importAccess, guard('IMPORT'), async (req, res) => runImport(req, res, async () => {
     const selected = [req.body.correction].flat().filter((value) => typeof value === 'string' && /^\d{1,7}$/.test(value));

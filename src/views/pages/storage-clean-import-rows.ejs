@@ -1,0 +1,15 @@
+<div class="workspace-page">
+  <header class="workspace-header"><h1>Clean completed import rows</h1><a class="button secondary" href="/admin/storage">Back to storage</a></header>
+  <section class="workspace-panel">
+    <p>Remove temporary row details from completed imports. Published tenders, saved tenders and import summary counts remain untouched. Active imports and previews are excluded.</p>
+    <p><strong><%= count.toLocaleString('en-IN') %></strong> completed import runs eligible for cleanup.</p>
+    <p class="muted">Row-level review details will be permanently removed. Cleanup runs in the background.</p>
+    <% if (error) { %><p class="form-error" role="alert"><%= error %></p><% } %>
+    <% if (count) { %><form method="post" action="/admin/storage/clean-import-rows" class="stack-form">
+      <%- include('../partials/csrf') %>
+      <label>Type CLEAN <input name="confirm" required autocomplete="off"></label>
+      <label>Super Admin password <input type="password" name="password" autocomplete="current-password" required></label>
+      <button class="button secondary danger-text" type="submit">Confirm cleanup</button>
+    </form><% } %>
+  </section>
+</div>

@@ -10,6 +10,7 @@
   </nav>
   <% if (mayManageStorage && capacitySaved) { %><p class="notice" role="status">Storage limit saved.</p><% } %>
   <% if (capacityError) { %><p class="form-error" role="alert"><%= capacityError %></p><% } %>
+  <% if (cleanupQueued) { %><p class="notice" role="status">Import row cleanup queued. The background worker will remove completed import rows.</p><% } %>
 
   <section class="workspace-panel storage-overview" aria-labelledby="capacity-title">
     <% const disk = storage.disk || storage.quota; %>
@@ -85,7 +86,7 @@
           <td data-label="Search index"><%= formatBytes(row.indexes) %></td>
           <% const usage = atlas ? row.planBytes : row.allocated; const total = atlas ? storage.planUsage : storage.allocated; %>
           <td data-label="Total space"><strong><%= formatBytes(usage) %></strong><% if (total > 0 && usage != null) { const share = Math.min(100, usage / total * 100); %><meter class="storage-row-meter" min="0" max="100" value="<%= share %>" aria-label="Share of total storage"><%= share.toFixed(1) %>%</meter><% } %></td>
-          <% if (mayManageStorage) { %><td class="storage-action"><a class="button secondary button-sm" href="/admin/storage/measure/<%= encodeURIComponent(row.name) %>">Measure records</a><% if (row.group) { %> <a class="button secondary button-sm" href="<%= groupPath(row.group) %>">Browse / delete</a><% } %></td><% } %>
+          <% if (mayManageStorage) { %><td class="storage-action"><a class="button secondary button-sm" href="/admin/storage/measure/<%= encodeURIComponent(row.name) %>">Measure records</a><% if (row.name === 'importrows') { %> <a class="button secondary button-sm danger-text" href="/admin/storage/clean-import-rows">Clean completed rows</a><% } %><% if (row.group || row.name === 'importrows') { %> <a class="button secondary button-sm" href="/admin/storage/indexes/<%= encodeURIComponent(row.name) %>">Optimize indexes</a><% } %><% if (row.group) { %> <a class="button secondary button-sm" href="<%= groupPath(row.group) %>">Browse / delete</a><% } %></td><% } %>
         </tr><% } %></tbody>
       </table></div>
     <% } %>

@@ -9,6 +9,8 @@ import { objectId, permit, requireUser, verifyPassword } from './security.js';
 import { guard } from './traffic.js';
 import { auditable, missingEntry, taxonomyLock, workspaceError } from './workspace-data.js';
 import { cloudMediaUsage, removeBrandingVersion } from './media.js';
+import { queueTenderDeletion, tenderDeletionStatus } from './tender-deletion.js';
+import { estimateIndexMaintenance, indexStorageDetails, latestIndexMaintenance, queueIndexMaintenance } from './index-maintenance.js';
 
 const path = '/admin/storage';
 const commandOptions = { timeoutMS: 8000 };
@@ -60,6 +62,7 @@ const collectionNames = new Map(Object.entries(groups).map(([key, group]) => [
   { label: group.title, group: key, hint: collectionHints[key] || '' },
 ]));
 for (const [name, label, hint, group] of [
+  ['importrows', 'Import rows', 'Temporary tender import review rows'],
   ['tenderFiles.files', 'Uploaded file metadata', 'Names and sizes for older files saved in MongoDB', 'documents'],
   ['tenderFiles.chunks', 'Uploaded file contents', 'Older tender files saved directly inside MongoDB', 'documents'],
   ['attachmentUploads', 'Upload staging records', 'Temporary file upload progress records'],
@@ -330,11 +333,84 @@ async function readCloudinaryStorage({ filter = 'all', q = '', page = 1, refresh
 
 export function storageRouter() {
   const router = Router();
-  const overview = async (res, status = 200, capacityError = '', capacitySaved = false) => {
+  router.use(path + '/unlock', ...superOnly, (req, res) => res.redirect(303, path));
+  router.use(path, ...superOnly);
+  router.get(path + '/indexes/:collection', ...superOnly, async (req, res) => {
+    const name = req.params.collection;
+    if (!collectionNames.has(name)) throw missingEntry();
+    const task = await latestIndexMaintenance(name);
+    let details = null;
+    try { details = await indexStorageDetails(name); } catch { /* Collection statistics may require additional privileges. */ }
+    let estimate = null;
+    if (!task || !['queued', 'running'].includes(task.status)) {
+      try { estimate = await estimateIndexMaintenance(name); }
+      catch { estimate = { error: 'MongoDB maintenance information is unavailable with this connection.' }; }
+    }
+    return res.page('storage-indexes', { title: 'Optimize indexes', name, label: collectionNames.get(name).label,
+      task, estimate, details, formatBytes, error: '' });
+  });
+  router.post(path + '/indexes/:collection', ...superOnly, guard('STAFF_WRITE'), async (req, res) => {
+    const name = req.params.collection;
+    if (!collectionNames.has(name)) throw missingEntry();
+    const actorFilter = { _id: req.user._id, role: 'superadmin', suspendedAt: null, verifiedAt: { $ne: null }, sessionVersion: req.user.sessionVersion };
+    const credentials = await User.findOne(actorFilter, '+passwordHash').lean();
+    if (req.body.confirm !== 'OPTIMIZE' || !await verifyPassword(typeof req.body.password === 'string' ? req.body.password : '', credentials?.passwordHash)) {
+      throw workspaceError(403, 'Enter OPTIMIZE and your current password.');
+    }
+    const estimate = await estimateIndexMaintenance(name);
+    if (estimate.error || !estimate.estimatedBytes) throw workspaceError(422, estimate.error || 'No reclaimable space was estimated.');
+    if (estimate.requiresForce && req.body.forcePrimary !== 'yes') throw workspaceError(422, 'Primary compaction requires explicit approval.');
+    try {
+      await auditable(req, 'storage.index-maintenance.queued', async session => {
+        if (!await User.exists({ ...actorFilter, passwordHash: credentials.passwordHash }).session(session)) throw workspaceError(403, 'Authorization changed.');
+        if (!await queueIndexMaintenance(name, req.user._id, estimate.estimatedBytes, req.body.forcePrimary === 'yes', session)) throw workspaceError(409, 'Maintenance is already running.');
+        return name;
+      });
+    } catch (error) {
+      if (error.code === 11000) throw workspaceError(409, 'Maintenance is already running.');
+      throw error;
+    }
+    return res.redirect(303, path + '/indexes/' + encodeURIComponent(name));
+  });
+  router.get(path + '/clean-import-rows', ...superOnly, async (req, res) => {
+    const count = await ImportRun.countDocuments({ streaming: true, status: 'complete', rowsCleanedAt: null });
+    return res.page('storage-clean-import-rows', { title: 'Clean completed import rows', count, error: '' });
+  });
+  router.post(path + '/clean-import-rows', ...superOnly, guard('STAFF_WRITE'), async (req, res) => {
+    const filter = { streaming: true, status: 'complete', rowsCleanedAt: null };
+    const actorFilter = { _id: req.user._id, role: 'superadmin', suspendedAt: null, verifiedAt: { $ne: null }, sessionVersion: req.user.sessionVersion };
+    const credentials = await User.findOne(actorFilter, '+passwordHash').lean();
+    if (req.body.confirm !== 'CLEAN' || !await verifyPassword(typeof req.body.password === 'string' ? req.body.password : '', credentials?.passwordHash)) {
+      return res.status(403).page('storage-clean-import-rows', { title: 'Clean completed import rows',
+        count: await ImportRun.countDocuments(filter), error: 'Enter CLEAN and your current password.' });
+    }
+    await auditable(req, 'storage.import-rows.cleanup-queued', async session => {
+      if (!await User.exists({ ...actorFilter, passwordHash: credentials.passwordHash }).session(session)) throw workspaceError(403, 'Authorization changed.');
+      const result = await ImportRun.updateMany(filter, { $set: { status: 'cleaning' }, $unset: { leaseOwner: 1, leaseUntil: 1 } }, { session });
+      return `${result.modifiedCount} completed imports`;
+    });
+    return res.redirect(303, path + '?cleanup=queued');
+  });
+  router.get(path + '/delete-all-tenders', ...superOnly, async (req, res) => {
+    return res.page('storage-delete-tenders', { title: 'Delete all tenders', task: await tenderDeletionStatus(), error: '' });
+  });
+  router.post(path + '/delete-all-tenders', ...superOnly, guard('STAFF_WRITE'), async (req, res) => {
+    const credentials = await User.findOne({ _id: req.user._id, role: 'superadmin', sessionVersion: req.user.sessionVersion }, '+passwordHash').lean();
+    if (req.body.confirm !== 'DELETE ALL' || !await verifyPassword(typeof req.body.password === 'string' ? req.body.password : '', credentials?.passwordHash)) {
+      return res.status(403).page('storage-delete-tenders', { title: 'Delete all tenders', task: await tenderDeletionStatus(), error: 'Enter DELETE ALL and your correct password.' });
+    }
+    await auditable(req, 'tender.delete-all.queued', async session => {
+      if (!await User.exists({ _id: req.user._id, role: 'superadmin', suspendedAt: null, sessionVersion: req.user.sessionVersion, passwordHash: credentials.passwordHash }).session(session)) throw workspaceError(403, 'Authorization changed.');
+      if (!await queueTenderDeletion(req.user._id, session)) throw workspaceError(409, 'A deletion is already running.');
+      return 'All existing tenders';
+    });
+    return res.redirect(303, path + '/delete-all-tenders');
+  });
+  const overview = async (res, status = 200, capacityError = '', capacitySaved = false, cleanupQueued = false) => {
     const [storage, cloudMedia] = await Promise.all([readStorage(), cloudMediaUsage()]);
-    return res.status(status).page('storage', { title: 'Storage', storage, cloudMedia, formatBytes, capacityError, capacitySaved, groupPath });
+    return res.status(status).page('storage', { title: 'Storage', storage, cloudMedia, formatBytes, capacityError, capacitySaved, cleanupQueued, groupPath });
   };
-  router.get(path, ...storageAccess, (req, res) => overview(res, 200, '', req.query.capacity === 'saved'));
+  router.get(path, ...storageAccess, (req, res) => overview(res, 200, '', req.query.capacity === 'saved', req.query.cleanup === 'queued'));
   router.get(path + '/measure/:collection', ...superOnly, async (req, res) => {
     const db = mongoose.connection.db;
     const name = req.params.collection;

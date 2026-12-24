@@ -162,6 +162,8 @@ export function createApp(config, options = {}) {
   });
   app.use((req, res, next) => {
     const richForm = req.method === 'POST' && /^\/admin\/(?:explore|services|sections|pricing|about)\/?$/i.test(req.path);
+    const bulkForm = req.method === 'POST' && /^\/admin\/(?:tenders|enquiries|storage\/data\/[a-z-]+)\/bulk-delete\/?$/i.test(req.path);
+    if (bulkForm) return express.urlencoded({ extended: false, limit: '1mb', parameterLimit: 10200 })(req, res, next);
     return express.urlencoded({ extended: false, limit: richForm ? '512kb' : '48kb', parameterLimit: richForm ? 5000 : 150 })(req, res, next);
   });
   const store = options.store || MongoStore.create({ client: mongoose.connection.getClient(), dbName: config.database,

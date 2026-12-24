@@ -364,7 +364,8 @@ export async function sendBrandStyles(req, res) {
   const seasonalRules = seasonalThemes.filter(theme => theme.key !== 'normal').map(({ key, colors }) => {
     const [background, card, accent] = colors;
     const variables = `--season-bg:${background};--season-card:${card};--season-accent:${accent}`;
-    return `.view-home:has(.seasonal-theme[data-season="${key}"]) #main,.seasonal-theme[data-season="${key}"],.seasonal-preview[data-season="${key}"]{${variables}}`;
+    return `.view-home:has(.seasonal-theme[data-season="${key}"]) #main,.seasonal-theme[data-season="${key}"],.seasonal-preview[data-season="${key}"]{${variables}}`
+      + `body[data-site-season="${key}"]{--color-paper:${background};--color-card:${card};--color-panel:${card};--color-accent:${accent};--color-accent-border:${accent};--color-btn-bg:${accent};--color-btn-border:${accent};--color-btn-text:#FFFFFF;--color-btn-hover-bg:${accent};--color-btn-hover-border:${accent}}`;
   }).join('');
   res.type('text/css').set('Cache-Control', 'no-cache').send(`:root{${[...brandVars, ...themeVars, ...gradientVars].join(';')}}${previews}${glassRules}${seasonalRules}`);
 }

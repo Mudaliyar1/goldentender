@@ -78,7 +78,15 @@
           <p role="status" class="muted" data-progress-label><%= run.status === 'committing' ? 'Importing' : 'Preparing preview' %>: <%= (run.processedRows || 0).toLocaleString('en-IN') %><% if (run.status === 'committing') { %> of <%= (run.totalRows || 0).toLocaleString('en-IN') %><% } %> rows</p>
         </div>
         <p class="muted">You can leave this page and return from import history.</p>
+        <form method="post" action="/admin/imports/<%= run._id %>/cancel">
+          <%- include('../partials/csrf') %><button class="button secondary danger-text" type="submit">Cancel import</button>
+        </form>
+        <p class="muted">Cancellation stops remaining rows. Tenders already committed will remain saved.</p>
         <noscript><a class="button secondary" href="/admin/imports/<%= run._id %>">Refresh progress</a></noscript>
+      <% } else if (run.streaming && ['cancelling', 'cancelled'].includes(run.status)) { %>
+        <h2><%= run.status === 'cancelled' ? 'Import cancelled' : 'Cancelling import' %></h2>
+        <p><%= (run.createdRows || 0).toLocaleString('en-IN') %> created and <%= (run.updatedRows || 0).toLocaleString('en-IN') %> updated before cancellation.</p>
+        <a class="button secondary" href="/admin/imports/<%= run._id %>">Refresh status</a>
       <% } else if (run.streaming && run.status === 'failed') { %>
         <h2>Import stopped</h2>
         <p class="form-error" role="alert"><%= run.error || 'Import processing failed.' %></p>

@@ -198,7 +198,7 @@
   </section>
   <% } else if (tab === 'seasonal') { %>
     <section class="workspace-panel settings-block">
-      <div class="branding-section-heading"><div><h2>Seasonal themes</h2><p class="muted">Choose a festival edition for the entire homepage, including its cards and sections. Other pages keep their existing styles. Select classic to restore the original homepage.</p></div></div>
+        <div class="branding-section-heading"><div><h2>Seasonal themes</h2><p class="muted">Apply festival colors across the public website, with animated decorations on the homepage. Select classic to restore your configured theme colors.</p></div></div>
       <form action="/admin/settings/seasonal" method="post" class="seasonal-editor">
         <%- include('../partials/csrf') %>
         <input type="hidden" name="revision" value="<%= values.revision %>">

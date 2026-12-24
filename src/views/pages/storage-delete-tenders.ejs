@@ -1,0 +1,16 @@
+<div class="workspace-page">
+  <header class="workspace-header"><h1>Delete all tenders</h1><a class="button secondary" href="/admin/storage">Back to storage</a></header>
+  <section class="workspace-panel">
+    <% if (task) { %><p role="status">Deletion status: <strong><%= task.status %></strong> · <%= task.deleted.toLocaleString('en-IN') %> tenders deleted</p><a class="button secondary" href="/admin/storage/delete-all-tenders">Refresh progress</a><% } %>
+    <p>This permanently deletes all existing tender records, their saved links and associated attachments. New tenders created after the request are excluded. The background worker processes 50 at a time.</p>
+    <% if (error) { %><p class="form-error" role="alert"><%= error %></p><% } %>
+    <% if (!task || !['queued', 'running'].includes(task.status)) { %>
+      <form method="post" action="/admin/storage/delete-all-tenders" class="stack-form">
+        <%- include('../partials/csrf') %>
+        <label>Type DELETE ALL <input name="confirm" required autocomplete="off"></label>
+        <label>Super Admin password <input type="password" name="password" autocomplete="current-password" required></label>
+        <button class="button danger-text" type="submit">Confirm permanent deletion</button>
+      </form>
+    <% } else { %><p class="muted">Keep the background worker running to finish deletion.</p><% } %>
+  </section>
+</div>
