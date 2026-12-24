@@ -1,0 +1,20 @@
+<div class="shell page-space">
+  <%- include('../partials/breadcrumbs') %>
+  <section class="notification-settings">
+    <h1>Mobile notifications</h1>
+    <p>Choose whether this browser receives tender updates from Golden Tender. You can change this setting anytime.</p>
+    <% if (pushReady) { %>
+      <div class="push-account" data-push-account data-public-key="<%= pushPublicKey %>" data-csrf="<%= formToken() %>">
+        <p data-push-account-status role="status">Checking this device’s notification settings…</p>
+        <div class="account-action-links">
+          <button class="button" type="button" data-push-account-enable hidden>Enable notifications</button>
+          <button class="button secondary" type="button" data-push-account-disable hidden>Disable notifications</button>
+        </div>
+        <noscript><p>Enable JavaScript to manage browser notifications.</p></noscript>
+      </div>
+    <% } else { %>
+      <p role="status">Mobile notifications are currently unavailable. Please check back later.</p>
+    <% } %>
+    <p class="push-account-help">On iPhone or iPad, add this website to your Home Screen and open it there to enable notifications. Browser permission is required.</p>
+  </section>
+</div>

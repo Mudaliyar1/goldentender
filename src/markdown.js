@@ -55,7 +55,7 @@ const isTableRow = (line) => /^\|.*\|$/.test(line.trim());
 const isTableSeparator = (line) => /^\|(?:\s*:?-{2,}:?\s*\|)+\s*$/.test(line.trim());
 const splitCells = (line) => line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((cell) => cell.trim());
 
-export function renderMarkdown(source) {
+export function renderMarkdown(source, { headings } = {}) {
   const input = String(source ?? '').replace(/\r\n?/g, '\n').trim();
   if (!input) return '';
   const lines = input.split('\n');
@@ -91,7 +91,13 @@ export function renderMarkdown(source) {
     const heading = trimmed.match(/^(#{1,4})\s+(.+)$/);
     if (heading) {
       const level = Math.min(5, heading[1].length + 1);
-      html.push(`<h${level}>${renderInline(heading[2].trim())}</h${level}>`);
+      let anchor = '';
+      if (Array.isArray(headings) && level === 2) {
+        const id = `policy-section-${headings.length + 1}`;
+        headings.push({ id, title: markdownToPlainText(heading[2]) });
+        anchor = ` id="${id}"`;
+      }
+      html.push(`<h${level}${anchor}>${renderInline(heading[2].trim())}</h${level}>`);
       index += 1;
       continue;
     }

@@ -27,6 +27,29 @@ import { csrfToken, password, testDatabase, testUser } from './harness.js';
 let runtime;
 before(async () => { runtime = await testDatabase(); });
 after(async () => { await runtime?.shutdown(); });
+
+test('legal pages share navigation and DPDP section links', async () => {
+  const app = createApp(runtime.config, { store: new MemoryStore() });
+  const slugs = ['privacy', 'terms', 'disclaimer', 'refund-policy', 'dpdp-policy'];
+  for (const slug of slugs) {
+    const page = await request(app).get('/' + slug).expect(200);
+    assert.match(page.text, /class="policy-document"/);
+    assert.match(page.text, /aria-label="Legal policies"/);
+    assert.match(page.text, new RegExp(`href="/${slug}" aria-current="page"`));
+  }
+  const dpdp = await request(app).get('/dpdp-policy').expect(200);
+  assert.match(dpdp.text, /href="#policy-guide-4"/);
+  assert.match(dpdp.text, /id="policy-guide-4"/);
+});
+
+test('notification settings remain discoverable when push is unconfigured', async () => {
+  const app = createApp({ ...runtime.config, push: null }, { store: new MemoryStore() });
+  const home = await request(app).get('/').expect(200);
+  assert.match(home.text, /href="\/notifications"/);
+  const settings = await request(app).get('/notifications').expect(200);
+  assert.match(settings.text, /Mobile notifications are currently unavailable/);
+  assert.doesNotMatch(settings.text, /data-push-account-enable/);
+});
 const fixture = (name) => fileURLToPath(new URL(`./fixtures/${name}`, import.meta.url));
 
 async function login(agent, email, pass = password) {

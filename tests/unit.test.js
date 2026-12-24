@@ -8,6 +8,18 @@ import { buildTablePdf } from '../src/pdf.js';
 import { buildCsv, buildMultiSheetXlsx, buildXlsx } from '../src/workbook.js';
 import { geoMeta, safeJsonLd } from '../src/seo.js';
 import { markdownToPlainText, renderMarkdown } from '../src/markdown.js';
+
+test('policy Markdown exposes safe, unique section links without changing ordinary rendering', () => {
+  const headings = [];
+  const source = '# **Data** use\n\nText\n\n## Details\n\n# **Data** use';
+  const html = renderMarkdown(source, { headings });
+  assert.deepEqual(headings, [
+    { id: 'policy-section-1', title: 'Data use' },
+    { id: 'policy-section-2', title: 'Data use' },
+  ]);
+  assert.match(html, /<h2 id="policy-section-1"><strong>Data<\/strong> use<\/h2>/);
+  assert.doesNotMatch(renderMarkdown(source), /policy-section-/);
+});
 import { equalText, hashPassword, seal, unseal, verifyPassword } from '../src/security.js';
 import { clean, formatDate, formatDateTimeInput, monthCutoff, parseTender, readFilters, searchUrl, tenderQuery } from '../src/tenders.js';
 

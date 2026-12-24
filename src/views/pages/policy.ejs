@@ -1,0 +1,48 @@
+<div class="shell policy-page">
+  <%- include('../partials/breadcrumbs') %>
+  <header class="policy-hero">
+    <p class="policy-eyebrow">Legal &amp; policies</p>
+    <h1><%= pageHeading %></h1>
+    <% if (updatedAt) { %>
+      <p class="policy-updated">Last updated <time datetime="<%= new Date(updatedAt).toISOString() %>"><%= new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Kolkata' }).format(new Date(updatedAt)) %></time></p>
+    <% } %>
+  </header>
+  <div class="policy-layout">
+    <aside class="policy-sidebar">
+      <nav aria-label="Legal policies" class="policy-nav">
+        <h2>Policies</h2>
+        <% for (const page of policyPages) { %>
+          <a href="/<%= page.slug %>" <%- page.slug === pageSlug ? 'aria-current="page"' : '' %>><%= page.label %></a>
+        <% } %>
+      </nav>
+      <% if (policyHeadings.length) { %>
+        <nav aria-label="On this page" class="policy-nav policy-toc">
+          <h2>On this page</h2>
+          <% for (const heading of policyHeadings) { %>
+            <a href="#<%= heading.id %>"><%= heading.title %></a>
+          <% } %>
+        </nav>
+      <% } %>
+    </aside>
+    <article class="policy-document" aria-label="<%= pageHeading %>">
+      <% if (bodyHtml) { %>
+        <div class="markdown-body policy-prose"><%- bodyHtml %></div>
+      <% } else { %>
+        <p class="preserve policy-intro"><%= body %></p>
+      <% } %>
+      <% for (const [index, guide] of guides.entries()) { %>
+        <section class="policy-section" aria-labelledby="policy-guide-<%= index + 1 %>">
+          <h2 id="policy-guide-<%= index + 1 %>"><%= guide.title %></h2>
+          <p><%= guide.text %></p>
+          <% if (guide.href) { %><a class="policy-text-link" href="<%= guide.href %>"><%= callbackActionLabel(guide.link) %> <span aria-hidden="true">→</span></a><% } %>
+        </section>
+      <% } %>
+      <%- include('../partials/content-media') %>
+      <footer class="policy-contact">
+        <h2>Questions about this policy?</h2>
+        <p>Get in touch with the Golden Tender team.</p>
+        <a class="button secondary" href="/contact">Contact us <span aria-hidden="true">→</span></a>
+      </footer>
+    </article>
+  </div>
+</div>

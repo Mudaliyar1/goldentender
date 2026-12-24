@@ -3,7 +3,7 @@
 <%- include('partials/head') %>
 <body class="view-<%= view %>" data-site-season="<%= site.seasonalTheme || 'normal' %>"<% if (user && profile && view !== 'maintenance') { %> data-attendance-csrf="<%= formToken() %>"<% } %>>
   <a class="skip" href="#main">Skip to content</a>
-  <% if (pushPublicKey && view !== 'maintenance' && statusCode < 500) { %>
+  <% if (pushPublicKey && view !== 'maintenance' && view !== 'notifications' && statusCode < 500) { %>
     <aside class="push-banner" data-push-banner data-public-key="<%= pushPublicKey %>" data-csrf="<%= formToken() %>" hidden aria-label="Mobile notifications">
       <div class="shell">
        <div class="push-banner-inner">
@@ -46,7 +46,7 @@
         <a class="wordmark" href="/" aria-label="<%= site.siteName %> home"><%- include('partials/site-name') %></a>
         <% if (site.tagline) { %><p><%= site.tagline %></p><% } %>
         <%- include('partials/company-contact') %>
-        <% if (pushPublicKey && view !== 'maintenance') { %><button class="text-button" type="button" data-push-manage>Manage mobile notifications</button><% } %>
+        <% if (view !== 'maintenance') { %><a class="text-button" href="/notifications">Manage mobile notifications</a><% } %>
       </div>
       <% if (view !== 'maintenance') { %><nav aria-label="Support"><h2>Company &amp; support</h2>
         <a href="/about">About</a>

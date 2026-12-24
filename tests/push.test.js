@@ -28,6 +28,10 @@ test('guest subscription, super admin queue and worker processing', async () => 
     const guest = request.agent(app);
     const home = await guest.get('/').expect(200);
     assert.match(home.text, /data-push-banner/);
+    assert.match(home.text, /href="\/notifications"/);
+    const settings = await guest.get('/notifications').expect(200);
+    assert.match(settings.text, /data-push-account-enable/);
+    assert.doesNotMatch(settings.text, /data-push-banner/);
     const csrf = csrfToken(home.text);
     const ecdh = createECDH('prime256v1');
     const sub = { endpoint: 'https://fcm.googleapis.com/fcm/send/test-device',

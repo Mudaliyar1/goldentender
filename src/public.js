@@ -28,6 +28,13 @@ const contentDefaults = {
   help: 'Learn how to find a tender, read its notice and check the official submission details.',
   'dpdp-policy': 'This Digital Personal Data Protection (DPDP) Act Policy explains how Golden Tender collects, uses, stores, protects, and deletes personal data in compliance with India’s Digital Personal Data Protection Act, 2023 and applicable rules.',
 };
+const policyPages = [
+  { slug: 'privacy', label: 'Privacy policy' },
+  { slug: 'terms', label: 'Terms of use' },
+  { slug: 'disclaimer', label: 'Disclaimer' },
+  { slug: 'refund-policy', label: 'Refund policy' },
+  { slug: 'dpdp-policy', label: 'DPDP Act policy' },
+];
 const guides = [
   { title: 'What is a tender?', text: 'A tender is an official invitation from a government department or organisation asking businesses to submit bids to supply goods, services or construction work.', href: '/tenders', link: 'Search published tenders' },
   { title: 'What is EMD?', text: 'EMD (Earnest Money Deposit) is an amount bidders deposit to show they are serious. It is usually returned to unsuccessful bidders after the tender is decided.' },
@@ -177,6 +184,15 @@ async function searchOptions(scope, active = {}) {
 
 export function publicRouter(config) {
   const router = Router();
+  router.get('/notifications', (_req, res) => res.page('notifications', {
+    title: 'Mobile notifications',
+    section: 'notifications',
+    canonical: '/notifications',
+    index: false,
+    description: 'Manage notifications for this browser and device.',
+    pushReady: Boolean(config.push),
+    breadcrumbs: [homeCrumb, { href: '/notifications', name: 'Notifications' }],
+  }));
   const visibility = (now = new Date()) => config.production ? seoScope(now) : publicScope(now);
   const seo = createSeo(config, [...Object.keys(contentTitles), 'services', 'about']);
   const indexed = (req) => !req.query || Object.keys(req.query).length === 0;
@@ -410,13 +426,15 @@ export function publicRouter(config) {
       ]);
       const body = content?.body || contentDefaults[slug] || 'This policy is awaiting approval and publication.';
       const useMarkdown = Boolean(content?.body) && content?.format !== 'text';
-      const bodyHtml = useMarkdown ? renderMarkdown(body) : '';
+      const isPolicy = policyPages.some((page) => page.slug === slug);
+      const policyHeadings = [];
+      const bodyHtml = useMarkdown ? renderMarkdown(body, isPolicy ? { headings: policyHeadings } : undefined) : '';
       const media = content?.media || [];
       const sections = slug === 'help' ? (liveFaq?.items || guides) : (contentSections[slug] || []);
       const pageHeading = content?.title || defaultTitle;
       const seoTitle = content?.seoTitle || pageHeading;
       const description = content?.seoDescription || markdownToPlainText(body).slice(0, 160);
-      res.page(slug === 'help' ? 'help' : 'content', {
+      res.page(isPolicy ? 'policy' : slug === 'help' ? 'help' : 'content', {
         title: seoTitle,
         pageHeading,
         index: indexed(req) && Boolean(content || contentDefaults[slug]),
@@ -427,6 +445,11 @@ export function publicRouter(config) {
         body,
         bodyHtml,
         pageSlug: slug,
+        ...(isPolicy ? {
+          policyPages,
+          policyHeadings: [...policyHeadings, ...sections.map((section, index) => ({ id: `policy-guide-${index + 1}`, title: section.title }))],
+          updatedAt: content?.updatedAt || null,
+        } : {}),
         pageImages: media.filter((item) => item.kind === 'image' && !body.includes(`/page-media/${slug}/${item._id}`)),
         pageDocuments: media.filter((item) => item.kind === 'document'),
         formatAttachmentSize,
