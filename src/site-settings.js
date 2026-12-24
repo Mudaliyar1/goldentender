@@ -32,6 +32,7 @@ export const siteDefaults = Object.freeze({
   instagram: '', facebook: '', twitter: '', linkedin: '', youtube: '',
   maintenance: false, maintenanceMessage: 'We’re carrying out scheduled maintenance. Please check back shortly.',
   attachmentLimit: 10, attachmentMaxMb: 2, attachmentSizeUnit: 'MB',
+  importMaxMb: 100, importMaxRows: 100000,
   closingSoonValue: 48, closingSoonUnit: 'hours', closingSoonMs: 48 * 3_600_000, closingSoonLabel: '48 hours',
   mfaRequired: false,
   logoVersion: '', wordmarkVersion: '', wordmarkMode: 'text', revision: 0,
@@ -187,7 +188,7 @@ export const siteSections = [
 const editable = [...siteSections.flatMap((group) => group.fields), ['maintenanceMessage', 'Maintenance message', 600]];
 const settingTabs = [
   ['brand', 'Brand and search'], ['logo', 'Website logo'], ['theme', 'Theme & fonts'], ['seasonal', 'Seasonal themes'], ['gradients', 'Gradients'], ['contact', 'Company and contact'],
-  ['social', 'Social profiles'], ['maintenance', 'Maintenance'], ['closing', 'Closing soon'], ['security', 'Security'], ['uploads', 'Tender uploads'],
+  ['social', 'Social profiles'], ['maintenance', 'Maintenance'], ['closing', 'Closing soon'], ['security', 'Security'], ['uploads', 'Tender uploads'], ['imports', 'Import limits'],
 ];
 const closingSoonMultipliers = { minutes: 60_000, hours: 3_600_000, days: 86_400_000 };
 export function resolveClosingSoon(settings) {
@@ -289,6 +290,8 @@ function buildGoogleMapEmbedUrl(mapUrl, address) {
 export async function readSite() {
   const record = await SiteSettings.findById(id, [...Object.keys(siteDefaults), 'gradientVersionSelections'].join(' ')).lean();
   const settings = { ...siteDefaults, ...record };
+  if (!Number.isInteger(settings.importMaxMb) || settings.importMaxMb < 1 || settings.importMaxMb > 1024) settings.importMaxMb = siteDefaults.importMaxMb;
+  if (!Number.isInteger(settings.importMaxRows) || settings.importMaxRows < 1 || settings.importMaxRows > 1000000) settings.importMaxRows = siteDefaults.importMaxRows;
   if (settings.wordmarkMode !== 'image' || !settings.wordmarkVersion) settings.wordmarkMode = 'text';
   for (const [key, , min, max] of brandDimensions) {
     if (!Number.isInteger(settings[key]) || settings[key] < min || settings[key] > max) settings[key] = siteDefaults[key];
@@ -453,7 +456,7 @@ async function brandImageSnapshot(record) {
 export function registerSiteSettings(router) {
   const access = permit('settings');
   const render = async (res, values = res.locals.site, errors = {}, status = 200, saved = '', tab = 'brand') => {
-    const tabs = settingTabs.filter(([key]) => res.locals.user.role === 'superadmin' || !['closing', 'security', 'uploads', 'gradients', 'seasonal'].includes(key));
+    const tabs = settingTabs.filter(([key]) => res.locals.user.role === 'superadmin' || !['closing', 'security', 'uploads', 'imports', 'gradients', 'seasonal'].includes(key));
     if (!tabs.some(([key]) => key === tab)) return res.status(403).page('message', { title: 'Access denied', message: 'This setting is restricted.' });
     const [brandVersions, themeVersions, gradientVersions] = await Promise.all([
       tab === 'logo' ? BrandingVersion.find({}, 'number name createdAt settings.siteName settings.wordmarkMode settings.showSiteName logoVersion wordmarkVersion').sort({ number: -1 }).lean() : Promise.resolve([]),
@@ -483,6 +486,18 @@ export function registerSiteSettings(router) {
   };
   const superAdmin = (req, res, next) => req.user.role === 'superadmin' ? next()
     : res.status(403).page('message', { title: 'Access denied', message: 'Only super administrators can change this setting.' });
+  router.post('/settings/import-limits', access, superAdmin, guard('STAFF_WRITE'), async (req, res) => {
+    const mb = /^\d+$/.test(req.body.importMaxMb || '') ? Number(req.body.importMaxMb) : 0;
+    const rows = /^\d+$/.test(req.body.importMaxRows || '') ? Number(req.body.importMaxRows) : 0;
+    if (!Number.isSafeInteger(mb) || mb < 1 || mb > 1024 || !Number.isSafeInteger(rows) || rows < 1 || rows > 1000000) {
+      return render(res, { ...res.locals.site, ...req.body }, { importLimits: 'Enter 1–1,024 MB and 1–1,000,000 rows.' }, 422, '', 'imports');
+    }
+    await auditable(req, 'site.import-limits.updated', async session => {
+      await SiteSettings.updateOne({ _id: id }, { $set: { importMaxMb: mb, importMaxRows: rows }, $inc: { revision: 1 } }, { upsert: true, session });
+      return id;
+    });
+    res.redirect(303, route + '?tab=imports&saved=import-limits');
+  });
   router.post('/settings/two-factor', access, superAdmin, guard('STAFF_WRITE'), async (req, res) => {
     if (!['enable', 'disable'].includes(req.body.action)) throw workspaceError(422, 'Choose a two-factor authentication setting.');
     const enabled = req.body.action === 'enable';
@@ -551,6 +566,7 @@ export function registerSiteSettings(router) {
       : req.query.saved === 'gradients-reset' ? 'Default card and hero backgrounds restored.'
       : req.query.saved === 'logo' ? 'Logo settings saved.' : req.query.saved === 'details' ? 'Website settings saved.'
       : req.query.saved === 'closing' ? 'Closing soon window saved.'
+      : req.query.saved === 'import-limits' ? 'Import limits saved.'
       : req.query.saved === 'two-factor' ? 'Two-factor authentication settings saved.' : req.query.saved === 'attachments' ? 'Tender upload limits saved.' : '',
     req.query.tab || 'brand'));
   router.post('/settings', access, guard('STAFF_WRITE'), async (req, res) => {

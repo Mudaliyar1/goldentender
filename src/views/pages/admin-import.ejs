@@ -16,10 +16,11 @@
   <% if (!run) { %>
     <section class="workspace-panel">
       <h2>Upload Excel or CSV</h2>
-      <p class="prose-copy">Download the Excel (.xlsx) or CSV structure, fill in up to 1,000 tender rows (up to 2 MB), and upload here to preview and import them in bulk.</p>
-      <form method="post" action="/admin/imports" enctype="multipart/form-data" class="stack-form reading">
+      <p class="prose-copy">Upload up to <%= importLimits.rows.toLocaleString('en-IN') %> tender rows and <%= importLimits.mb.toLocaleString('en-IN') %> MB. Large files are processed in batches.</p>
+      <form method="post" action="/admin/imports" enctype="multipart/form-data" class="stack-form reading" data-import-upload data-max-bytes="<%= importLimits.mb * 1024 ** 2 %>">
         <%- include('../partials/csrf') %>
         <label><span>Tender import file (.xlsx or .csv)</span><input type="file" name="file" accept=".csv,.xlsx" required></label>
+        <div data-upload-progress hidden><progress max="100" value="0" aria-label="File upload progress"></progress><p class="muted" role="status" data-upload-label></p></div>
         <div><button class="button" type="submit">Preview rows</button></div>
       </form>
     </section>
@@ -70,7 +71,25 @@
     </section>
   <% } else { %>
     <section class="workspace-panel">
+      <% if (run.streaming && ['queued', 'processing', 'committing'].includes(run.status)) { %>
+        <h2>Import progress</h2>
+        <div data-import-progress data-url="/admin/imports/<%= run._id %>/progress">
+          <progress max="<%= run.totalRows || 1 %>" <% if (run.status === 'committing') { %>value="<%= run.processedRows || 0 %>"<% } %> aria-label="Tender import progress"></progress>
+          <p role="status" class="muted" data-progress-label><%= run.status === 'committing' ? 'Importing' : 'Preparing preview' %>: <%= (run.processedRows || 0).toLocaleString('en-IN') %><% if (run.status === 'committing') { %> of <%= (run.totalRows || 0).toLocaleString('en-IN') %><% } %> rows</p>
+        </div>
+        <p class="muted">You can leave this page and return from import history.</p>
+        <noscript><a class="button secondary" href="/admin/imports/<%= run._id %>">Refresh progress</a></noscript>
+      <% } else if (run.streaming && run.status === 'failed') { %>
+        <h2>Import stopped</h2>
+        <p class="form-error" role="alert"><%= run.error || 'Import processing failed.' %></p>
+        <% if (run.failedPhase === 'commit') { %>
+          <p class="muted"><%= (run.processedRows || 0).toLocaleString('en-IN') %> rows were processed before the interruption. Retrying resumes the remaining rows.</p>
+          <form method="post" action="/admin/imports/<%= run._id %>/retry"><%- include('../partials/csrf') %><button class="button" type="submit">Resume import</button></form>
+        <% } else { %><a class="button secondary" href="/admin/imports">Upload another file</a><% } %>
+      <% } else { %>
       <h2><%= run.status === 'preview' ? 'Preview and review' : 'Import outcome' %></h2>
+      <% if (run.streaming) { %><p class="muted"><%= (run.totalRows || 0).toLocaleString('en-IN') %> tender rows</p><% } %>
+      <% if (run.streaming && run.status === 'complete') { %><p class="muted"><%= (run.createdRows || 0).toLocaleString('en-IN') %> created · <%= (run.updatedRows || 0).toLocaleString('en-IN') %> updated</p><% } %>
       <%- include('../partials/workspace-filters') %>
       <% if (!run.rows.length) { %><p class="empty">No rows match these filters.</p><% } %>
       <% if (run.status === 'preview' && workspaceFilters.count) { %><p class="muted">Filters change the rows shown here. Committing still processes all new rows and selected corrections.</p><% } %>
@@ -113,6 +132,7 @@
         <% } %>
       </form>
       <%- include('../partials/workspace-pagination') %>
+      <% } %>
     </section>
   <% } %>
 </div>

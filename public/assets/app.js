@@ -1,3 +1,65 @@
+const importUploadForm = document.querySelector('[data-import-upload]');
+if (importUploadForm) {
+  const file = importUploadForm.querySelector('input[type="file"]');
+  const box = importUploadForm.querySelector('[data-upload-progress]');
+  const bar = box.querySelector('progress');
+  const label = box.querySelector('[data-upload-label]');
+  const button = importUploadForm.querySelector('button[type="submit"]');
+  importUploadForm.addEventListener('submit', event => {
+    if (!file.files.length) return;
+    event.preventDefault();
+    box.hidden = false;
+    if (file.files[0].size > Number(importUploadForm.dataset.maxBytes)) {
+      label.textContent = 'This file exceeds the configured upload size.';
+      return;
+    }
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', importUploadForm.action);
+    button.disabled = true;
+    xhr.upload.addEventListener('progress', e => {
+      if (!e.lengthComputable) { bar.removeAttribute('value'); label.textContent = 'Uploading file…'; return; }
+      bar.value = Math.round(e.loaded * 100 / e.total);
+      label.textContent = 'Uploading file: ' + bar.value + '%';
+    });
+    xhr.upload.addEventListener('load', () => { bar.removeAttribute('value'); label.textContent = 'Queuing import…'; });
+    const failed = () => { button.disabled = false; label.textContent = 'Upload failed. Check the file and limits, then try again.'; bar.value = 0; };
+    xhr.addEventListener('error', failed);
+    xhr.addEventListener('load', () => {
+      if (xhr.status >= 200 && xhr.status < 300 && /^\/admin\/imports\/[a-f0-9]{24}$/i.test(new URL(xhr.responseURL).pathname)) {
+        window.location.assign(xhr.responseURL);
+      } else failed();
+    });
+    xhr.send(new FormData(importUploadForm));
+  });
+}
+
+const importProgress = document.querySelector('[data-import-progress]');
+if (importProgress) {
+  const bar = importProgress.querySelector('progress');
+  const label = importProgress.querySelector('[data-progress-label]');
+  const format = n => Number(n || 0).toLocaleString('en-IN');
+  const refresh = async () => {
+    try {
+      const response = await fetch(importProgress.dataset.url, { cache: 'no-store', headers: { 'x-attendance-refresh': '1' } });
+      if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) throw new Error('Progress unavailable');
+      const run = await response.json();
+      if (!['queued', 'processing', 'committing'].includes(run.status)) { window.location.reload(); return; }
+      if (run.status === 'committing' && run.totalRows) {
+        bar.max = run.totalRows; bar.value = run.processedRows || 0;
+        label.textContent = 'Processing: ' + format(run.processedRows) + ' of ' + format(run.totalRows) + ' rows (' + Math.round(bar.value * 100 / bar.max) + '%). Created: ' + format(run.createdRows) + ', updated: ' + format(run.updatedRows) + '.';
+      } else {
+        bar.removeAttribute('value');
+        label.textContent = run.status === 'queued' ? 'Waiting for import worker…' : 'Preparing preview: ' + format(run.processedRows) + ' rows read';
+      }
+      window.setTimeout(refresh, 2000);
+    } catch {
+      label.textContent = 'Progress temporarily unavailable. Retrying…';
+      window.setTimeout(refresh, 5000);
+    }
+  };
+  void refresh();
+}
+
 const homeSearch = document.querySelector('[data-home-search]');
 if (homeSearch) {
   homeSearch.addEventListener('formdata', ({ formData }) => {

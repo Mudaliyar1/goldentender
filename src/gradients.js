@@ -1,5 +1,6 @@
 export const cleanCardColors = {
   'tender-card': '#FFFFFF', 'tender-summary': '#F2F3F5',
+  'tender-card-details': '#F2F3F5', 'closing-soon-details': '#FFFFFF',
   testimonial: '#FFFFFF', 'pricing-card': '#FFFFFF',
   'service-card': '#FFFFFF', 'info-card': '#FFFFFF', 'home-stats': '#FFFFFF',
 };
@@ -33,6 +34,8 @@ export const gradientGroups = [
   definition('content-hero', 'Information page hero', 'Published information and policy page titles.', '#FFFFFF', '#FFEBBF'),
   definition('tender-card', 'Tender cards', 'Tender listing titles and the tender detail header.', '#FFFFFF', '#F8F9FA'),
   definition('closing-soon', 'Closing soon cards', 'Tender cards with an approaching deadline.', '#FFFFFF', '#F8F9FA'),
+  definition('tender-card-details', 'Tender card details', 'Location, value, closing date and View details on regular tender cards.', '#F5F6F8', '#ECEFF2', 110),
+  definition('closing-soon-details', 'Closing soon card details', 'Location, value, countdown and View details on closing soon cards.', '#FFFFFF', '#F8F9FA'),
   definition('tender-summary', 'Tender summary strip', 'Tender value, location and closing dates.', '#F5F6F8', '#ECEFF2', 110),
   definition('testimonial', 'Testimonials', 'Customer testimonial cards.', '#FFFFFF', '#F3F5F7'),
   definition('pricing-card', 'Pricing packages', 'Public and staff pricing package cards.', '#FFFFFF', '#F3F5F7'),
@@ -66,7 +69,8 @@ const centerY = type => type === 'halo' ? 115 : 50;
 
 export function resolveGradients(stored = {}) {
   return Object.fromEntries(gradientGroups.map(({ key, defaults }) => {
-    const value = stored?.[key] ?? (key === 'home-stats' ? stored?.['info-card'] : undefined);
+    const previousSurface = { 'home-stats': 'info-card', 'tender-card-details': 'tender-summary', 'closing-soon-details': 'closing-soon' }[key];
+    const value = stored?.[key] ?? (previousSurface ? stored?.[previousSurface] : undefined);
     return [key, {
       type: types.includes(value?.type) ? value.type : defaults.type,
       start: hex(value?.start) || defaults.start,
@@ -138,8 +142,10 @@ export const glassSurfaceSelectors = {
   'tender-hero': '.notice-header',
   'content-hero': '.public-content-hero',
   'tender-card': '.tender-card-content',
-  'closing-soon': '.tender-card.is-closing-soon',
-  'tender-summary': '.tender-card, .notice-summary-strip',
+  'closing-soon': '.tender-card.is-closing-soon .tender-card-content',
+  'tender-card-details': '.tender-card:not(.is-closing-soon) .tender-card-data',
+  'closing-soon-details': '.tender-card.is-closing-soon .tender-card-data',
+  'tender-summary': '.notice-summary-strip',
   testimonial: '.home-testimonial',
   'pricing-card': '.pricing-card',
   'service-card': '.about-mission-card, .about-offer-card, .service-card',

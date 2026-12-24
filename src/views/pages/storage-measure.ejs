@@ -1,0 +1,21 @@
+<div class="workspace-page storage-page">
+  <header class="workspace-header">
+    <div><h1>Record size measurement</h1><p class="muted"><%= label %> · <%= name %></p></div>
+    <a class="button secondary" href="/admin/storage">Back to database storage</a>
+  </header>
+  <section class="workspace-panel">
+    <% if (measurementError) { %>
+      <p class="notice" role="status"><%= measurementError %></p>
+      <a class="button secondary" href="/admin/storage/measure/<%= encodeURIComponent(name) %>">Try again</a>
+    <% } else if (measurement) { %>
+      <h2>Measured document sizes</h2>
+      <dl class="storage-metrics metric-grid">
+        <div class="metric-card"><dt>Documents</dt><dd><%= measurement.count.toLocaleString('en-IN') %></dd></div>
+        <div class="metric-card"><dt>Average per document</dt><dd><%= formatBytes(measurement.count ? measurement.total / measurement.count : null) %></dd><% if (measurement.count) { %><small><%= (measurement.total / measurement.count).toLocaleString('en-IN', { maximumFractionDigits: 2 }) %> bytes average</small><% } %></div>
+        <div class="metric-card"><dt>All document data</dt><dd><%= formatBytes(measurement.total) %></dd><small><%= measurement.total.toLocaleString('en-IN') %> bytes</small></div>
+        <div class="metric-card"><dt>Smallest / largest</dt><dd><%= formatBytes(measurement.min) %> / <%= formatBytes(measurement.max) %></dd><small><%= measurement.count ? `${measurement.min} / ${measurement.max} bytes` : 'No documents' %></small></div>
+      </dl>
+      <p class="storage-explainer">Measured using the BSON size of every document in this collection. These figures exclude indexes, compression and external files. Individual record sizes can vary. The average is calculated from the measured total.</p>
+    <% } %>
+  </section>
+</div>

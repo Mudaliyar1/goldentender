@@ -29,6 +29,7 @@ tenderSchema.index({ title: 'text', publicReference: 'text', authority: 'text', 
 });
 tenderSchema.index({ reference: 1 });
 tenderSchema.index({ referenceKey: 1 });
+tenderSchema.index({ title: 1, authority: 1 }, { name: 'import_title_authority' });
 tenderSchema.index({ publicReference: 1 }, { name: 'public_reference_lookup', sparse: true });
 tenderSchema.index({ publicReferenceHistory: 1 });
 tenderSchema.index({ referencePeriod: 1, referenceSequence: 1 }, {

@@ -141,7 +141,8 @@ export const tenderCategoryControls = [
   sortControl({ count: 'Most used', name: 'Name A–Z' }),
 ];
 export const importControls = [
-  keyword(['name'], 'q', 'Filename'), choice('status', 'Import status', { preview: 'Preview', complete: 'Complete' }),
+  keyword(['name'], 'q', 'Filename'), choice('status', 'Import status', { queued: 'Queued', processing: 'Preparing',
+    preview: 'Preview', committing: 'Importing', complete: 'Complete', failed: 'Failed' }),
   ...dates('createdAt', 'Uploaded'), sortControl({ ...sortModes, name: 'Filename A–Z' }),
 ];
 export const importRowControls = [

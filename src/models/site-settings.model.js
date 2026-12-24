@@ -6,6 +6,7 @@ export const SiteSettings = model('SiteSettings', {
   instagram: String, facebook: String, twitter: String, linkedin: String, youtube: String,
   maintenance: Boolean, maintenanceMessage: String,
   attachmentLimit: Number, attachmentMaxMb: Number, attachmentSizeUnit: String,
+  importMaxMb: Number, importMaxRows: Number,
   mfaRequired: Boolean, storageCapacityMiB: Number, cloudStorageCapacityGiB: Number,
   closingSoonValue: Number, closingSoonUnit: String,
   logoVersion: String, logoBytes: { type: Buffer, select: false }, logoMedia: ref('MediaAsset', false),

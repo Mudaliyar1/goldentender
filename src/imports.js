@@ -3,7 +3,7 @@ import { Worker } from 'node:worker_threads';
 import mongoose from 'mongoose';
 import { parse } from 'csv-parse/sync';
 import yauzl from 'yauzl';
-import { Audit, ImportRun, Tender } from './db.js';
+import { Audit, ImportRow, ImportRun, Tender } from './db.js';
 import { deptCatalog, deptErrors, ensureDepts } from './depts.js';
 import { auditPayload } from './security.js';
 import { taxonomyLock } from './workspace-data.js';
@@ -133,24 +133,25 @@ export async function readImport(name, buffer) {
   });
 }
 
-function duplicateQuery(data) {
+export function duplicateQuery(data) {
   if (!data.referenceKey) return { title: data.title, authority: data.authority };
   return { $or: [{ referenceKey: data.referenceKey }, { title: data.title, authority: data.authority }] };
 }
 
 export async function migrateImportIndexes() {
+  await ImportRow.collection.updateMany({ errors: { $exists: true } }, { $rename: { errors: 'validationIssues' } });
+  await ImportRow.createIndexes();
+  await Tender.collection.createIndex({ title: 1, authority: 1 }, { name: 'import_title_authority' });
   const indexes = await ImportRun.collection.indexes().catch((error) => {
     if (error.code === 26) return [];
     throw error;
   });
-  let dropped = false;
   for (const index of indexes) {
     if (index.unique && index.key?.actor && index.key?.checksum && !index.partialFilterExpression) {
       await ImportRun.collection.dropIndex(index.name).catch((error) => { if (error.code !== 27) throw error; });
-      dropped = true;
     }
   }
-  if (dropped) await ImportRun.createIndexes();
+  await ImportRun.createIndexes();
 }
 
 async function createFreshPreview(actor, checksum, name, rows) {

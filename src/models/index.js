@@ -14,6 +14,7 @@ import { Tender } from './tender.model.js';
 import { Attachment } from './attachment.model.js';
 import { MediaAsset } from './media-asset.model.js';
 import { ImportRun } from './import-run.model.js';
+import { ImportRow } from './import-row.model.js';
 import { Content } from './content.model.js';
 import { SiteSettings } from './site-settings.model.js';
 import { BrandingVersion } from './branding-version.model.js';
@@ -47,6 +48,7 @@ export {
   Attachment,
   MediaAsset,
   ImportRun,
+  ImportRow,
   Content,
   SiteSettings,
   BrandingVersion,
@@ -83,6 +85,7 @@ export const models = [
   Audit,
   AccessLock,
   ImportRun,
+  ImportRow,
   Job,
   TrafficCounter,
   DeletedAccount,

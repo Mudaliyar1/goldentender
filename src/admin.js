@@ -1,11 +1,11 @@
 import { Router } from 'express';
-import multer from 'multer';
-import { accountRoles, Attachment, Content, Enquiry, ImportRun, Tender, User } from './db.js';
-import { buildExportFile, buildTemplateFile, commitImport, importColumns, maxUpload, previewImport } from './imports.js';
+import { accountRoles, Attachment, Content, Enquiry, ImportRow, ImportRun, Tender, User } from './db.js';
+import { buildExportFile, buildTemplateFile, commitImport, importColumns } from './imports.js';
+import { importUpload, queueCommit, queueImport } from './large-imports.js';
 import { can, csrf, objectId, permit, requireUser } from './security.js';
 import { guard, runImport } from './traffic.js';
 import { staffAccessRouter } from './staff-access.js';
-import { activeWindow, clean, cleanupExpiredTenders, formatDateTimeInput, localDay, oldWindow, parseTender, slugify, tenderInputs } from './tenders.js';
+import { activeWindow, clean, cleanupExpiredTenders, escapePattern, formatDateTimeInput, localDay, oldWindow, parseTender, slugify, tenderInputs } from './tenders.js';
 import { attachmentFields, attachmentRouter, commitContentMediaStaging, contentUploads, discardAttachments, formatAttachmentSize, prepareAttachments, purgeContentMediaFiles, purgeTenderData, saveAttachments, tenderUploads } from './attachments.js';
 import { invalidateSeoCache } from './seo.js';
 import { registerCategoryRoutes, tenderCategorySuggestions } from './categories.js';
@@ -54,7 +54,6 @@ const missing = (res) => res.status(404).page('message', { title: 'Record unavai
 
 export function adminRouter(config) {
   const router = Router();
-  const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: maxUpload, files: 1, fields: 1, parts: 3 } });
   const tenderAccess = permit('tenders');
   const importAccess = permit('imports');
   const enquiryAccess = permit('enquiries');
@@ -260,7 +259,8 @@ export function adminRouter(config) {
         sort: values.sort === 'name' ? byName('name') : byTime('createdAt', values.sort), query: req.query, panel }),
       deptCatalog(),
     ]);
-    res.page('admin-import', { title: 'Tender imports', run: null, columns: importColumns, depts, ...results, workspaceFilters: panel });
+    res.page('admin-import', { title: 'Tender imports', run: null, columns: importColumns, depts, ...results, workspaceFilters: panel,
+      importLimits: { mb: res.locals.site.importMaxMb, rows: res.locals.site.importMaxRows } });
   });
   router.get('/imports/template.csv', importAccess, async (_req, res) => {
     const depts = await deptCatalog();
@@ -280,10 +280,46 @@ export function adminRouter(config) {
       .type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
       .send(await buildExportFile('xlsx'));
   });
-  router.post('/imports', importAccess, guard('IMPORT'), upload.single('file'), csrf, (req, res) => runImport(req, res,
-    () => previewImport(req.user._id, req.file),
-    run => res.redirect(303, `/admin/imports/${run._id}`)));
+  router.post('/imports', importAccess, guard('IMPORT'), importUpload, csrf, async (req, res) => {
+    const run = await queueImport(req.user._id, req.file, res.locals.site);
+    res.redirect(303, `/admin/imports/${run._id}`);
+  });
+  router.get('/imports/:id/progress', importAccess, async (req, res) => {
+    const run = await ImportRun.findOne({ _id: req.params.id, actor: req.user._id, streaming: true },
+      'status processedRows totalRows createdRows updatedRows error').lean();
+    if (!run) return res.status(404).json({ error: 'Import not found.' });
+    res.set('Cache-Control', 'no-store').json(run);
+  });
   router.get('/imports/:id', importAccess, async (req, res) => {
+    const large = await ImportRun.findOne({ _id: req.params.id, actor: req.user._id, streaming: true },
+      'name status processedRows totalRows createdRows updatedRows correctionCount error failedPhase').lean();
+    if (large) {
+      const { panel, values } = workspaceFilter(req.query, '/admin/imports/' + req.params.id, importRowControls);
+      const filter = { run: large._id };
+      if (values.outcome) filter.outcome = values.outcome;
+      if (values.q) {
+        const regex = new RegExp(escapePattern(values.q), 'i');
+        const choices = [{ 'data.title': regex }, { 'data.reference': regex }];
+        if (/^\d{1,7}$/.test(values.q)) choices.push({ number: Number(values.q) });
+        filter.$or = choices;
+      }
+      const page = Math.max(1, Math.min(40000, Number.parseInt(clean(req.query.page, 12), 10) || 1));
+      const size = 25;
+      const [rows, total] = await Promise.all([
+        ImportRow.find(filter, 'number outcome data validationIssues match selected').sort({ number: 1 }).skip((page - 1) * size).limit(size).lean(),
+        ImportRow.countDocuments(filter),
+      ]);
+      const link = number => {
+        const params = new URLSearchParams({ ...panel.preserve, ...panel.values, ...(number > 1 ? { page: String(number) } : {}) });
+        return panel.path + (params.size ? '?' + params : '');
+      };
+      const pager = { page, pages: Math.max(1, Math.ceil(total / size)), total, previous: page > 1 ? link(page - 1) : '',
+        next: page * size < total ? link(page + 1) : '' };
+      const shown = rows.map(row => ({ number: row.number, outcome: row.outcome, title: row.data?.title,
+        reference: row.data?.reference, errors: Object.values(row.validationIssues || {}), match: row.match?._id }));
+      return res.page('admin-import', { title: large.name, run: { ...large, rows: shown, streaming: true,
+        correctionCount: large.correctionCount || 0 }, records: [], pager, workspaceFilters: panel });
+    }
     const run = await ImportRun.findOne({ _id: req.params.id, actor: req.user._id }, 'name status rows createdAt').lean();
     if (!run) return missing(res);
     const { panel, values } = workspaceFilter(req.query, '/admin/imports/' + req.params.id, importRowControls);
@@ -312,14 +348,23 @@ export function adminRouter(config) {
     });
   });
   router.post('/imports/:id/commit', importAccess, guard('IMPORT'), async (req, res) => runImport(req, res, async () => {
-    const selected = [req.body.correction].flat().filter((value) => typeof value === 'string' && /^\d{1,4}$/.test(value));
+    const selected = [req.body.correction].flat().filter((value) => typeof value === 'string' && /^\d{1,7}$/.test(value));
     const publish = req.body.publish === 'yes';
     const applyAllCorrections = req.body.applyAllCorrections === 'yes';
+    if (await ImportRun.exists({ _id: req.params.id, actor: req.user._id, streaming: true })) {
+      return queueCommit(req.params.id, req.user._id, selected.map(Number), { publish, applyAllCorrections });
+    }
     return commitImport(req.params.id, req.user._id, new Set(selected.map(Number)), { publish, applyAllCorrections, request: req });
   }, run => {
     if (!run) return missing(res);
     return res.redirect(303, `/admin/imports/${req.params.id}`);
   }));
+  router.post('/imports/:id/retry', importAccess, guard('IMPORT'), async (req, res) => {
+    const run = await ImportRun.findOneAndUpdate({ _id: req.params.id, actor: req.user._id, streaming: true, status: 'failed', failedPhase: 'commit' },
+      { $set: { status: 'committing' }, $unset: { error: 1, failedPhase: 1, leaseOwner: 1, leaseUntil: 1 } });
+    if (!run) return missing(res);
+    res.redirect(303, `/admin/imports/${run._id}`);
+  });
 
   router.get('/enquiries', enquiryAccess, async (req, res) => {
     const collator = new Intl.Collator('en-IN', { sensitivity: 'base', numeric: true });

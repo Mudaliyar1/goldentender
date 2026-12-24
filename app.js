@@ -10,6 +10,7 @@ import { loadConfig } from './src/config.js';
 import { configureDocumentScanner } from './src/document-scanner.js';
 import { cleanupExpiredTenders, migrateClosingTimestamps } from './src/tenders.js';
 import { migrateImportIndexes } from './src/imports.js';
+import { runImportWorker } from './src/large-imports.js';
 import { migrateTenderReferences } from './src/tender-references.js';
 import { connectDatabase, migrateAccountRoles, migrateMfaPreferences, models } from './src/db.js';
 import { runMailWorker } from './src/mail-worker.js';
@@ -51,6 +52,7 @@ async function startServer() {
     console.log(`Golden Tender listening on port ${config.port}`);
     console.log(`Outbound mail uses ${config.mailTransport} sender ${config.senderName} <${config.senderEmail || 'not configured'}>.`);
     const scanner = runAttachmentScanner(config, controller.signal);
+    const imports = runImportWorker(controller.signal);
     const mail = config.mailWorker === 'inline' ? runMailWorker(config, controller.signal) : undefined;
     // Large multipart uploads may take longer than a fixed total request deadline.
     // Idle connections are still bounded; attachment routes apply their own streaming timeouts.
@@ -59,7 +61,7 @@ async function startServer() {
     server.headersTimeout = 12_000;
     server.prependListener('request', (req, res) => {
       const streamingUpload = req.method === 'POST'
-        && /^\/admin\/tenders\/(?:new|[a-f0-9]{24}(?:\/documents)?)\/?(?:\?|$)/i.test(req.url)
+        && /^\/admin\/(?:imports|tenders\/(?:new|[a-f0-9]{24}(?:\/documents)?))\/?(?:\?|$)/i.test(req.url)
         && /^multipart\/form-data(?:;|$)/i.test(req.headers['content-type'] || '');
       if (streamingUpload || req.complete) return;
       const timeout = setTimeout(() => {
@@ -79,7 +81,7 @@ async function startServer() {
         clearInterval(cleanupTimer);
         controller.abort();
         server.close(async () => {
-          await Promise.all([mail, scanner]);
+          await Promise.all([mail, scanner, imports]);
           await mongoose.disconnect();
           process.exit(0);
         });

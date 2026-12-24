@@ -85,7 +85,7 @@
           <td data-label="Search index"><%= formatBytes(row.indexes) %></td>
           <% const usage = atlas ? row.planBytes : row.allocated; const total = atlas ? storage.planUsage : storage.allocated; %>
           <td data-label="Total space"><strong><%= formatBytes(usage) %></strong><% if (total > 0 && usage != null) { const share = Math.min(100, usage / total * 100); %><meter class="storage-row-meter" min="0" max="100" value="<%= share %>" aria-label="Share of total storage"><%= share.toFixed(1) %>%</meter><% } %></td>
-          <% if (mayManageStorage) { %><td class="storage-action"><% if (row.group) { %><a class="button secondary button-sm" href="<%= groupPath(row.group) %>">Browse / delete</a><% } else { %><span class="storage-protected">Automatic</span><% } %></td><% } %>
+          <% if (mayManageStorage) { %><td class="storage-action"><a class="button secondary button-sm" href="/admin/storage/measure/<%= encodeURIComponent(row.name) %>">Measure records</a><% if (row.group) { %> <a class="button secondary button-sm" href="<%= groupPath(row.group) %>">Browse / delete</a><% } %></td><% } %>
         </tr><% } %></tbody>
       </table></div>
     <% } %>

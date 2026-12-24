@@ -27,7 +27,7 @@ const groups = {
     warning: 'This permanently removes the enquiry and its correspondence details.' },
   subscribers: { model: Subscriber, title: 'Website subscribers', fields: ['email', 'status', 'source'], label: row => row.email, detail: row => `${row.status} · ${row.source || 'footer'}`,
     warning: 'This permanently removes the subscriber email record and any queued mail jobs for it.' },
-  imports: { model: ImportRun, title: 'Import history', fields: ['name', 'status'], label: row => row.name, detail: row => row.status,
+  imports: { model: ImportRun, title: 'Import history', filter: { status: { $in: ['preview', 'complete', 'failed'] } }, fields: ['name', 'status'], label: row => row.name, detail: row => row.status,
     warning: 'Deleting an import removes its stored preview or history. Tender notices already imported remain in the register.' },
   branding: { model: BrandingVersion, title: 'Saved branding versions', fields: ['name', 'number'], label: row => row.name, detail: row => `Version ${row.number}`,
     warning: 'This removes the saved version and its images. The currently published branding stays in website settings.' },
@@ -335,6 +335,25 @@ export function storageRouter() {
     return res.status(status).page('storage', { title: 'Storage', storage, cloudMedia, formatBytes, capacityError, capacitySaved, groupPath });
   };
   router.get(path, ...storageAccess, (req, res) => overview(res, 200, '', req.query.capacity === 'saved'));
+  router.get(path + '/measure/:collection', ...superOnly, async (req, res) => {
+    const db = mongoose.connection.db;
+    const name = req.params.collection;
+    const exists = await db.listCollections({ name, type: 'collection' }, { nameOnly: true, ...commandOptions }).hasNext();
+    if (!exists) throw missingEntry();
+    let measurement = null;
+    let measurementError = '';
+    try {
+      const [result] = await db.collection(name).aggregate([
+        { $project: { bytes: { $bsonSize: '$$ROOT' } } },
+        { $group: { _id: null, count: { $sum: 1 }, total: { $sum: '$bytes' }, min: { $min: '$bytes' }, max: { $max: '$bytes' } } },
+      ], { maxTimeMS: 15000, timeoutMS: 18000 }).toArray();
+      measurement = result || { count: 0, total: 0, min: null, max: null };
+    } catch {
+      measurementError = 'Measurement could not finish within the time limit or the database denied access. Try again later.';
+    }
+    return res.page('storage-measure', { title: 'Record size measurement', name,
+      label: collectionNames.get(name)?.label || name, measurement, measurementError, formatBytes });
+  });
   router.get(path + '/cloudinary', ...storageAccess, async (req, res) => {
     const filter = ['all', 'documents', 'branding', 'pending'].includes(req.query.filter) ? req.query.filter : 'all';
     const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 100) : '';
@@ -439,6 +458,11 @@ export function storageRouter() {
         const result = await group.model.deleteMany({ ...group.filter, _id: { $in: ids } }, { session });
         removedCount = result.deletedCount || 0;
         if (key === 'subscribers' && removedCount) await Job.deleteMany({ subscriber: { $in: ids } }, { session });
+      } else if (key === 'imports') {
+        const filter = { ...group.filter, _id: { $in: ids } };
+        const queued = await ImportRun.updateMany({ ...filter, streaming: true }, { $set: { status: 'deleting' } }, { session });
+        const removed = await ImportRun.deleteMany({ ...filter, streaming: { $ne: true } }, { session });
+        removedCount = queued.modifiedCount + removed.deletedCount;
       } else if (key === 'documents') {
         for (const id of ids) {
           const removed = await removeAttachmentData({ ...group.filter, _id: id }, session);
@@ -506,7 +530,13 @@ export function storageRouter() {
         await taxonomyLock(session);
         files = await purgeTenderData([record._id], session);
       }
-      if (key === 'documents') {
+      if (key === 'imports') {
+        const queued = await ImportRun.updateOne({ ...filter, streaming: true }, { $set: { status: 'deleting' } }, { session });
+        if (!queued.matchedCount) {
+          const removed = await ImportRun.deleteOne({ ...filter, streaming: { $ne: true } }, { session });
+          if (!removed.deletedCount) throw missingEntry();
+        }
+      } else if (key === 'documents') {
         const removed = await removeAttachmentData(filter, session);
         if (!removed) throw missingEntry();
         files = [removed];

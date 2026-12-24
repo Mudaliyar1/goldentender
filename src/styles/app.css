@@ -1,6 +1,12 @@
 @import "tailwindcss" source(none);
 @source "../views";
 
+.workspace-panel progress {
+  width: 100%;
+  height: .9rem;
+  accent-color: var(--color-accent, #f5a000);
+}
+
 @font-face {
   font-family: "Inter";
   src: url("/assets/inter-variable.woff2") format("woff2");
@@ -44,6 +50,8 @@
   --surface-gradient-tender-hero: linear-gradient(#FFFFFF, #FFFFFF);
   --surface-gradient-content-hero: linear-gradient(#FFFFFF, #FFFFFF);
   --surface-gradient-tender-card: linear-gradient(135deg, #FFFFFF, #F8F9FA);
+  --surface-gradient-tender-card-details: linear-gradient(110deg, #F5F6F8, #ECEFF2);
+  --surface-gradient-closing-soon-details: linear-gradient(135deg, #FFFFFF, #F8F9FA);
   --surface-gradient-tender-summary: linear-gradient(110deg, #F5F6F8, #ECEFF2);
   --surface-gradient-testimonial: linear-gradient(135deg, #FFFFFF, #F3F5F7);
   --surface-gradient-pricing-card: linear-gradient(135deg, #FFFFFF, #F3F5F7);
@@ -3782,10 +3790,6 @@
     border: 1px solid #E2E4E7;
     border-radius: .6rem;
     background: var(--color-card);
-    background-image: var(--surface-gradient-tender-summary);
-    background-color: var(--surface-base-tender-summary, transparent);
-    -webkit-backdrop-filter: var(--surface-blur-tender-summary, none);
-    backdrop-filter: var(--surface-blur-tender-summary, none);
     overflow: hidden;
     container-type: inline-size;
   }
@@ -3812,17 +3816,11 @@
     min-width: 0;
   }
 
-  .tender-card.is-closing-soon {
+  .tender-card.is-closing-soon .tender-card-content {
     background-image: var(--surface-gradient-closing-soon, var(--surface-gradient-tender-summary));
     background-color: var(--surface-base-closing-soon, transparent);
     -webkit-backdrop-filter: var(--surface-blur-closing-soon, none);
     backdrop-filter: var(--surface-blur-closing-soon, none);
-  }
-
-  .tender-card.is-closing-soon .tender-card-content {
-    background: transparent;
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
   }
 
   .tender-card-topline {
@@ -3915,11 +3913,22 @@
 
   .tender-card-data {
     display: grid;
+    background-image: var(--surface-gradient-tender-card-details);
+    background-color: var(--surface-base-tender-card-details, transparent);
+    -webkit-backdrop-filter: var(--surface-blur-tender-card-details, none);
+    backdrop-filter: var(--surface-blur-tender-card-details, none);
     grid-template-columns: minmax(0, 1.05fr) minmax(0, .95fr) minmax(0, 1fr) auto;
     gap: .7rem 1rem;
     align-items: center;
     border-top: 1px solid #E6E8EB;
     padding: .75rem 1.05rem;
+  }
+
+  .tender-card.is-closing-soon .tender-card-data {
+    background-image: var(--surface-gradient-closing-soon-details);
+    background-color: var(--surface-base-closing-soon-details, transparent);
+    -webkit-backdrop-filter: var(--surface-blur-closing-soon-details, none);
+    backdrop-filter: var(--surface-blur-closing-soon-details, none);
   }
 
   .tender-fact {

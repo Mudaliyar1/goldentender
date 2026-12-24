@@ -22,7 +22,7 @@
             <% if (key !== 'accounts') { %><td class="check-col"><input type="checkbox" form="storage-bulk-form" name="ids" value="<%= row._id %>" aria-label="Select <%= row.label %>" data-bulk-item="storage-bulk"></td><% } %>
             <th scope="row"><strong><%= row.label %></strong><% if (row.detail) { %><small><%= row.detail %></small><% } %></th>
             <td data-label="Created"><%= formatDate(row.createdAt) %></td>
-            <td data-label="Data size"><%= formatBytes(row.documentBytes) %></td>
+            <td data-label="Data size"><%= formatBytes(row.documentBytes) %><% if (row.documentBytes != null) { %><small><%= row.documentBytes.toLocaleString('en-IN') %> bytes (BSON)</small><% } %></td>
             <td class="storage-action"><% if (key !== 'accounts' || canDeleteAccount(user, row)) { %><a class="button secondary button-sm storage-delete-link" href="<%= target %>/<%= encodeURIComponent(String(row._id)) %>/delete">Delete</a><% } else { %><span class="storage-protected">Protected account</span><% } %></td>
           </tr><% } %>
         </tbody>

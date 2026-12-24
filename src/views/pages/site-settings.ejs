@@ -21,6 +21,18 @@
     </section>
   <% } else if (tab === 'uploads') { %>
     <%- include('attachment-settings') %>
+  <% } else if (tab === 'imports') { %>
+    <section class="workspace-panel reading">
+      <h2>Excel and CSV import limits</h2>
+      <p class="muted">Limits apply to new uploads. Large files are processed in batches.</p>
+      <form method="post" action="/admin/settings/import-limits" class="stack-form">
+        <%- include('../partials/csrf') %>
+        <label>Maximum file size (MB)<input type="number" name="importMaxMb" min="1" max="1024" step="1" required value="<%= values.importMaxMb %>"></label>
+        <label>Maximum tender rows<input type="number" name="importMaxRows" min="1" max="1000000" step="1" required value="<%= values.importMaxRows %>"></label>
+        <% if (errors.importLimits) { %><p class="field-error"><%= errors.importLimits %></p><% } %>
+        <button class="button" type="submit">Save import limits</button>
+      </form>
+    </section>
   <% } else if (tab === 'closing') { %>
     <section class="workspace-panel reading" aria-labelledby="closing-soon-settings-title">
       <h2 id="closing-soon-settings-title">Closing soon window</h2>
