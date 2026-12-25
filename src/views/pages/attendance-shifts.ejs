@@ -4,6 +4,7 @@
     <div class="workspace-actions"><% if (can('attendance-settings')) { %><a class="button secondary" href="/admin/attendance/settings">Attendance settings</a><% } %><a class="button" href="/admin/attendance/shifts/new">Create shift</a></div>
   </header>
   <% if (saved) { %><p class="settings-feedback" role="status">Shift configuration saved.</p><% } %>
+  <% if (typeof deleted !== 'undefined' && deleted) { %><p class="settings-feedback" role="status">Shift permanently deleted.</p><% } %>
   <section class="workspace-panel attendance-default-shift">
     <div><h2>Company default shift</h2><p class="muted">Applies to employees without an individual shift assignment.</p></div>
     <% if (companyShift) { %><dl class="attendance-default-facts"><div><dt>Shift</dt><dd><%= companyShift.name %></dd></div><div><dt>Work timing</dt><dd><%= shiftTimeLabel(companyShift) %></dd></div><div><dt>Lunch</dt><dd><%= shiftLunchLabel(companyShift) %></dd></div></dl>
@@ -18,7 +19,7 @@
         <div class="attendance-shift-card-heading"><h3><%= shift.name %></h3><span class="attendance-day-status <%= shift.archivedAt ? '' : 'is-present' %>"><%= shift.archivedAt ? 'Archived' : shift.current ? 'Available' : 'Scheduled' %></span></div>
         <% if (timing) { %><dl><div><dt>Shift timing</dt><dd><%= shiftTimeLabel(timing) %></dd></div><div><dt>Lunch break</dt><dd><%= shiftLunchLabel(timing) %></dd></div><div><dt>Regular work target</dt><dd><%= minutesLabel(shiftMinutes(timing)) %></dd></div></dl><% } %>
         <% if (shift.upcoming) { %><p class="muted attendance-shift-date">Next schedule: <%= shift.upcoming.effectiveFrom %></p><% } %>
-        <div class="workspace-actions"><a class="button secondary button-sm" href="/admin/attendance/shifts/<%= shift._id %>/edit">Edit shift</a><form method="post" action="/admin/attendance/shifts/<%= shift._id %>/status"><%- include('../partials/csrf') %><button class="button secondary button-sm" type="submit" name="action" value="<%= shift.archivedAt ? 'restore' : 'archive' %>"><%= shift.archivedAt ? 'Restore' : 'Archive' %></button></form></div>
+        <div class="workspace-actions"><a class="button secondary button-sm" href="/admin/attendance/shifts/<%= shift._id %>/edit">Edit shift</a><form method="post" action="/admin/attendance/shifts/<%= shift._id %>/status"><%- include('../partials/csrf') %><button class="button secondary button-sm" type="submit" name="action" value="<%= shift.archivedAt ? 'restore' : 'archive' %>"><%= shift.archivedAt ? 'Restore' : 'Archive' %></button></form><form method="post" action="/admin/attendance/shifts/<%= shift._id %>/delete"><%- include('../partials/csrf') %><button class="button secondary button-sm danger-text" type="submit">Delete shift</button></form></div>
       </article><% } %>
     </div>
     <% if (typeof shiftPagination !== 'undefined' && shiftPagination.pages > 1) { %>

@@ -23,13 +23,25 @@ export const nameField = z.string().trim().min(1).max(100)
   .refine((value) => !hasEmojiOrControl(value) && /[\p{L}\p{N}]/u.test(value), 'Enter valid text without emojis.');
 export const locationField = z.string().trim().min(1).max(100)
   .refine((value) => !hasEmojiOrControl(value) && /[\p{L}]/u.test(value), 'Enter a valid state or city name without emojis or only numbers.');
-export const phonePatternHtml = '\\+?[0-9][0-9 ()-]{5,22}[0-9]';
-export const phoneField = z.string().trim()
-  .regex(/^\+?[0-9][0-9 ()-]{5,22}[0-9]$/, 'Enter a valid phone number using digits, spaces, parentheses, hyphens, or a leading + (no letters or emojis).')
-  .refine((value) => {
-    const digits = value.replace(/\D/g, '').length;
-    return digits >= 7 && digits <= 15;
-  }, 'Phone number must contain 7 to 15 digits.');
+export const phonePatternHtml = '(\\+[0-9][0-9 ()-]{8,22}[0-9]|[0-9][0-9 ()-]{8,18}[0-9])';
+export const phoneValidationMessage = 'Enter a 10-digit phone number, or include a country code starting with + (e.g. +91 followed by 10 digits).';
+export function isValidPhone(raw) {
+  if (typeof raw !== 'string') return false;
+  const value = raw.trim();
+  if (!value || hasEmojiOrControl(value)) return false;
+  for (const ch of value) {
+    if (!((ch >= '0' && ch <= '9') || ch === '+' || ch === ' ' || ch === '-' || ch === '(' || ch === ')')) return false;
+  }
+  const plusCount = (value.match(/\+/g) || []).length;
+  if (plusCount > 1 || (plusCount === 1 && !value.startsWith('+'))) return false;
+  const digits = value.replace(/\D/g, '');
+  if (value.startsWith('+')) {
+    if (digits.startsWith('91')) return digits.length === 12;
+    return digits.length >= 10 && digits.length <= 15;
+  }
+  return digits.length === 10;
+}
+export const phoneField = z.string().trim().refine(isValidPhone, phoneValidationMessage);
 export const passwordField = z.string().min(12).max(128);
 const tokenFormat = /^[A-Za-z0-9_-]{43}$/;
 const signedInHome = (user) => staffProfile(user)?.home || '/account';

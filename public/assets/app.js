@@ -1253,9 +1253,9 @@ for (const telInput of document.querySelectorAll('input[type="tel"]')) {
       telInput.setCustomValidity('');
       return;
     }
-    const digits = val.replace(/\D/g, '').length;
-    if (!/^\+?[0-9][0-9 ()-]{5,22}[0-9]$/.test(val) || digits < 7 || digits > 15) {
-      telInput.setCustomValidity('Enter a valid 7 to 15 digit phone number without letters or emojis.');
+    const isValidPhone = (raw) => { const v = raw.trim(); if (!v || emojiPattern.test(v)) return false; for (const ch of v) { if (!((ch >= '0' && ch <= '9') || ch === '+' || ch === ' ' || ch === '-' || ch === '(' || ch === ')')) return false; } const p = (v.match(/\+/g) || []).length; if (p > 1 || (p === 1 && !v.startsWith('+'))) return false; const d = v.replace(/\D/g, ''); if (v.startsWith('+')) return d.startsWith('91') ? d.length === 12 : (d.length >= 10 && d.length <= 15); return d.length === 10; };
+    if (!isValidPhone(val)) {
+      telInput.setCustomValidity('Enter a 10-digit phone number, or include a country code starting with + (e.g. +91 followed by 10 digits).');
     } else {
       telInput.setCustomValidity('');
     }

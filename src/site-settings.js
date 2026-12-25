@@ -5,7 +5,7 @@ import multer from 'multer';
 import sharp from 'sharp';
 import { z } from 'zod';
 import { AccessLock, BrandingVersion, GradientVersion, SiteSettings, ThemeVersion } from './db.js';
-import { hasEmojiOrControl } from './auth.js';
+import { isValidPhone, phoneValidationMessage } from './auth.js';
 import { csrf, permit } from './security.js';
 import { guard } from './traffic.js';
 import { cleanSurfaceColors, expandGradientSubmission, glassSurfaceSelectors, gradientCss, gradientGroups, resolveGradients, validateGradients } from './gradients.js';
@@ -235,9 +235,8 @@ export function validateSiteSettings(body) {
   if (values.contactEmail && !z.email().safeParse(values.contactEmail).success) errors.contactEmail = 'Enter a valid email address.';
   for (const field of ['phone', 'whatsapp']) {
     const input = values[field];
-    const count = input.replace(/\D/g, '').length;
-    if (input && (hasEmojiOrControl(input) || !/^\+?[0-9][0-9() -]{5,22}[0-9]$/.test(input) || count < 7 || count > 15)) {
-      errors[field] = 'Enter a valid 7 to 15 digit contact number without letters or emojis.';
+    if (input && !isValidPhone(input)) {
+      errors[field] = phoneValidationMessage;
     }
   }
   if (values.whatsapp && !values.whatsapp.startsWith('+')) errors.whatsapp = 'Include the international country code, starting with +.';

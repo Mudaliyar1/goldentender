@@ -190,7 +190,7 @@ export function attendanceShiftRouter() {
       shifts: visibleShifts.map(shift => ({ ...shift, current: shiftAt(shift, today), upcoming: ordered(shift.versions).find(version => version.effectiveFrom > today) })),
       shiftPagination: { page: shiftPage, pages: shiftPages, total: shifts.length, previous: shiftPage > 1 ? shiftLink(shiftPage - 1) : '', next: shiftPage < shiftPages ? shiftLink(shiftPage + 1) : '' },
       companyShift: context.shiftFor('company', today), employees: employees.map(employee => ({ ...employee, shift: context.shiftFor(employee._id, today) })),
-      pagination: { page, pages, previous: page > 1 ? pageLink(page - 1) : '', next: page < pages ? pageLink(page + 1) : '' }, saved: req.query.saved === '1', ...viewFields });
+      pagination: { page, pages, previous: page > 1 ? pageLink(page - 1) : '', next: page < pages ? pageLink(page + 1) : '' }, saved: req.query.saved === '1', deleted: req.query.deleted === '1', ...viewFields });
   });
 
   const showForm = (res, shift, values, status = 200, error = '') => res.status(status).page('attendance-shift-form', {
@@ -242,6 +242,16 @@ export function attendanceShiftRouter() {
       return shift._id;
     });
     return res.redirect(303, path + '?saved=1');
+  });
+  router.post(path + '/:id/delete', ...shiftAccess, write, async (req, res) => {
+    const shift = await findShift(req.params.id);
+    await auditable(req, 'attendance.shift.deleted', async session => {
+      await AccessLock.updateOne({ _id: 'staff-access' }, { $inc: { revision: 1 } }, { upsert: true, session });
+      await AttendanceShiftAssignment.deleteMany({ shift: shift._id }, { session });
+      await AttendanceShift.deleteOne({ _id: shift._id }, { session });
+      return shift._id;
+    });
+    return res.redirect(303, path + '?deleted=1');
   });
 
   async function findEmployee(id) {

@@ -17,7 +17,7 @@
           <label class="contact-field <%= field.type === 'textarea' || field.name === 'message' ? 'contact-field-wide' : '' %>">
             <span><%= field.label %></span>
             <% if (field.type === 'textarea') { %><textarea name="<%= field.name %>" maxlength="<%= field.max %>" minlength="5" rows="5" required placeholder="<%= contactKind === 'callback' ? 'Tell us what you would like to discuss' : 'How can we help?' %>"><%= clean(values[field.name], field.max) %></textarea>
-            <% } else { %><input name="<%= field.name %>" type="<%= field.type || 'text' %>" autocomplete="<%= field.autocomplete %>" maxlength="<%= field.max %>" value="<%= clean(values[field.name], field.max) %>" required<% if (field.type === 'tel') { %> inputmode="tel" minlength="7" pattern="<%= field.pattern %>" title="Enter 7 to 15 digits using numbers, spaces, parentheses, hyphens, or leading + (no letters or emojis)."<% } %> placeholder="<%= field.placeholder || '' %>"><% } %>
+            <% } else { %><input name="<%= field.name %>" type="<%= field.type || 'text' %>" autocomplete="<%= field.autocomplete %>" maxlength="<%= field.max %>" value="<%= clean(values[field.name], field.max) %>" required<% if (field.type === 'tel') { %> inputmode="tel" minlength="10" pattern="<%= field.pattern %>" title="Enter a 10-digit phone number, or include a country code starting with + (e.g. +91 followed by 10 digits)."<% } %> placeholder="<%= field.placeholder || '' %>"><% } %>
           </label>
         <% } %>
         <div class="contact-form-actions">

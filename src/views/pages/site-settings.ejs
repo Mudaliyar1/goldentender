@@ -501,7 +501,7 @@
           <% for (const [field, label, limit, type = 'text'] of group.fields) { %>
             <label class="<%= type === 'textarea' ? 'full-row' : '' %>"><span><%= label %></span>
               <% if (type === 'textarea') { %><textarea name="<%= field %>" maxlength="<%= limit %>" rows="3"><%= values[field] %></textarea>
-              <% } else { %><input name="<%= field %>" type="<%= type %>" maxlength="<%= limit %>" value="<%= values[field] %>" <%= field === 'siteName' ? 'required' : '' %><% if (type === 'tel') { %> inputmode="tel" minlength="7" pattern="\+?[0-9][0-9 ()-]{5,22}[0-9]" title="Enter 7 to 15 digits using numbers, spaces, parentheses, hyphens, or leading + (no letters or emojis)."<% } %>><% } %>
+              <% } else { %><input name="<%= field %>" type="<%= type %>" maxlength="<%= limit %>" value="<%= values[field] %>" <%= field === 'siteName' ? 'required' : '' %><% if (type === 'tel') { %> inputmode="tel" minlength="10" pattern="(\+[0-9][0-9 ()-]{8,22}[0-9]|[0-9][0-9 ()-]{8,18}[0-9])" title="Enter a 10-digit phone number, or include a country code starting with + (e.g. +91 followed by 10 digits)."<% } %>><% } %>
               <% if (errors[field]) { %><span class="field-error"><%= errors[field] %></span><% } %>
             </label>
           <% } %>
