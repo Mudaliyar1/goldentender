@@ -1,13 +1,21 @@
-<aside class="account-rail-v2" aria-label="Your account">
-  <div class="account-rail-identity">
-    <div class="account-rail-avatar" aria-hidden="true"><%= Array.from((user?.name || 'U').trim())[0]?.toUpperCase() || 'U' %></div>
-    <div class="account-rail-person"><strong><%= user?.name || 'Your account' %></strong><span><%= user?.email || '' %></span></div>
-    <form class="account-rail-signout" action="/logout" method="post">
-      <%- include('csrf') %><button type="submit" aria-label="Sign out" title="Sign out"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 4H5v16h5M14 8l4 4-4 4M9 12h9"/></svg></button>
+<header class="acct-topbar" aria-label="Your account">
+  <div class="acct-profile-strip">
+    <div class="acct-identity">
+      <div class="acct-avatar" aria-hidden="true"><%= Array.from((user?.name || 'U').trim())[0]?.toUpperCase() || 'U' %></div>
+      <div class="acct-identity-copy">
+        <h1><%= user?.name || 'Your account' %></h1>
+        <p><%= user?.email || '' %><span class="acct-dot" aria-hidden="true">·</span><span>Golden Tender account</span></p>
+      </div>
+    </div>
+    <form class="acct-signout-form" action="/logout" method="post">
+      <%- include('csrf') %>
+      <button type="submit" class="acct-signout-btn">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 4H5v16h5M14 8l4 4-4 4M9 12h9"/></svg>
+        <span>Sign out</span>
+      </button>
     </form>
   </div>
-  <p class="account-rail-label">Account</p>
-  <nav class="account-rail-nav" aria-label="Account sections">
+  <nav class="acct-tabs" aria-label="Account sections">
     <% const items = [
       ['saved-tenders', 'Saved tenders', '/account?tab=saved-tenders', 'M6 4.5h12v16l-6-3.5-6 3.5z'],
       ['saved-searches', 'Saved searches', '/account?tab=saved-searches', 'M10.8 17.2a6.4 6.4 0 1 0 0-12.8 6.4 6.4 0 0 0 0 12.8zM15.5 15.5 20 20'],
@@ -15,10 +23,10 @@
       ['mfa', 'Two-factor security', '/account/two-factor', 'M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11z']
     ]; %>
     <% for (const [key, label, href, icon] of items) { %>
-      <a href="<%= href %>" class="account-rail-link" <%= accountActive === key ? 'aria-current=page' : '' %>>
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="<%= icon %>"/></svg><span><%= label %></span><span class="account-rail-chevron" aria-hidden="true">›</span>
+      <a href="<%= href %>" class="acct-tab" <%= accountActive === key ? 'aria-current=page' : '' %>>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="<%= icon %>"/></svg>
+        <span><%= label %></span>
       </a>
     <% } %>
   </nav>
-  <div class="account-rail-foot"><span class="account-live-dot" aria-hidden="true"></span> Golden Tender account</div>
-</aside>
+</header>

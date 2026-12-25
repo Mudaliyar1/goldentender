@@ -1,23 +1,37 @@
-<div class="shell page-space account-shell-v2">
-  <div class="account-layout-v2">
-    <%- include('../partials/account-workspace-nav', { accountActive: 'settings' }) %>
-    <main class="account-main-v2">
-    <header class="account-heading-v2"><div><p class="account-eyebrow-v2">ACCOUNT / SETTINGS</p><h1><%= title %></h1><p>Review the consequences before confirming.</p></div></header>
-    <section class="account-section account-surface account-security-card">
-      <h2>Confirm account deletion</h2>
-      <div class="account-security-content">
-        <p class="prose-copy">Deleting your account permanently removes your profile, saved tenders and saved searches. You will be signed out. This action cannot be undone.</p>
-        <% if (error) { %><p class="form-error" role="alert"><%= error %></p><% } %>
-        <% if (passwordAccount) { %>
-          <form action="/account/delete" method="post" class="stack-form">
-            <%- include('../partials/csrf') %>
-            <label><span>Current password</span><input type="password" name="password" autocomplete="current-password" maxlength="128" required></label>
-            <div class="workspace-actions"><button type="submit" class="button danger">Permanently delete my account</button><a href="/account?tab=settings" class="button secondary">Cancel</a></div>
-          </form>
-        <% } else { %><p><a href="/recover">Set a password</a> before deleting your account.</p><% } %>
-      </div>
-    </section>
-    <a href="/account?tab=settings" class="account-back-link">← Back to profile settings</a>
-    </main>
-  </div>
+<div class="shell page-space acct-shell">
+  <%- include('../partials/account-workspace-nav', { accountActive: 'settings' }) %>
+
+  <main class="acct-main" id="account-content">
+    <div class="acct-sections">
+      <section class="acct-section acct-section-danger">
+        <div class="acct-section-info">
+          <h2><%= title %></h2>
+          <p>Review the consequences carefully before permanently removing your account.</p>
+          <a href="/account?tab=settings" class="account-back-link">← Back to profile settings</a>
+        </div>
+
+        <div class="acct-card acct-card-danger">
+          <div class="acct-card-head">
+            <h3>Confirm account deletion</h3>
+          </div>
+          <div class="acct-form-body">
+            <p class="prose-copy">Deleting your account permanently removes your profile, saved tenders, and saved searches. You will be signed out immediately. This action cannot be undone.</p>
+            <% if (error) { %><p class="form-error" role="alert"><%= error %></p><% } %>
+            <% if (passwordAccount) { %>
+              <form action="/account/delete" method="post" class="stack-form">
+                <%- include('../partials/csrf') %>
+                <label class="acct-field"><span>Current password</span><input type="password" name="password" autocomplete="current-password" maxlength="128" required></label>
+                <div class="workspace-actions">
+                  <button type="submit" class="button danger button-sm">Permanently delete my account</button>
+                  <a href="/account?tab=settings" class="button secondary button-sm">Cancel</a>
+                </div>
+              </form>
+            <% } else { %>
+              <p><a href="/recover">Set a password</a> before deleting your account.</p>
+            <% } %>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
 </div>

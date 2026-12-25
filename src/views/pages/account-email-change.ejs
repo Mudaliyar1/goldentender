@@ -1,39 +1,46 @@
-<div class="shell page-space account-shell-v2">
-  <div class="account-layout-v2">
-    <%- include('../partials/account-workspace-nav', { accountActive: 'settings' }) %>
-    <main class="account-main-v2">
-      <header class="account-heading-v2"><div>
-        <p class="account-eyebrow-v2">ACCOUNT / SETTINGS</p>
-        <h1>Change email address</h1>
-        <p>We’ll verify your current inbox before changing the address used to sign in.</p>
-      </div></header>
-      </header>
-      <section class="account-section account-surface account-email-change-card">
-        <div class="account-email-step"><span>1</span><div><h2>Confirm your current email</h2><p>A six-digit code will be sent to <strong><%= user.email %></strong>. Your email stays the same until the code is confirmed.</p></div></div>
-        <% if (notice) { %><p class="settings-feedback" role="status"><%= notice %></p><% } %>
-        <% if (error) { %><p class="form-error" role="alert"><%= error %></p><% } %>
-        <% if (pendingEmail) { %>
-          <div class="account-pending-email"><span>Requested new email</span><strong><%= pendingEmail %></strong></div>
-          <form action="/account/email/change/confirm" method="post" class="stack-form account-email-form">
-            <%- include('../partials/csrf') %>
-            <label><span>Six-digit verification code</span><input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" minlength="6" maxlength="6" required></label>
-            <p class="muted">The code expires in 15 minutes. Check your current email inbox.</p>
-            <div class="workspace-actions"><button type="submit" class="button">Verify and change email</button></div>
-          </form>
-          <div class="account-email-secondary-actions">
-            <form action="/account/email/change/request" method="post"><%- include('../partials/csrf') %><input type="hidden" name="email" value="<%= pendingEmail %>"><button type="submit" class="text-button">Send another code</button></form>
-            <form action="/account/email/change/cancel" method="post"><%- include('../partials/csrf') %><button type="submit" class="text-button">Cancel email change</button></form>
+<div class="shell page-space acct-shell">
+  <%- include('../partials/account-workspace-nav', { accountActive: 'settings' }) %>
+
+  <main class="acct-main" id="account-content">
+    <div class="acct-sections">
+      <section class="acct-section">
+        <div class="acct-section-info">
+          <h2>Change email address</h2>
+          <p>We’ll verify your current inbox before changing the email address used to sign in.</p>
+          <a href="/account?tab=settings" class="account-back-link">← Back to profile settings</a>
+        </div>
+
+        <div class="acct-card">
+          <div class="acct-card-head">
+            <h3>Email verification</h3>
           </div>
-        <% } else { %>
-          <div class="account-email-step"><span>2</span><div><h2>Enter the new email</h2><p>After verification, we’ll send a welcome message to the new address and a security alert to your current address.</p></div></div>
-          <form action="/account/email/change/request" method="post" class="stack-form account-email-form">
-            <%- include('../partials/csrf') %>
-            <label><span>New email address</span><input type="email" name="email" autocomplete="email" maxlength="254" required></label>
-            <button type="submit" class="button">Send verification code</button>
-          </form>
-        <% } %>
+          <div class="acct-form-body">
+            <div class="account-email-step"><span>1</span><div><h2>Confirm your current email</h2><p>A six-digit code will be sent to <strong><%= user.email %></strong>. Your email stays the same until the code is confirmed.</p></div></div>
+            <% if (notice) { %><p class="settings-feedback" role="status"><%= notice %></p><% } %>
+            <% if (error) { %><p class="form-error" role="alert"><%= error %></p><% } %>
+            <% if (pendingEmail) { %>
+              <div class="account-pending-email"><span>Requested new email</span><strong><%= pendingEmail %></strong></div>
+              <form action="/account/email/change/confirm" method="post" class="stack-form account-email-form">
+                <%- include('../partials/csrf') %>
+                <label class="acct-field"><span>Six-digit verification code</span><input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" minlength="6" maxlength="6" required></label>
+                <p class="muted">The code expires in 15 minutes. Check your current email inbox.</p>
+                <div class="workspace-actions"><button type="submit" class="button button-sm">Verify and change email</button></div>
+              </form>
+              <div class="account-email-secondary-actions">
+                <form action="/account/email/change/request" method="post"><%- include('../partials/csrf') %><input type="hidden" name="email" value="<%= pendingEmail %>"><button type="submit" class="text-button">Send another code</button></form>
+                <form action="/account/email/change/cancel" method="post"><%- include('../partials/csrf') %><button type="submit" class="text-button">Cancel email change</button></form>
+              </div>
+            <% } else { %>
+              <div class="account-email-step"><span>2</span><div><h2>Enter the new email</h2><p>After verification, we’ll send a welcome message to the new address and a security alert to your current address.</p></div></div>
+              <form action="/account/email/change/request" method="post" class="stack-form account-email-form">
+                <%- include('../partials/csrf') %>
+                <label class="acct-field"><span>New email address</span><input type="email" name="email" autocomplete="email" maxlength="254" required></label>
+                <button type="submit" class="button button-sm">Send verification code</button>
+              </form>
+            <% } %>
+          </div>
+        </div>
       </section>
-      <a href="/account?tab=settings" class="account-back-link">← Back to profile settings</a>
-    </main>
-  </div>
+    </div>
+  </main>
 </div>

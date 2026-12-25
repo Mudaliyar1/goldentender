@@ -1,46 +1,67 @@
-<div class="shell page-space account-shell-v2">
-  <div class="account-layout-v2">
-    <%- include('../partials/account-workspace-nav', { accountActive: 'mfa' }) %>
-    <main class="account-main-v2">
-      <header class="account-heading-v2">
-        <div><p class="account-eyebrow-v2">ACCOUNT / SECURITY</p>
-        <h1><%= title %></h1>
-        <p>Manage the extra verification used when you sign in.</p></div>
-      </header>
-      <section class="account-section account-surface account-security-card">
-      <div class="account-surface-heading"><h2>Authentication settings</h2><span class="account-status <%= personalEnabled || site.mfaRequired ? 'enabled' : '' %>"><%= personalEnabled || site.mfaRequired ? 'Required' : 'Optional' %></span></div>
-      <div class="account-security-content">
-    <dl class="facts">
-      <div><dt>Personal preference</dt><dd><strong><%= personalEnabled ? 'Enabled' : 'Disabled' %></strong></dd></div>
-      <div><dt>Website-wide requirement</dt><dd><%= site.mfaRequired ? 'Enabled' : 'Disabled' %></dd></div>
-      <div><dt>Two-factor at sign-in</dt><dd><%= personalEnabled || site.mfaRequired ? 'Required' : 'Optional' %></dd></div>
-    </dl>
-    <% if (!action) { %>
-      <p class="prose-copy">Your personal preference applies whenever you sign in, including when the website-wide requirement is disabled.</p>
-      <a href="/account/two-factor?change=<%= personalEnabled ? 'disable' : 'enable' %>" class="button <%= personalEnabled ? 'secondary' : '' %>"><%= personalEnabled ? 'Disable personal two-factor' : 'Enable personal two-factor' %></a>
-    <% } else { %>
-      <% if (setup) { %>
-        <div class="mfa-setup-box">
-          <p>Add <%= site.siteName %> to your authenticator app with this setup key.</p>
-          <div class="setup-code-row"><code class="setup-code"><%= setup %></code></div>
+<div class="shell page-space acct-shell">
+  <%- include('../partials/account-workspace-nav', { accountActive: 'mfa' }) %>
+
+  <main class="acct-main" id="account-content">
+    <div class="acct-sections">
+      <section class="acct-section">
+        <div class="acct-section-info">
+          <h2><%= title %></h2>
+          <p>Manage the extra authenticator verification used when you sign in to your account.</p>
+          <a href="/account?tab=settings" class="account-back-link acct-back-link">← Back to profile settings</a>
         </div>
-      <% } %>
-      <% if (error) { %><p class="form-error" role="alert"><%= error %></p><% } %>
-      <form action="/account/two-factor" method="post" class="stack-form">
-        <%- include('../partials/csrf') %>
-        <input type="hidden" name="action" value="<%= action %>">
-        <% if (setup && passwordAccount) { %><label><span>Current password</span><input type="password" name="password" autocomplete="current-password" required maxlength="128"></label><% } %>
-        <label><span>Authenticator code</span><input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" minlength="6" pattern="[0-9]{6}" required></label>
-        <small class="muted">Use a fresh six-digit code. If you just used your authenticator to sign in, wait for its next code.</small>
-        <div class="workspace-actions">
-          <button type="submit" class="button"><%= action === 'enable' ? 'Enable personal two-factor' : 'Disable personal two-factor' %></button>
-          <a href="/account/two-factor" class="button secondary">Cancel</a>
+
+        <div class="acct-card">
+          <div class="acct-card-head">
+            <h3>Authentication settings</h3>
+            <span class="acct-badge <%= personalEnabled || site.mfaRequired ? 'is-active' : '' %>"><%= personalEnabled || site.mfaRequired ? 'Required' : 'Optional' %></span>
+          </div>
+
+          <dl class="acct-status-grid">
+            <div>
+              <dt>Personal preference</dt>
+              <dd><span class="acct-badge <%= personalEnabled ? 'is-active' : '' %>"><%= personalEnabled ? 'Enabled' : 'Disabled' %></span></dd>
+            </div>
+            <div>
+              <dt>Website requirement</dt>
+              <dd><span class="acct-badge <%= site.mfaRequired ? 'is-active' : '' %>"><%= site.mfaRequired ? 'Enabled' : 'Disabled' %></span></dd>
+            </div>
+            <div>
+              <dt>At sign-in</dt>
+              <dd><span class="acct-badge <%= personalEnabled || site.mfaRequired ? 'is-active' : '' %>"><%= personalEnabled || site.mfaRequired ? 'Required' : 'Optional' %></span></dd>
+            </div>
+          </dl>
+
+          <% if (!action) { %>
+            <div class="acct-card-footer">
+              <span class="muted">Your personal preference applies whenever you sign in, even when the website-wide requirement is disabled.</span>
+              <a href="/account/two-factor?change=<%= personalEnabled ? 'disable' : 'enable' %>" class="button button-sm <%= personalEnabled ? 'secondary' : '' %>"><%= personalEnabled ? 'Disable personal two-factor' : 'Enable personal two-factor' %></a>
+            </div>
+          <% } else { %>
+            <div class="acct-form-body">
+              <% if (setup) { %>
+                <div class="mfa-setup-box">
+                  <p>Add <%= site.siteName %> to your authenticator app with this setup key.</p>
+                  <div class="setup-code-row"><code class="setup-code"><%= setup %></code></div>
+                </div>
+              <% } %>
+              <% if (error) { %><p class="form-error" role="alert"><%= error %></p><% } %>
+              <form action="/account/two-factor" method="post" class="stack-form">
+                <%- include('../partials/csrf') %>
+                <input type="hidden" name="action" value="<%= action %>">
+                <% if (setup && passwordAccount) { %>
+                  <label class="acct-field"><span>Current password</span><input type="password" name="password" autocomplete="current-password" required maxlength="128"></label>
+                <% } %>
+                <label class="acct-field"><span>Authenticator code</span><input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" minlength="6" pattern="[0-9]{6}" required></label>
+                <small class="muted">Use a fresh six-digit code. If you just used your authenticator to sign in, wait for its next code.</small>
+                <div class="workspace-actions">
+                  <button type="submit" class="button button-sm"><%= action === 'enable' ? 'Enable personal two-factor' : 'Disable personal two-factor' %></button>
+                  <a href="/account/two-factor" class="button secondary button-sm">Cancel</a>
+                </div>
+              </form>
+            </div>
+          <% } %>
         </div>
-      </form>
-    <% } %>
-      </div>
       </section>
-      <a href="/account?tab=settings" class="account-back-link">← Back to profile settings</a>
-    </main>
-  </div>
+    </div>
+  </main>
 </div>
