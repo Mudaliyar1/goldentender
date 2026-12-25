@@ -16,6 +16,8 @@ import { Attachment, AttendanceHoliday, AttendancePolicy, AttendanceSession, Att
 import { observeAttendance } from '../src/attendance-records.js';
 import { findAlertMatches, processMail, queueVerificationCode } from '../src/mail.js';
 import { readImport } from '../src/imports.js';
+import { invalidateSeoCache } from '../src/seo.js';
+import { processIndexNow, validIndexNowKey } from '../src/indexnow.js';
 import { buildXlsx } from '../src/workbook.js';
 import { configurablePermissions, hashPassword, seal } from '../src/security.js';
 import { migrateTenderReferences } from '../src/tender-references.js';
@@ -69,6 +71,24 @@ test('notification settings remain discoverable when push is unconfigured', asyn
   const settings = await request(app).get('/notifications').expect(200);
   assert.match(settings.text, /Mobile notifications are currently unavailable/);
   assert.doesNotMatch(settings.text, /data-push-account-enable/);
+});
+
+test('IndexNow is opt-in and submits only validated public notice paths', async (t) => {
+  const key = 'test-indexnow-key-1234';
+  const config = { ...runtime.config, indexing: true, origin: 'https://tenders.example.org', indexNowKey: key };
+  assert.equal(validIndexNowKey('bad'), false);
+  await request(createApp(config, { store: new MemoryStore() })).get('/' + key + '.txt').expect(200, key);
+  const job = await Job.create({ key: 'indexnow:test-fixture', kind: 'indexnow', channel: 'indexnow',
+    payload: '/tenders/test-notice', status: 'queued', nextAt: new Date() });
+  t.after(() => Job.deleteOne({ _id: job._id }));
+  assert.equal(await processIndexNow({ ...config, indexing: false }, () => { throw new Error('Unexpected request'); }), false);
+  let submitted;
+  assert.equal(await processIndexNow(config, async (_url, options) => {
+    submitted = JSON.parse(options.body);
+    return { status: 200 };
+  }), true);
+  assert.deepEqual(submitted.urlList, ['https://tenders.example.org/tenders/test-notice']);
+  assert.equal(await Job.exists({ _id: job._id }), null);
 });
 
 test('client consent gates dashboard, records the reviewed version and can be withdrawn', async () => {
@@ -332,6 +352,13 @@ test('published discovery pages and sitemap use the same canonical and indexing 
     .expect(/Sitemap: https:\/\/tenders\.example\.org\/sitemap\.xml/);
   assert.doesNotMatch(robots.text, /Disallow: \/tenders\?\*/);
   await site.get('/llms.txt').expect(200).expect('Content-Type', /text\/plain/).expect(/# Golden Tender/).expect(/Coverage State/);
+  await site.get('/tenders/state/coverage-state').expect(200).expect(/index,follow/).expect(/"@type":"ItemList"/);
+  await site.get('/tenders/city/coverage-city').expect(200).expect(/index,follow/);
+  await site.get('/tenders/category/coverage-category').expect(200).expect(/index,follow/);
+  await site.get('/tenders/state/unknown-coverage').expect(404);
+  await site.get('/contact').expect(200).expect(/"@type":"ContactPage"/).expect(/index,follow/);
+  await site.get('/guides').expect(200);
+  await site.get('/guides/find-government-tenders').expect(200);
   await site.get('/.well-known/llms.txt').expect(200).expect('Content-Type', /text\/plain/).expect(/# Golden Tender/);
   await site.get('/llms-full.txt').expect(200).expect('Content-Type', /text\/plain/).expect(/coverage-open/).expect((response) => {
     assert.doesNotMatch(response.text, /coverage-(private|draft|demo)/);
@@ -342,6 +369,10 @@ test('published discovery pages and sitemap use the same canonical and indexing 
     .expect(/Can small businesses and MSMEs bid for tenders\?/).expect(/How does Golden Tender help me\?/).expect(/How do I get started\?/)
     .expect(/href="\/callback"/);
   const sitemapXml = await site.get('/sitemap.xml').expect(200).expect('Content-Type', /application\/xml/).expect(/<urlset/);
+  for (const path of ['/tenders/state/coverage-state', '/tenders/city/coverage-city', '/tenders/category/coverage-category']) {
+    assert.ok(sitemapXml.text.includes(`<loc>${origin}${path}</loc>`), path);
+  }
+  await site.get('/site-map').expect(200).expect(/href="\/llms-full\.txt"/);
   assert.match(sitemapXml.headers['content-security-policy'], /default-src 'none'; style-src 'unsafe-inline'; img-src data:/);
   assert.doesNotMatch(sitemapXml.text, /sitemapindex|xml-stylesheet/);
   assert.match(sitemapXml.text, /<loc>[^<]+\/tenders\/coverage-open<\/loc>\n {4}<lastmod>[^<]+<\/lastmod>\n {4}<changefreq>weekly<\/changefreq>\n {4}<priority>0\.7<\/priority>/);
@@ -362,7 +393,7 @@ test('published discovery pages and sitemap use the same canonical and indexing 
   await site.get('/browse/category/coverage-category').expect(301).expect('Location', '/tenders?category=Coverage+Category');
   await site.get('/browse/authority/coverage-authority').expect(301).expect('Location', '/tenders?authority=Coverage+Authority');
   await site.get('/tenders/coverage-closed').expect(200).expect(/href="\/tenders\?city=Coverage\+City&amp;state=Coverage\+State"/).expect(/index,follow/)
-    .expect(/"@type":"GovernmentService"/).expect(/name="geo\.placename" content="Coverage City, Coverage State, India"/);
+    .expect(/"@type":"CreativeWork"/).expect(/name="geo\.placename" content="Coverage City, Coverage State, India"/);
   await site.get('/browse/state/empty-coverage').expect(301).expect('Location', '/tenders?state=Empty+coverage');
   await site.get('/tenders?state=Empty+coverage').expect(200).expect(/No tenders found/).expect(/noindex,nofollow/);
   await site.get('/browse/state/unknown-coverage').expect(404).expect(/HTTP 404/);
@@ -1939,11 +1970,13 @@ test('homepage statistics reflect published, live and disclosed tender values', 
     { ...base, slug: 'stats-demo', demo: true, value: amount },
   ]);
   t.after(() => Tender.deleteMany({ _id: { $in: rows.map(row => row._id) } }));
+  invalidateSeoCache();
   assert.deepEqual(await statistics(app), { active: baseline.active + 3, published: baseline.published + 5,
     value: baseline.value + amount.minor * 2 });
   assert.deepEqual(await statistics(liveApp), { active: liveBaseline.active + 2, published: liveBaseline.published + 4,
     value: liveBaseline.value + amount.minor });
   await Tender.updateOne({ _id: rows[0]._id }, { $set: { publication: 'archived' } });
+  invalidateSeoCache();
   assert.deepEqual(await statistics(liveApp), { active: liveBaseline.active + 1, published: liveBaseline.published + 3,
     value: liveBaseline.value });
 });

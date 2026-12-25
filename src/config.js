@@ -94,6 +94,8 @@ export function loadConfig(env = process.env) {
     throw new Error('GOOGLE_SITE_VERIFICATION_FILE must be the original Google HTML verification filename.');
   }
   const sitemapCacheMs = Number(env.SITEMAP_CACHE_MS ?? 60_000);
+  const indexNowKey = env.INDEXNOW_KEY || '';
+  if (indexNowKey && !/^[a-zA-Z0-9-]{8,128}$/.test(indexNowKey)) throw new Error('INDEXNOW_KEY must contain 8–128 letters, digits or hyphens.');
   if (!Number.isInteger(sitemapCacheMs) || sitemapCacheMs < 0 || sitemapCacheMs > 600_000) throw new Error('Check SITEMAP_CACHE_MS.');
   const importConcurrency = Number(env.IMPORT_CONCURRENCY ?? 2);
   if (!Number.isInteger(importConcurrency) || importConcurrency < 1 || importConcurrency > 10) throw new Error('Check IMPORT_CONCURRENCY.');
@@ -108,7 +110,7 @@ export function loadConfig(env = process.env) {
     push: pushPublicKey ? { publicKey: pushPublicKey, privateKey: pushPrivateKey, subject: pushSubject } : null,
     production, origin: origin.origin, originAliases, port, bindHost: env.APP_BIND_HOST?.trim() || undefined,
     trustProxy: proxyRanges?.length ? proxyRanges : proxyHops, searchMode,
-    traffic: trafficSettings(env), sitemapCacheMs, importConcurrency, importLeaseMs: importLeaseSeconds * 1000, stagingPassword,
+    traffic: trafficSettings(env), sitemapCacheMs, indexNowKey, importConcurrency, importLeaseMs: importLeaseSeconds * 1000, stagingPassword,
     mongoUri: env.MONGODB_URI, database, mongoDnsServers,
     sessionSecret: env.SESSION_SECRET,
     indexing: !stagingPassword && env.ALLOW_INDEXING !== 'false' && env.NODE_ENV !== 'test',

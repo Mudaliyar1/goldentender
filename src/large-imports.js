@@ -9,6 +9,8 @@ import { setInterval, clearInterval } from 'node:timers';
 import mongoose from 'mongoose';
 import multer from 'multer';
 import { Audit, ImportRow, ImportRun, Tender } from './db.js';
+import { queueIndexNowTenders } from './indexnow.js';
+import { invalidateSeoCache } from './seo.js';
 import { deptCatalog, deptErrors } from './depts.js';
 import { duplicateQuery, importColumns } from './imports.js';
 import { auditPayload } from './security.js';
@@ -160,6 +162,7 @@ async function commitBatch(run, owner, depts) {
     };
     const now = new Date(), today = localDay(now.toISOString());
     const operations = [];
+    const changedTenders = [];
     let createdRows = 0, updatedRows = 0;
     for (const row of rows) {
       const data = row.data, errors = row.validationIssues || {};
@@ -176,6 +179,7 @@ async function commitBatch(run, owner, depts) {
             noticeDay: data.noticeDay || today, ...(run.publish ? { publication: 'published', publishedAt: now } : {}),
             slug: createPublicSlug(data.title, data.reference, assigned) }], { session });
           outcome = 'created'; tender = created._id; createdRows++;
+          changedTenders.push(tender);
         }
       } else if (outcome === 'correction' && (run.applyAllCorrections || row.selected)) {
         const corrected = Object.fromEntries(row.correctionFields.map(field => [field, data[field]]));
@@ -189,12 +193,13 @@ async function commitBatch(run, owner, depts) {
           if (current && Object.hasOwn(corrected, 'reference')) await refreshTenderReference(update, current, corrected.reference, session);
           const result = await Tender.updateOne({ _id: row.match._id, updatedAt: row.match.updatedAt }, update, { session });
           outcome = result.modifiedCount ? 'updated' : 'review'; tender = row.match._id;
-          if (result.modifiedCount) updatedRows++;
+          if (result.modifiedCount) { updatedRows++; changedTenders.push(tender); }
           if (!result.modifiedCount) errors.reference = 'This tender changed since preview.';
         }
       } else if (outcome === 'correction') outcome = 'skipped';
       operations.push({ updateOne: { filter: { _id: row._id }, update: { $set: { outcome, validationIssues: errors, ...(tender ? { tender } : {}), processedAt: now } } } });
     }
+    if (changedTenders.length) await queueIndexNowTenders({ _id: { $in: changedTenders } }, session);
     await ImportRow.bulkWrite(operations, { session });
     await ImportRun.updateOne({ _id: run._id, leaseOwner: owner }, { $inc: { processedRows: rows.length, createdRows, updatedRows } }, { session });
     return rows.length;
@@ -207,6 +212,7 @@ async function commit(run, owner, signal) {
     signal.throwIfAborted();
     if (!await commitBatch(run, owner, depts)) break;
   }
+  invalidateSeoCache();
   await mongoose.connection.transaction(async session => {
     const done = await ImportRun.updateOne({ _id: run._id, leaseOwner: owner, status: 'committing' },
       { $set: { status: 'complete' }, $unset: { leaseOwner: 1, leaseUntil: 1, error: 1 } }, { session });

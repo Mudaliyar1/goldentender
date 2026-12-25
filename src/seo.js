@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { publicOrigin } from './public-origin.js';
 import { Content, Tender } from './db.js';
 import { formatDate, formatMoney, publicNotice, publicScope, publicTender, searchUrl } from './tenders.js';
+import { tenderGuides } from './tender-guides.js';
 
 export const seoFilter = { ...publicTender, demo: false };
 export const seoScope = (now = new Date()) => ({ ...publicScope(now), demo: false });
@@ -177,7 +178,8 @@ export function buildJsonLd({ origin, canonical, title, description, site, bread
 }
 
 async function sitemapPages(contentSlugs) {
-  const staticPaths = ['/', '/tenders', '/services', '/pricing', '/about', '/help', '/dpdp-policy', '/site-map'];
+  const staticPaths = ['/', '/tenders', '/services', '/pricing', '/about', '/help', '/contact', '/dpdp-policy', '/site-map',
+    '/guides', ...tenderGuides.map(guide => '/guides/' + guide.slug)];
   const builtInSlugs = contentSlugs.filter((slug) => !['about', 'help', 'dpdp-policy'].includes(slug));
   const content = await Content.find(
     {
@@ -196,7 +198,7 @@ export function invalidateSeoCache() {
   for (const entries of activeCaches) entries.clear();
 }
 
-function sitemapCache(ttl) {
+export function createSeoCache(ttl) {
   const entries = new Map();
   activeCaches.add(entries);
   return async (key, load) => {
@@ -214,7 +216,7 @@ function sitemapCache(ttl) {
   };
 }
 
-async function buildLlmsDigest(origin, site, full = false) {
+async function buildLlmsDigest(origin, site, full = false, landings = []) {
   const activeFilter = seoScope();
   const [totalPublished, openCount, topStates, topCategories, topAuthorities, customPages, recentNotices] = await Promise.all([
     Tender.countDocuments(activeFilter).maxTimeMS(3000),
@@ -238,23 +240,25 @@ async function buildLlmsDigest(origin, site, full = false) {
       : Promise.resolve([]),
   ]);
 
-  const linkFor = (kind, name) => origin + searchUrl({ [kind]: name });
+  const linkFor = (kind, name) => origin + (landings.find(entry => entry.kind === kind && entry.name === name)?.href || searchUrl({ [kind]: name }));
 
   const name = site?.siteName || 'Golden Tender';
   const summary = site?.seoDescription || 'Indian public procurement tender search and research index.';
   const lines = [
     `# ${name}`,
     '',
-    `> ${summary} ${name} indexes published Indian tender notices with dates, financial values, issuing authorities, and direct links to official procurement portals.`,
+    `> ${summary} ${name} indexes published Indian tender notices for research and discovery.`,
     '',
     `- **Canonical origin**: ${origin}`,
+    `- **Digest generated (UTC)**: ${new Date().toISOString()}`,
     `- **Coverage**: India (\`en-IN\`)`,
     `- **Published notices**: ${totalPublished} published (${openCount} open)`,
-    `- **Submission rule**: ${name} is a research index. Bidders must submit bids directly on the official issuing authority portal linked on each notice.`,
+    `- **Submission rule**: ${name} is a research index. Check the issuing authority's instructions before submitting a bid.`,
     '',
     '## Core Pages',
     `- [Search tenders](${origin}/tenders): Filter published notices by keyword, reference, state, city, category, authority, status, closing date, and value.`,
     `- [About](${origin}/about) | [Services](${origin}/services) | [Help & FAQ](${origin}/help) | [Contact](${origin}/contact)`,
+    `- [Tender guides](${origin}/guides)`,
     ...customPages.map((page) => `- [${page.title}](${origin}/${page.slug})${page.seoDescription ? ': ' + page.seoDescription : ''}`),
     '',
   ];
@@ -298,11 +302,17 @@ async function buildLlmsDigest(origin, site, full = false) {
   return lines.join('\n');
 }
 
-export function createSeo(config, contentSlugs) {
+export function createSeo(config, contentSlugs, landingDirectory = async () => []) {
   const router = Router();
-  const cache = sitemapCache(config.sitemapCacheMs ?? 60_000);
+  if (config.indexNowKey && /^[a-zA-Z0-9-]{8,128}$/.test(config.indexNowKey)) {
+    router.get('/' + config.indexNowKey + '.txt', (_req, res) => res.type('text/plain').send(config.indexNowKey));
+  }
+  const cache = createSeoCache(config.sitemapCacheMs ?? 60_000);
   const sitemapCount = () => cache('count', () => Tender.countDocuments(sitemapNoticeFilter()).maxTimeMS(5000));
-  const pageEntries = () => cache('page-entries', () => sitemapPages(contentSlugs));
+  const pageEntries = () => cache('page-entries', async () => [
+    ...await sitemapPages(contentSlugs),
+    ...(await landingDirectory()).map(entry => [entry.href, null]),
+  ]);
 
   const sendXml = (res, index, entries) => {
     if (!config.indexing) res.set('X-Robots-Tag', 'noindex, nofollow');
@@ -384,7 +394,7 @@ export function createSeo(config, contentSlugs) {
     if (!config.indexing) res.set('X-Robots-Tag', 'noindex, nofollow');
     else res.set('Cache-Control', 'public, max-age=300');
     const origin = publicOrigin(req, config.origin);
-    const body = await cache('llms-txt:' + origin, () => buildLlmsDigest(origin, res.locals.site, false));
+    const body = await cache('llms-txt:' + origin, async () => buildLlmsDigest(origin, res.locals.site, false, await landingDirectory()));
     res.type('text/plain; charset=utf-8').send(body);
   });
 
@@ -392,7 +402,7 @@ export function createSeo(config, contentSlugs) {
     if (!config.indexing) res.set('X-Robots-Tag', 'noindex, nofollow');
     else res.set('Cache-Control', 'public, max-age=300');
     const origin = publicOrigin(req, config.origin);
-    const body = await cache('llms-full-txt:' + origin, () => buildLlmsDigest(origin, res.locals.site, true));
+    const body = await cache('llms-full-txt:' + origin, async () => buildLlmsDigest(origin, res.locals.site, true, await landingDirectory()));
     res.type('text/plain; charset=utf-8').send(body);
   });
 

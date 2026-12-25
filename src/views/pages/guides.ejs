@@ -1,0 +1,36 @@
+<div class="shell page-space guides-page">
+  <%- include('../partials/breadcrumbs') %>
+  <section class="guides-hero" aria-labelledby="guides-title">
+    <p class="guides-eyebrow"> <%= guide ? 'Tender guide' : 'Resource library' %> </p>
+    <h1 id="guides-title"><%= guide ? guide.title : 'Tender guides' %></h1>
+    <p><%= guide ? guide.intro : 'Practical guides to finding opportunities and preparing your tender response.' %></p>
+  </section>
+  <div class="guides-layout">
+    <section class="guides-main" aria-label="<%= guide ? 'Guide sections' : 'Available guides' %>">
+      <% if (guide) { %>
+        <div class="guides-article">
+          <% for (const [heading, body] of guide.sections) { %>
+            <section><h2><%= heading %></h2><p><%= body %></p></section>
+          <% } %>
+        </div>
+        <p class="guides-back"><a href="/guides">← All tender guides</a></p>
+      <% } else { %>
+        <h2 class="guides-section-title">Browse guides</h2>
+        <div class="guides-list">
+          <% for (const [index, item] of tenderGuides.entries()) { %>
+            <article class="guides-card">
+              <span class="guides-number" aria-hidden="true"><%= String(index + 1).padStart(2, '0') %></span>
+              <div><h3><a href="/guides/<%= item.slug %>"><%= item.title %></a></h3><p><%= item.intro %></p></div>
+              <span class="guides-arrow" aria-hidden="true">→</span>
+            </article>
+          <% } %>
+        </div>
+      <% } %>
+    </section>
+    <aside class="guides-resources" aria-labelledby="guides-resources-title">
+      <h2 id="guides-resources-title">More resources</h2>
+      <a href="/help">Help and FAQs <span aria-hidden="true">→</span></a>
+      <a href="/tenders">Find tenders <span aria-hidden="true">→</span></a>
+    </aside>
+  </div>
+</div>

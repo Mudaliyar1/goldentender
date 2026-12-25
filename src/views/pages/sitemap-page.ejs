@@ -24,6 +24,7 @@
       <ul class="sitemap-links">
         <li><a href="/about">About us</a></li>
         <li><a href="/help">Help &amp; FAQ</a></li>
+        <li><a href="/guides">Tender guides</a></li>
         <li><a href="/contact">Contact us</a></li>
         <li><a href="/callback">Request free callback</a></li>
         <li><a href="/login">Client sign in</a></li>
@@ -47,6 +48,14 @@
       </ul>
     </section>
 
+    <% if (cities.length) { %>
+      <section class="sitemap-card" aria-labelledby="sitemap-cities">
+        <h2 id="sitemap-cities">Tenders by city</h2>
+        <ul class="sitemap-links">
+          <% for (const item of cities) { %><li><a href="<%= item.href %>"><%= item.name %></a></li><% } %>
+        </ul>
+      </section>
+    <% } %>
     <% if (states.length) { %>
       <section class="sitemap-card" aria-labelledby="sitemap-states">
         <h2 id="sitemap-states">Tenders by state</h2>
@@ -116,6 +125,7 @@
         <li><a href="/sitemap.xml">XML sitemap (<code>/sitemap.xml</code>)</a></li>
         <li><a href="/robots.txt">Robots policy (<code>/robots.txt</code>)</a></li>
         <li><a href="/llms.txt">LLMs directory (<code>/llms.txt</code>)</a></li>
+        <li><a href="/llms-full.txt">Full LLMs directory (<code>/llms-full.txt</code>)</a></li>
       </ul>
     </section>
   </div>

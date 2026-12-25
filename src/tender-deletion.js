@@ -1,4 +1,6 @@
 import mongoose from 'mongoose';
+import { queueIndexNowTenders } from './indexnow.js';
+import { invalidateSeoCache } from './seo.js';
 import { randomUUID } from 'node:crypto';
 import { Tender } from './models/tender.model.js';
 import { discardAttachments, purgeTenderData } from './attachments.js';
@@ -51,6 +53,7 @@ export async function processTenderDeletionBatch() {
     }
     await taxonomyLock(session);
     const ids = rows.map(row => row._id);
+    await queueIndexNowTenders({ _id: { $in: ids } }, session);
     attachments = await purgeTenderData(ids, session);
     const result = await Tender.deleteMany({ _id: { $in: ids } }, { session });
     const updated = await Task.updateOne({ _id: task._id, lease }, { $inc: { deleted: result.deletedCount },
@@ -58,6 +61,7 @@ export async function processTenderDeletionBatch() {
     if (!updated.matchedCount) throw new Error('Deletion lease changed');
   });
   if (attachments.length) await discardAttachments(attachments);
+  invalidateSeoCache();
   return true;
 }
 

@@ -225,12 +225,16 @@ The browser displays the native XML tree. Each eligible URL includes its locatio
 
 ## Indexing and launch decisions
 
-`APP_ORIGIN` is the canonical host. The production site uses `/sitemap.xml` at that origin. The unfiltered `/tenders` search page and published public content can be indexed. Search queries, filters, sorting, pagination, account pages and staff pages carry `noindex`, with query and pagination variants pointing to the canonical tender search URL. The public Browse directory has been retired; older `/browse` URLs permanently redirect to tender search, with relevant filters preserved for previously registered listings. Directory records continue to support internal management and legacy redirects. Drafts, archived, deleted and restricted notices return 404.
+`APP_ORIGIN` is the canonical host. The production site uses `/sitemap.xml` at that origin. Public tender listings and populated state, city and category landing pages can be indexed. Valid listing pagination has its own canonical URL. Search queries, filters, sorting, account pages and staff pages carry `noindex`. Older `/browse` URLs permanently redirect to tender search, with relevant filters preserved for previously registered listings. Drafts, archived, deleted and restricted notices return 404.
 
 Sitemaps use published public data and cache each result in the web instance for `SITEMAP_CACHE_MS`, 60 seconds by default. An unpublished URL leaves every cached sitemap within one cache interval and its detail page returns 404 immediately. XML files contain up to 5,000 URLs per part. Tender `lastmod` uses the public publication timestamp when recorded. Query URLs remain crawlable so crawlers can read `noindex`. [Google indexing directives](https://developers.google.com/search/docs/crawling-indexing/block-indexing)
 
 
 Set `GOOGLE_SITE_VERIFICATION_FILE` to the original `google…html` filename for the host you are verifying. Existing verification files placed unchanged in `public/` are also served at the root of the configured public host. Keep previously verified files deployed. The sitemap and canonical origin use `APP_ORIGIN`.
+
+The public `/guides` page links to practical tender guides. Regional landing pages are limited to populated, frequently used locations and categories. `/llms.txt` and `/llms-full.txt` include links and a generation timestamp. These features do not guarantee search ranking or AI citations.
+
+For optional IndexNow submission, set `INDEXNOW_KEY` to a unique key of 8–128 letters, digits or hyphens on the web and worker processes. The key is served at `/<key>.txt`. With indexing enabled and an HTTPS origin, public tender changes are queued for the worker. Search engines decide whether and when to crawl. Without a key, no submissions are made. Verify the production property in Google Search Console and Bing Webmaster Tools, submit the sitemap, and monitor indexing, search traffic and Core Web Vitals there. Configure HTTP-to-HTTPS redirects at the hosting ingress and verify them after deployment.
 
 For private staging, leave `ALLOW_INDEXING=false` and set `STAGING_PASSWORD` to a separate secret over HTTPS. The Basic authentication username is `staging`. `/healthz` remains available for the host. After deploying production, verify the canonical HTTPS property in Search Console, open **Sitemaps**, and submit `/sitemap.xml`. Submission is pending. [Search Console sitemap submission](https://developers.google.com/search/docs/crawling-indexing/sitemaps/build-sitemap#submit)
 

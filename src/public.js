@@ -15,7 +15,10 @@ import { guard } from './traffic.js';
 import { activeWindow, closingSoonScope, clean, directoryKinds, escapePattern, findTenders, formatDate, listFields, publicFields, publicNotice, publicScope, publicTender, readFilters, redactReference, searchUrl, slugify, statuses, tenderQuery, textFilters, sortOptions } from './tenders.js';
 import { attachmentFields, formatAttachmentSize, sendAttachment, sendContentImageVariant, sendContentMedia } from './attachments.js';
 import { markdownToPlainText, renderMarkdown } from './markdown.js';
-import { createSeo, geoMeta, seoScope } from './seo.js';
+import { createSeo, createSeoCache, geoMeta, seoScope } from './seo.js';
+import { createLandingDirectory, landingPath } from './seo-landings.js';
+import { publicOrigin } from './public-origin.js';
+import { tenderGuides } from './tender-guides.js';
 import { defaultTerms } from './consent-copy.js';
 
 const parentField = { city: 'state', subcategory: 'category' };
@@ -196,8 +199,24 @@ export function publicRouter(config) {
     breadcrumbs: [homeCrumb, { href: '/notifications', name: 'Notifications' }],
   }));
   const visibility = (now = new Date()) => config.production ? seoScope(now) : publicScope(now);
-  const seo = createSeo(config, [...Object.keys(contentTitles), 'services', 'about']);
+  const landingDirectory = createLandingDirectory(config.sitemapCacheMs);
+  const publicCache = createSeoCache(Math.min(config.sitemapCacheMs ?? 60_000, 30_000));
+  const seo = createSeo(config, [...Object.keys(contentTitles), 'services', 'about'], landingDirectory);
   const indexed = (req) => !req.query || Object.keys(req.query).length === 0;
+  const listingIndex = (req, results) => Object.keys(req.query).every(key => key === 'page')
+    && (!req.query.page || (typeof req.query.page === 'string' && /^[1-9]\d{0,2}$/.test(req.query.page)
+      && Number(req.query.page) <= Math.max(1, results.pages)));
+  const listingCanonical = (path, results, index) => path + (index && results.page > 1 ? '?page=' + results.page : '');
+  const listingSchema = (name, results, req) => ({
+    '@type': 'CollectionPage', name,
+    mainEntity: {
+      '@type': 'ItemList',
+      itemListElement: results.items.map((item, index) => ({
+        '@type': 'ListItem', position: (results.page - 1) * 20 + index + 1,
+        url: publicOrigin(req, config.origin) + '/tenders/' + item.slug, name: item.title,
+      })),
+    },
+  });
   router.get('/', async (req, res) => {
     const now = new Date();
     const scope = { ...visibility(now), deletedAt: null };
@@ -209,7 +228,7 @@ export function publicRouter(config) {
       Tender.find(homeScope, listFields).sort({ closingAt: 1, publishedAt: -1, _id: -1 }).skip((page - 1) * homePageSize).limit(homePageSize).lean(),
       Tender.countDocuments(homeScope).maxTimeMS(3000),
       resolveExploreCards(exploreConfig, scope),
-      homeTenderStats(now, config.production),
+      publicCache('home-stats', () => homeTenderStats(now, config.production)),
       Content.findOne({ slug: 'homepage-testimonials', publishedAt: { $ne: null } }, 'title body').lean(),
       readFaq(),
     ]);
@@ -274,16 +293,35 @@ export function publicRouter(config) {
       findTenders(req.query, config.searchMode, {}, !config.production, closingWindowMs),
       searchOptions(visibility(), active),
     ]);
+    const index = listingIndex(req, results);
     res.page('search', {
-      title: 'Tender search', description: 'Browse published tender notices and filter by location, authority, category and closing date.',
-      canonical: '/tenders', index: indexed(req), section: 'tenders', results, options, filterRelations: relations, heading: 'Find tenders', path: '/tenders', fixed: {},
+      title: results.page > 1 && index ? 'Tender search – Page ' + results.page : 'Tender search',
+      description: 'Browse published tender notices and filter by location, authority, category and closing date.',
+      canonical: listingCanonical('/tenders', results, index), index, section: 'tenders', results, options, filterRelations: relations, heading: 'Find tenders', path: '/tenders', fixed: {},
       breadcrumbs: [homeCrumb, tenderCrumb],
-      jsonLd: {
-        '@type': 'CollectionPage',
-        name: 'Indian Tender Search',
-        description: 'Search and filter published public procurement notices across India.',
-        spatialCoverage: { '@type': 'Country', name: 'India' },
-      }
+      jsonLd: index ? listingSchema('Indian Tender Search', results, req) : null,
+    });
+  });
+  router.get('/tenders/:kind/:slug', guard('SEARCH'), async (req, res) => {
+    const { kind, slug } = req.params;
+    if (!['state', 'city', 'category'].includes(kind) || !/^[a-z0-9-]{1,80}$/.test(slug)) return missing(res);
+    const entry = (await landingDirectory()).find(item => item.kind === kind && item.slug === slug);
+    if (!entry) return missing(res);
+    const fixed = { [kind]: entry.name };
+    const path = landingPath(kind, slug);
+    const [results, { options, relations }] = await Promise.all([
+      findTenders(req.query, config.searchMode, fixed, false, res.locals.site?.closingSoonMs),
+      searchOptions(seoScope(), { ...readFilters(req.query), ...fixed }),
+    ]);
+    if (!results.total || results.page > Math.max(1, results.pages)) return missing(res);
+    const index = listingIndex(req, results);
+    const heading = kind === 'category' ? entry.name + ' tenders' : 'Government tenders in ' + entry.name;
+    const title = heading + (index && results.page > 1 ? ' – Page ' + results.page : '');
+    return res.page('search', {
+      title, heading, path, fixed, results, options, filterRelations: relations, section: 'tenders',
+      description: 'Browse published ' + heading.toLowerCase() + ' on Golden Tender. Review notice details and closing dates.',
+      canonical: listingCanonical(path, results, index), index, jsonLd: index ? listingSchema(heading, results, req) : null,
+      breadcrumbs: [homeCrumb, tenderCrumb, { href: path, name: entry.name }],
     });
   });
   router.get('/tenders/:slug', async (req, res) => {
@@ -297,11 +335,11 @@ export function publicRouter(config) {
     const location = [tender.city, tender.state].filter(Boolean).join(', ') || 'India';
     const description = [tender.title, tender.authority, location, tender.closingDate ? `Closes ${formatDate(tender.closingDate)}` : '',
       tender.summary?.replace(/\s+/g, ' ')].filter(Boolean).join(' · ').slice(0, 160);
-    const service = {
-      '@type': 'GovernmentService',
+    const noticeSchema = {
+      '@type': 'CreativeWork',
       name: tender.title,
-      serviceType: [tender.category, tender.subcategory].filter(Boolean).join(' / ') || 'Public procurement tender',
-      areaServed: {
+      about: [tender.category, tender.subcategory].filter(Boolean).map(name => ({ '@type': 'Thing', name })),
+      spatialCoverage: {
         '@type': 'Place',
         name: location,
         address: {
@@ -311,7 +349,7 @@ export function publicRouter(config) {
           addressCountry: 'IN',
         },
       },
-      ...(tender.authority ? { provider: { '@type': 'Organization', name: tender.authority } } : {}),
+      ...(tender.authority ? { author: { '@type': 'Organization', name: tender.authority } } : {}),
     };
     res.page('detail', {
       title: tender.title, description,
@@ -327,8 +365,8 @@ export function publicRouter(config) {
         ...(tender.updatedAt ? { dateModified: tender.updatedAt.toISOString() } : {}),
         ...(tender.closingDate ? { expires: tender.closingDate } : {}),
         ...(tender.publicReference ? { identifier: tender.publicReference } : {}),
-        spatialCoverage: service.areaServed,
-        mainEntity: service,
+        spatialCoverage: noticeSchema.spatialCoverage,
+        mainEntity: noticeSchema,
       }
     });
   });
@@ -388,7 +426,29 @@ export function publicRouter(config) {
     res.page('services', {
       title: 'Services', description: services.intro.replace(/\s+/g, ' ').slice(0, 160),
       canonical: '/services', index: indexed(req), section: 'services', services, exploreCards,
+      jsonLd: {
+        '@type': 'WebPage', name: services.heading,
+        mainEntity: (services.cards || []).filter(card => card.title && card.description).map(card => ({
+          '@type': 'Service', name: card.title, description: card.description,
+          provider: { '@id': (res.locals.site?.siteName ? publicOrigin(req, config.origin) : config.origin) + '/#organization' },
+        })),
+      },
       breadcrumbs: [homeCrumb, { href: '/services', name: 'Services' }]
+    });
+  });
+  router.get('/guides', (req, res) => res.page('guides', {
+    title: 'Tender guides', description: 'Practical guides to finding and preparing for government tenders in India.',
+    canonical: '/guides', index: indexed(req), tenderGuides, guide: null,
+    breadcrumbs: [homeCrumb, { href: '/guides', name: 'Tender guides' }],
+  }));
+  router.get('/guides/:slug', (req, res) => {
+    const guide = tenderGuides.find(item => item.slug === req.params.slug);
+    if (!guide) return missing(res);
+    const canonical = '/guides/' + guide.slug;
+    return res.page('guides', {
+      title: guide.title, description: guide.intro, canonical, index: indexed(req), guide, tenderGuides,
+      breadcrumbs: [homeCrumb, { href: '/guides', name: 'Tender guides' }, { href: canonical, name: guide.title }],
+      jsonLd: { '@type': 'Article', headline: guide.title, description: guide.intro },
     });
   });
 
@@ -510,7 +570,10 @@ export function publicRouter(config) {
         { name: 'message', label: callback ? 'What would you like to discuss?' : 'Message', type: 'textarea', max: 2000 },
       ]
     });
-    router.get(`/${kind}`, (_req, res) => res.page('contact', form(res)));
+    router.get(`/${kind}`, (req, res) => res.page('contact', {
+      ...form(res), index: !callback && indexed(req),
+      jsonLd: callback ? null : { '@type': 'ContactPage', name: 'Contact us' },
+    }));
     router.post(`/${kind}`, guard('CONTACT'), async (req, res) => {
       const result = z.object({
         name: nameField,
@@ -593,7 +656,7 @@ export function publicRouter(config) {
 
   router.get('/site-map', async (req, res) => {
     const scope = { ...visibility(), deletedAt: null };
-    const [states, categories, departments, customPages, notices] = await Promise.all([
+    const [states, categories, departments, customPages, notices, landings] = await Promise.all([
       Tender.aggregate([
         { $match: { ...scope, state: { $type: 'string', $ne: '' } } },
         { $group: { _id: '$state', count: { $sum: 1 } } },
@@ -615,15 +678,19 @@ export function publicRouter(config) {
       Content.find({ isCustom: true, publishedAt: { $ne: null } }, 'slug title').sort({ createdAt: 1, title: 1 }).limit(50).lean(),
       Tender.find(scope, 'title slug reference referenceHistory publicReference authority state city closingDate closingAt')
         .sort({ publishedAt: -1, _id: -1 }).limit(30).lean(),
+      landingDirectory(),
     ]);
+    const directoryLink = (kind, name) => landings.find(item => item.kind === kind && item.name === name)?.href
+      || searchUrl({ [kind]: name });
     res.page('sitemap-page', {
       title: 'Site map',
       description: `Browse every public page, tender category, state directory, and latest published tender on ${res.locals.site.siteName}.`,
       canonical: '/site-map',
       index: indexed(req),
       breadcrumbs: [homeCrumb, { href: '/site-map', name: 'Site map' }],
-      states: states.map((item) => ({ name: item._id, count: item.count, href: searchUrl({ state: item._id }) })),
-      categories: categories.map((item) => ({ name: item._id, count: item.count, href: searchUrl({ category: item._id }) })),
+      states: states.map((item) => ({ name: item._id, count: item.count, href: directoryLink('state', item._id) })),
+      categories: categories.map((item) => ({ name: item._id, count: item.count, href: directoryLink('category', item._id) })),
+      cities: landings.filter(item => item.kind === 'city').slice(0, 40),
       departments: departments.map((item) => ({ name: item._id, count: item.count, href: searchUrl({ department: item._id }) })),
       customPages: customPages.map((page) => ({ title: page.title, href: `/${page.slug}` })),
       notices: notices.map(publicNotice),

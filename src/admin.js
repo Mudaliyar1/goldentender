@@ -9,6 +9,7 @@ import { staffAccessRouter } from './staff-access.js';
 import { activeWindow, clean, cleanupExpiredTenders, escapePattern, formatDateTimeInput, localDay, oldWindow, parseTender, slugify, tenderInputs } from './tenders.js';
 import { attachmentFields, attachmentRouter, commitContentMediaStaging, contentUploads, discardAttachments, formatAttachmentSize, prepareAttachments, purgeContentMediaFiles, purgeTenderData, saveAttachments, tenderUploads } from './attachments.js';
 import { invalidateSeoCache } from './seo.js';
+import { queueIndexNowTenders } from './indexnow.js';
 import { registerCategoryRoutes, tenderCategorySuggestions } from './categories.js';
 import { deptCatalog, deptErrors, ensureDepts, registerDeptRoutes } from './depts.js';
 import { auditable, registerDeleteRoutes, taxonomyLock } from './workspace-data.js';
@@ -226,11 +227,14 @@ export function adminRouter(config) {
           const assigned = await allocateTenderReference(session);
           const [record] = await Tender.create([{ ...data, ...assigned, slug: createPublicSlug(data.title, data.reference, assigned) }], { session });
           await saveAttachments(req.user._id, record._id, files, session);
+          await queueIndexNowTenders({ _id: record._id }, session);
           return record._id;
         }
         const update = { $set: data };
         await refreshTenderReference(update, existing, data.reference, session);
+        await queueIndexNowTenders({ _id: id }, session);
         const saved = await Tender.updateOne({ _id: id, updatedAt: existing.updatedAt }, update, { session });
+        if (saved.matchedCount) await queueIndexNowTenders({ _id: id }, session);
         if (saved.matchedCount) await saveAttachments(req.user._id, id, files, session);
         return saved.matchedCount ? id : null;
       });
@@ -243,6 +247,7 @@ export function adminRouter(config) {
     } finally { await discardAttachments(files); }
     if (Object.keys(errors).length) return retry();
     if (!target) return res.status(409).page('message', { title: 'Tender changed', message: 'Reload the tender and review the latest details before saving.' });
+    invalidateSeoCache();
     res.redirect(303, `/admin/tenders/${target}`);
   };
   router.post('/tenders/new', tenderAccess, guard('STAFF_WRITE'), tenderUploads, csrf, edit);
@@ -259,10 +264,13 @@ export function adminRouter(config) {
       }
       const values = { publication: tendersStates[action] };
       if (action === 'publish') values.publishedAt = new Date();
+      await queueIndexNowTenders(condition, session);
       const changed = await Tender.updateOne(condition, { $set: values }, { session });
+      if (changed.modifiedCount) await queueIndexNowTenders({ _id: id }, session);
       return changed.modifiedCount ? id : null;
     });
     if (!target) return invalid(res, 'The selected publication action is unavailable.');
+    invalidateSeoCache();
     res.redirect(303, `/admin/tenders/${id}`);
   });
 

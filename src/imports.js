@@ -4,6 +4,8 @@ import mongoose from 'mongoose';
 import { parse } from 'csv-parse/sync';
 import yauzl from 'yauzl';
 import { Audit, ImportRow, ImportRun, Tender } from './db.js';
+import { queueIndexNowTenders } from './indexnow.js';
+import { invalidateSeoCache } from './seo.js';
 import { deptCatalog, deptErrors, ensureDepts } from './depts.js';
 import { auditPayload } from './security.js';
 import { taxonomyLock } from './workspace-data.js';
@@ -230,7 +232,7 @@ export async function buildExportFile(format) {
 }
 
 export async function commitImport(id, actor, decisions, { publish = false, applyAllCorrections = false, request } = {}) {
-  return mongoose.connection.transaction(async (session) => {
+  const result = await mongoose.connection.transaction(async (session) => {
     await taxonomyLock(session);
     const run = await ImportRun.findOne({ _id: id, actor }).session(session).lean();
     if (!run || run.status === 'complete') return run;
@@ -245,6 +247,7 @@ export async function commitImport(id, actor, decisions, { publish = false, appl
     const deptsByLower = await ensureDepts(deptCandidates, session);
     const now = new Date();
     const todayIst = localDay(now.toISOString());
+    const changedTenders = [];
     for (const row of run.rows) {
       row.errors ||= {};
       const { data } = row;
@@ -267,6 +270,7 @@ export async function commitImport(id, actor, decisions, { publish = false, appl
         }], { session });
         row.outcome = 'created';
         row.tender = created._id;
+        changedTenders.push(created._id);
       } else if (row.outcome === 'correction' && (applyAllCorrections || decisions.has(row.number))) {
         const corrected = Object.fromEntries(row.correctionFields.map((field) => [field, data[field]]));
         if (corrected.department) corrected.department = deptsByLower.get(corrected.department.toLowerCase()) || corrected.department;
@@ -283,11 +287,15 @@ export async function commitImport(id, actor, decisions, { publish = false, appl
         const result = await Tender.updateOne({ _id: row.match._id, updatedAt: row.match.updatedAt }, update, { session });
         row.outcome = result.modifiedCount ? 'updated' : 'review';
         row.tender = row.match._id;
+        if (result.modifiedCount) changedTenders.push(row.tender);
         if (!result.modifiedCount) row.errors.reference = 'This tender changed since preview. Review the correction manually.';
       } else if (row.outcome === 'correction') row.outcome = 'skipped';
     }
+    if (changedTenders.length) await queueIndexNowTenders({ _id: { $in: changedTenders } }, session);
     await ImportRun.updateOne({ _id: id, actor, status: 'preview' }, { $set: { rows: run.rows, status: 'complete' } }, { session });
     await Audit.create([auditPayload(request, request?.user || { _id: actor }, 'import.complete', id, `${run.rows.length} rows`)], { session });
     return run;
   });
+  if (result) invalidateSeoCache();
+  return result;
 }
