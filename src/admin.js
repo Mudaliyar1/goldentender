@@ -303,7 +303,7 @@ export function adminRouter(config) {
       .send(await buildExportFile('xlsx'));
   });
   router.post('/imports', importAccess, guard('IMPORT'), importUpload, csrf, async (req, res) => {
-    const run = await queueImport(req.user._id, req.file, res.locals.site);
+    const run = await queueImport(req.user._id, req.file, res.locals.site, req);
     res.redirect(303, `/admin/imports/${run._id}`);
   });
   router.get('/imports/:id/progress', importAccess, async (req, res) => {
@@ -380,7 +380,7 @@ export function adminRouter(config) {
     const publish = req.body.publish === 'yes';
     const applyAllCorrections = req.body.applyAllCorrections === 'yes';
     if (await ImportRun.exists({ _id: req.params.id, actor: req.user._id, streaming: true })) {
-      return queueCommit(req.params.id, req.user._id, selected.map(Number), { publish, applyAllCorrections });
+      return queueCommit(req.params.id, req.user._id, selected.map(Number), { publish, applyAllCorrections, request: req });
     }
     return commitImport(req.params.id, req.user._id, new Set(selected.map(Number)), { publish, applyAllCorrections, request: req });
   }, run => {

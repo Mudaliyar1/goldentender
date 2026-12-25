@@ -13,7 +13,7 @@ import { queueIndexNowTenders } from './indexnow.js';
 import { invalidateSeoCache } from './seo.js';
 import { deptCatalog, deptErrors } from './depts.js';
 import { duplicateQuery, importColumns } from './imports.js';
-import { auditPayload } from './security.js';
+import { auditPayload, requestClientIp } from './security.js';
 import { csvRows, workbookRows } from './streaming-sheet.js';
 import { allocateTenderReference, createPublicSlug, refreshTenderReference } from './tender-references.js';
 import { localDay, parseTender } from './tenders.js';
@@ -51,9 +51,11 @@ export function importUpload(req, res, next) {
   });
 }
 
-export async function queueImport(actor, file, settings) {
+export async function queueImport(actor, file, settings, request = null) {
   if (!file) throw issue('Choose a file to import.');
-  const run = await ImportRun.create({ actor, checksum: randomUUID(), name: file.originalname.slice(0, 200),
+  const actorIp = requestClientIp(request);
+  const actorUserAgent = typeof request?.get === 'function' ? String(request.get('user-agent') || '').slice(0, 240) : '';
+  const run = await ImportRun.create({ actor, actorIp, actorUserAgent, checksum: randomUUID(), name: file.originalname.slice(0, 200),
     fileId: file.id, format: /\.xlsx$/i.test(file.originalname) ? 'xlsx' : 'csv', streaming: true, status: 'queued',
     rowLimit: settings.importMaxRows, maxMb: settings.importMaxMb, processedRows: 0 });
   file.committed = true;
@@ -217,7 +219,10 @@ async function commit(run, owner, signal) {
     const done = await ImportRun.updateOne({ _id: run._id, leaseOwner: owner, status: 'committing' },
       { $set: { status: 'complete' }, $unset: { leaseOwner: 1, leaseUntil: 1, error: 1 } }, { session });
     if (!done.matchedCount) throw issue('Import stopped.');
-    await Audit.create([auditPayload(null, { _id: run.actor }, 'import.complete', run._id, `${run.totalRows} rows`)], { session });
+    const storedRequest = run.actorIp || run.actorUserAgent
+      ? { ip: run.actorIp || '', get: (name) => name.toLowerCase() === 'user-agent' ? (run.actorUserAgent || '') : '' }
+      : null;
+    await Audit.create([auditPayload(storedRequest, { _id: run.actor }, 'import.complete', run._id, `${run.totalRows} rows`)], { session });
   });
 }
 
@@ -234,10 +239,21 @@ async function deleteRun(run, owner, signal) {
   await ImportRun.deleteOne({ _id: run._id, leaseOwner: owner, status: 'deleting' });
 }
 
-export async function queueCommit(id, actor, selected, { publish, applyAllCorrections }) {
+export async function queueCommit(id, actor, selected, { publish, applyAllCorrections, request = null }) {
+  const actorIp = requestClientIp(request);
+  const actorUserAgent = typeof request?.get === 'function' ? String(request.get('user-agent') || '').slice(0, 240) : '';
   return mongoose.connection.transaction(async session => {
     const run = await ImportRun.findOneAndUpdate({ _id: id, actor, streaming: true, status: 'preview' }, {
-      $set: { status: 'committing', processedRows: 0, createdRows: 0, updatedRows: 0, publish, applyAllCorrections },
+      $set: {
+        status: 'committing',
+        processedRows: 0,
+        createdRows: 0,
+        updatedRows: 0,
+        publish,
+        applyAllCorrections,
+        ...(actorIp ? { actorIp } : {}),
+        ...(actorUserAgent ? { actorUserAgent } : {}),
+      },
     }, { returnDocument: 'after', session }).lean();
     if (!run) return null;
     if (selected.length) await ImportRow.updateMany({ run: id, number: { $in: selected } }, { $set: { selected: true } }, { session });

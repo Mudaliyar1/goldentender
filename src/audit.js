@@ -214,7 +214,7 @@ async function hydrateAudits(rows) {
       actorRoleCode,
       actorRoleLabel: actorRoleCode ? roleLabel(actorRoleCode) : '—',
       actorEmployeeId,
-      ip: clean(row.ip, 100) || '—',
+      ip: clean(row.ip, 100) || 'Not recorded',
       userAgent: clean(row.userAgent, 300) || '—',
       actionLabel: formatAuditAction(row.action),
       createdAtLabel: formatAuditIst(row.createdAt),
