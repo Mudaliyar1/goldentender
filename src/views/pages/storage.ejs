@@ -4,10 +4,7 @@
     <div><h1>Storage</h1><p class="muted">See how much space is used and clean up old data</p></div>
     <a class="button secondary" href="/admin/storage">Refresh storage</a>
   </header>
-  <nav class="settings-tabs storage-tabs" aria-label="Storage sections">
-    <a href="/admin/storage" aria-current="page">Database storage (MongoDB)</a>
-    <a href="/admin/storage/cloudinary">Media storage (Cloudinary)</a>
-  </nav>
+  <%- include('../partials/storage-tabs', { active: 'database' }) %>
   <% if (mayManageStorage && capacitySaved) { %><p class="notice" role="status">Storage limit saved.</p><% } %>
   <% if (capacityError) { %><p class="form-error" role="alert"><%= capacityError %></p><% } %>
   <% if (cleanupQueued) { %><p class="notice" role="status">Import row cleanup queued. The background worker will remove completed import rows.</p><% } %>

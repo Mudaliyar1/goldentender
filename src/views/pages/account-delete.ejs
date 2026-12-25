@@ -1,7 +1,10 @@
-<div class="shell page-space account-security-page">
-  <div class="account-security-inner">
-    <section class="account-section account-security-card">
-      <header class="account-security-header"><h1><%= title %></h1><a href="/account?tab=settings" class="button secondary">Back to account settings</a></header>
+<div class="shell page-space account-shell-v2">
+  <div class="account-layout-v2">
+    <%- include('../partials/account-workspace-nav', { accountActive: 'settings' }) %>
+    <main class="account-main-v2">
+    <header class="account-heading-v2"><div><p class="account-eyebrow-v2">ACCOUNT / SETTINGS</p><h1><%= title %></h1><p>Review the consequences before confirming.</p></div></header>
+    <section class="account-section account-surface account-security-card">
+      <h2>Confirm account deletion</h2>
       <div class="account-security-content">
         <p class="prose-copy">Deleting your account permanently removes your profile, saved tenders and saved searches. You will be signed out. This action cannot be undone.</p>
         <% if (error) { %><p class="form-error" role="alert"><%= error %></p><% } %>
@@ -14,5 +17,7 @@
         <% } else { %><p><a href="/recover">Set a password</a> before deleting your account.</p><% } %>
       </div>
     </section>
+    <a href="/account?tab=settings" class="account-back-link">← Back to profile settings</a>
+    </main>
   </div>
 </div>

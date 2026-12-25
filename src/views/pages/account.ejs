@@ -1,117 +1,68 @@
-<div class="shell page-space customer-account">
-  <header class="account-profile-header">
-    <div class="account-profile-avatar" aria-hidden="true"><%= Array.from((user.name || 'U').trim())[0]?.toUpperCase() || 'U' %></div>
-    <div class="account-profile-heading">
-      <p class="account-profile-eyebrow">Your account</p>
-      <h1><%= user.name || 'Your profile' %></h1>
-      <p class="account-profile-email"><%= user.email %></p>
-    </div>
-    <a class="button secondary account-profile-edit" href="/account?tab=settings">Edit profile</a>
-  </header>
-  <div class="account-grid">
-    <nav class="side-nav account-tabs" aria-label="Account sections">
-      <% for (const [tab, label] of [['saved-tenders', 'Saved tenders'], ['saved-searches', 'Saved searches'], ['settings', 'Profile settings']]) { %>
-        <a href="/account?tab=<%= tab %>" <%= activeTab === tab ? 'aria-current=page' : '' %>><%= label %></a>
-      <% } %>
-      <a href="/account/two-factor">Two-factor authentication</a>
-      <form action="/logout" method="post"><%- include('../partials/csrf') %><button class="text-button" type="submit">Sign out</button></form>
-    </nav>
-    <div class="account-content">
-      <% if (pushPublicKey) { %>
-        <div class="account-actions push-account" data-push-account data-public-key="<%= pushPublicKey %>" data-csrf="<%= formToken() %>">
-          <h3>Mobile notifications</h3>
-          <p data-push-account-status role="status">Checking this device’s notification settings…</p>
-          <div class="account-action-links">
-            <button class="button" type="button" data-push-account-enable hidden>Enable notifications</button>
-            <button class="button secondary" type="button" data-push-account-disable hidden>Disable notifications</button>
-          </div>
-          <p class="push-account-help">This setting applies to this browser on this device. Manage other devices separately.</p>
+<div class="shell page-space account-shell-v2">
+  <div class="account-layout-v2">
+    <%- include('../partials/account-workspace-nav', { accountActive: activeTab }) %>
+    <main class="account-main-v2" id="account-content">
+      <header class="account-heading-v2">
+        <div>
+          <p class="account-eyebrow-v2">ACCOUNT / <%= activeTab === 'saved-tenders' ? 'SHORTLIST' : activeTab === 'saved-searches' ? 'SEARCH LIBRARY' : 'PREFERENCES' %></p>
+          <h1><%= { 'saved-tenders': 'Saved tenders', 'saved-searches': 'Saved searches', settings: 'Profile settings' }[activeTab] %></h1>
+          <p><%= { 'saved-tenders': 'Keep the opportunities you want to come back to.', 'saved-searches': 'Your useful tender searches, ready when you are.', settings: 'Your personal details and account preferences.' }[activeTab] %></p>
         </div>
+        <% if (activeTab === 'saved-tenders') { %><span class="account-count-v2"><strong><%= savedTotal.toLocaleString('en-IN') %></strong> saved</span><% } %>
+        <% if (activeTab === 'saved-searches') { %><span class="account-count-v2"><strong><%= searchTotal.toLocaleString('en-IN') %></strong> saved</span><% } %>
+      </header>
+
+      <% if (pushPublicKey && activeTab === 'settings') { %>
+        <section class="account-notification-v2" data-push-account data-public-key="<%= pushPublicKey %>" data-csrf="<%= formToken() %>">
+          <span class="account-notification-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg></span>
+          <div><strong>Mobile notifications</strong><p data-push-account-status role="status">Checking this device’s notification settings…</p><small>Only affects this browser on this device.</small></div>
+          <div class="account-notification-actions"><button class="button" type="button" data-push-account-enable hidden>Enable</button><button class="button secondary" type="button" data-push-account-disable hidden>Disable</button></div>
+        </section>
       <% } %>
+
       <% if (activeTab === 'saved-tenders') { %>
-      <section id="saved-tenders" class="account-section">
-        <h2>Saved tenders</h2>
-        <p class="account-section-description">Your shortlist of tender opportunities.</p>
-        <% if (!saves.length) { %><p class="empty">You haven’t saved any tenders. <a href="/tenders">Find tenders</a></p><% } %>
-        <ul class="management-list">
-          <% for (const save of saves) { %>
-            <li>
-              <div>
-                <% if (save.record) { %><a href="/tenders/<%= save.record.slug %>"><%= save.record.title %></a><p class="muted"><%= formatDate(save.record.closingDate) %></p>
-                <% } else { %>Tender no longer available<% } %>
-              </div>
-              <form action="/account/tenders/<%= save.id %>/remove" method="post"><%- include('../partials/csrf') %><button class="text-button" type="submit">Remove</button></form>
-            </li>
+        <section class="account-panel-v2" aria-labelledby="saved-tenders-heading">
+          <div class="account-panel-heading-v2"><div><h2 id="saved-tenders-heading">Your shortlist</h2><p>Open a tender to review its details and closing date.</p></div><a class="account-inline-link" href="/tenders">Find more tenders <span aria-hidden="true">↗</span></a></div>
+          <% if (!saves.length) { %>
+            <div class="account-empty-v2"><span class="account-empty-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4.5h12v16l-6-3.5-6 3.5z"/></svg></span><h3>Your shortlist starts here</h3><p>Save tenders you want to compare or revisit. They’ll be collected here.</p><a class="button" href="/tenders">Browse tenders <span aria-hidden="true">→</span></a></div>
+          <% } else { %>
+            <ul class="account-record-list-v2">
+              <% for (const save of saves) { %><li class="account-record-v2"><div class="account-record-copy">
+                <% if (save.record) { %><a class="account-record-title" href="/tenders/<%= save.record.slug %>"><%= save.record.title %></a><p><%= [save.record.authority, [save.record.city, save.record.state].filter(Boolean).join(', ')].filter(Boolean).join(' · ') || 'Public tender notice' %></p><span class="account-record-meta">Closing <%= formatDate(save.record.closingDate) %></span>
+                <% } else { %><span class="account-record-title">Tender no longer available</span><p>This notice has been removed from public listings.</p><% } %>
+              </div><div class="account-record-actions"><% if (save.record) { %><a class="button account-record-open" href="/tenders/<%= save.record.slug %>">View tender <span aria-hidden="true">↗</span></a><% } %><form action="/account/tenders/<%= save.id %>/remove" method="post"><%- include('../partials/csrf') %><button class="account-remove-v2" type="submit">Remove</button></form></div></li><% } %>
+            </ul>
           <% } %>
-        </ul>
-        <% if (savedPager) { %>
-          <nav class="pagination" aria-label="Saved tender pages">
-            <% if (savedPager.previous) { %><a class="button secondary" href="<%= savedPager.previous %>">Previous</a><% } %>
-            <span class="muted tabular">Page <%= savedPager.page %> of <%= savedPager.pages %></span>
-            <% if (savedPager.next) { %><a class="button secondary" href="<%= savedPager.next %>">Next</a><% } %>
-          </nav>
-        <% } %>
-      </section>
+          <% if (savedPager) { %><nav class="pagination account-pagination-v2" aria-label="Saved tender pages"><% if (savedPager.previous) { %><a class="button secondary" href="<%= savedPager.previous %>">Previous</a><% } %><span class="muted tabular">Page <%= savedPager.page %> of <%= savedPager.pages %></span><% if (savedPager.next) { %><a class="button secondary" href="<%= savedPager.next %>">Next</a><% } %></nav><% } %>
+        </section>
       <% } %>
+
       <% if (activeTab === 'saved-searches') { %>
-      <section id="saved-searches" class="account-section">
-        <h2>Saved searches</h2>
-        <p class="account-section-description">Quickly revisit your preferred filters.</p>
-        <% if (!searches.length) { %><p class="empty">Apply filters to a tender search to save it.</p><% } %>
-        <ul class="management-list">
-          <% for (const saved of searches) { %>
-            <li>
-              <a href="<%= searchUrl(saved.filters) %>"><%= saved.label %></a>
-              <form action="/account/searches/<%= saved._id %>/remove" method="post"><%- include('../partials/csrf') %><button class="text-button" type="submit">Remove</button></form>
-            </li>
+        <section class="account-panel-v2" aria-labelledby="saved-searches-heading">
+          <div class="account-panel-heading-v2"><div><h2 id="saved-searches-heading">Search library</h2><p>Reopen a saved search to see matching opportunities.</p></div><a class="account-inline-link" href="/tenders">Create a search <span aria-hidden="true">↗</span></a></div>
+          <% if (!searches.length) { %>
+            <div class="account-empty-v2"><span class="account-empty-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.8" cy="10.8" r="6.4"/><path d="m15.5 15.5 4.5 4.5"/></svg></span><h3>No saved searches yet</h3><p>Set your preferred keywords and filters on Find tenders, then save the search to return to it here.</p><a class="button" href="/tenders">Find tenders <span aria-hidden="true">→</span></a></div>
+          <% } else { %>
+            <ul class="account-record-list-v2 account-search-records-v2">
+              <% for (const saved of searches) { %><li class="account-record-v2"><a class="account-search-link-v2" href="<%= searchUrl(saved.filters) %>"><span class="account-search-mark-v2" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="10.8" cy="10.8" r="6.4"/><path d="m15.5 15.5 4.5 4.5"/></svg></span><span class="account-record-copy"><strong class="account-record-title"><%= saved.label %></strong><small><%= Object.entries(saved.filters).filter(([, value]) => value).length %> active filters</small></span><span class="account-search-go" aria-hidden="true">↗</span></a><form action="/account/searches/<%= saved._id %>/remove" method="post"><%- include('../partials/csrf') %><button class="account-remove-v2" type="submit">Remove</button></form></li><% } %>
+            </ul>
           <% } %>
-        </ul>
-        <% if (searchPager) { %>
-          <nav class="pagination" aria-label="Saved search pages">
-            <% if (searchPager.previous) { %><a class="button secondary" href="<%= searchPager.previous %>">Previous</a><% } %>
-            <span class="muted tabular">Page <%= searchPager.page %> of <%= searchPager.pages %></span>
-            <% if (searchPager.next) { %><a class="button secondary" href="<%= searchPager.next %>">Next</a><% } %>
-          </nav>
-        <% } %>
-      </section>
+          <% if (searchPager) { %><nav class="pagination account-pagination-v2" aria-label="Saved search pages"><% if (searchPager.previous) { %><a class="button secondary" href="<%= searchPager.previous %>">Previous</a><% } %><span class="muted tabular">Page <%= searchPager.page %> of <%= searchPager.pages %></span><% if (searchPager.next) { %><a class="button secondary" href="<%= searchPager.next %>">Next</a><% } %></nav><% } %>
+        </section>
       <% } %>
+
       <% if (activeTab === 'settings') { %>
-      <section id="settings" class="account-section">
-        <h2>Profile settings</h2>
-        <p class="account-section-description">Update your display name and email alert preference.</p>
-        <form action="/account/settings" method="post" class="stack-form">
-          <%- include('../partials/csrf') %>
-          <label><span>Name</span><input required name="name" maxlength="100" autocomplete="name" value="<%= user.name %>"></label>
-          <label class="checkbox"><input type="checkbox" name="alerts" value="yes" <%= user.alerts ? 'checked' : '' %>> Email me about new tenders matching my saved searches</label>
-          <button type="submit" class="button">Save settings</button>
-        </form>
-        <% if (config.googleEnabled) { %>
-          <% if (user.googleConnected) { %><p class="connected-status">Google account connected</p>
-          <% } else { %><form action="/auth/google/link" method="post" class="google-form account-google">
-            <%- include('../partials/csrf') %><button class="google-button" type="submit"><img src="/assets/google-g.png" width="18" height="18" alt="">Connect Google account</button>
-          </form><% } %>
-        <% } %>
-        <div class="account-actions">
-          <h3>Account security</h3>
-          <div class="account-action-links">
-            <a href="/recover"><%= passwordAccount ? 'Change password' : 'Set a password' %></a>
-            <a href="/account/two-factor">Manage two-factor authentication</a>
-          </div>
+        <div class="account-settings-v2">
+          <section class="account-panel-v2 account-profile-panel-v2">
+            <div class="account-panel-heading-v2"><div><h2>Personal details</h2><p>Keep your account information up to date.</p></div></div>
+            <% if (user.role === 'user') { %><div class="account-email-v2"><span><small>Sign-in email</small><strong><%= user.email %></strong></span><a class="button secondary" href="/account/email/change">Change email</a></div><% if (emailChanged) { %><p class="account-success-v2" role="status"><strong>Email updated.</strong> A welcome note went to your new address and a security alert to your previous address.</p><% } %><% } %>
+            <form action="/account/settings" method="post" class="stack-form account-form-v2"><%- include('../partials/csrf') %><label><span>Name</span><input required name="name" maxlength="100" autocomplete="name" value="<%= user.name %>"></label><label class="checkbox"><input type="checkbox" name="alerts" value="yes" <%= user.alerts ? 'checked' : '' %>> Email me about tenders matching my saved searches</label><button type="submit" class="button">Save changes</button></form>
+            <% if (config.googleEnabled) { %><% if (user.googleConnected) { %><p class="connected-status">Google account connected</p><% } else { %><form action="/auth/google/link" method="post" class="google-form account-google"><%- include('../partials/csrf') %><button class="google-button" type="submit"><img src="/assets/google-g.png" width="18" height="18" alt="">Connect Google account</button></form><% } %><% } %>
+          </section>
+          <section class="account-panel-v2 account-security-panel-v2"><div class="account-panel-heading-v2"><div><h2>Security and privacy</h2><p>Control how you access and manage your account.</p></div></div><div class="account-setting-row-v2"><span><strong>Password</strong><small>Update your sign-in password.</small></span><a class="button secondary" href="/recover"><%= passwordAccount ? 'Change password' : 'Set password' %></a></div><div class="account-setting-row-v2"><span><strong>Two-factor authentication</strong><small>Use an authenticator code at sign-in.</small></span><a class="button secondary" href="/account/two-factor">Manage</a></div><% if (user.role === 'user') { %><div class="account-setting-row-v2"><span><strong>Consent record</strong><small>Review the notice and terms you accepted.</small></span><a class="button secondary" href="/account/consent/review">Review</a></div><% } %></section>
+          <section class="account-panel-v2 account-danger-panel-v2"><div><h2>Delete account</h2><p>Permanently remove your profile, saved tenders and searches.</p></div><a class="button secondary danger-text" href="/account/delete">Delete account</a></section>
         </div>
-        <% if (user.role === 'user') { %>
-          <div class="account-actions">
-            <h3>Privacy and consent</h3>
-            <p>Review the terms and account data notice you accepted.</p>
-            <a class="button secondary" href="/account/consent/review">View consent record</a>
-          </div>
-        <% } %>
-        <div class="account-actions account-actions-danger">
-          <h3>Delete account</h3>
-          <p>This permanently removes your account and saved items.</p>
-          <a class="button secondary danger-text" href="/account/delete">Delete your account</a>
-        </div>
-      </section>
       <% } %>
-    </div>
+    </main>
   </div>
 </div>

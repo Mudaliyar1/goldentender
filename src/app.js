@@ -240,7 +240,7 @@ export function createApp(config, options = {}) {
   app.use(workspaceRouter());
   app.use(attendanceShiftRouter());
   app.use(attendanceRouter());
-  app.use(storageRouter());
+  app.use(storageRouter(config));
   app.use('/admin/deleted-accounts', deletedAccountRouter());
   app.use(onboardingRouter(config));
   app.use('/account', accountRouter(config));

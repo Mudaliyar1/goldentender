@@ -21,6 +21,8 @@ export const User = model('User', {
   },
   verification: { hash: String, expiresAt: Date, issuedAt: Date },
   verificationCode: { challenge: String, hash: String, attempts: Number, expiresAt: Date, issuedAt: Date },
+  emailChange: { pendingEmail: String, challenge: String, hash: String, attempts: Number, expiresAt: Date, issuedAt: Date,
+    status: String, oldEmail: String, newEmail: String, completedAt: Date },
   recovery: { hash: String, expiresAt: Date, issuedAt: Date },
   staffInvite: { hash: { type: String, select: false }, expiresAt: Date },
   mfaPersonalEnabled: { type: Boolean, default: false },
@@ -29,6 +31,7 @@ export const User = model('User', {
 User.schema.index({ 'verification.hash': 1 }, { sparse: true });
 User.schema.index({ 'recovery.hash': 1 }, { sparse: true });
 User.schema.index({ 'staffInvite.hash': 1 }, { sparse: true });
+User.schema.index({ 'emailChange.status': 1, 'emailChange.completedAt': 1 });
 User.schema.index({ googleSubject: 1 }, { unique: true, partialFilterExpression: { googleSubject: { $type: 'string' } } });
 User.schema.index({ employeeId: 1 }, { unique: true, partialFilterExpression: { employeeId: { $type: 'string' } } });
 

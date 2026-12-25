@@ -11,6 +11,8 @@ import { auditable, missingEntry, taxonomyLock, workspaceError } from './workspa
 import { cloudMediaUsage, removeBrandingVersion } from './media.js';
 import { queueTenderDeletion, tenderDeletionStatus } from './tender-deletion.js';
 import { estimateIndexMaintenance, indexStorageDetails, latestIndexMaintenance, queueIndexMaintenance } from './index-maintenance.js';
+import { brevoEvents, brevoFilters, readBrevoDashboard, readBrevoMessage, validBrevoRange } from './brevo-dashboard.js';
+import { brevoCleanupStatus, queueBrevoCleanup } from './brevo-log-cleanup.js';
 
 const path = '/admin/storage';
 const commandOptions = { timeoutMS: 8000 };
@@ -331,7 +333,7 @@ async function readCloudinaryStorage({ filter = 'all', q = '', page = 1, refresh
   };
 }
 
-export function storageRouter() {
+export function storageRouter(config = {}) {
   const router = Router();
   router.use(path + '/unlock', ...superOnly, (req, res) => res.redirect(303, path));
   router.use(path, ...superOnly);
@@ -411,6 +413,50 @@ export function storageRouter() {
     return res.status(status).page('storage', { title: 'Storage', storage, cloudMedia, formatBytes, capacityError, capacitySaved, cleanupQueued, groupPath });
   };
   router.get(path, ...storageAccess, (req, res) => overview(res, 200, '', req.query.capacity === 'saved', req.query.cleanup === 'queued'));
+  router.get(path + '/brevo', ...superOnly, async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const filters = brevoFilters(req.query);
+    const page = typeof req.query.page === 'string' && /^\d{1,4}$/.test(req.query.page) ? Math.max(1, Number(req.query.page)) : 1;
+    const dashboard = await readBrevoDashboard(config, filters.error ? { days: 7 } : { ...filters, page });
+    const params = new URLSearchParams({ days: String(filters.days) });
+    for (const key of ['email', 'messageId', 'event', 'from', 'to']) if (filters[key]) params.set(key, filters[key]);
+    const today = new Date().toISOString().slice(0, 10);
+    const defaultFrom = new Date(Date.parse(today) - (filters.days - 1) * 86400000).toISOString().slice(0, 10);
+    const cleanup = await brevoCleanupStatus();
+    return res.page('storage-brevo', { title: 'Brevo email activity', dashboard, filters, page, brevoEvents,
+      filterQuery: params.toString(), cleanup, cleanupFrom: filters.from || defaultFrom, cleanupTo: filters.to || today,
+      cleanupError: '', cleanupQueued: req.query.cleanup === 'queued' });
+  });
+  router.get(path + '/brevo/cleanup-progress', ...superOnly, async (req, res) => {
+    const task = await brevoCleanupStatus();
+    return res.set('Cache-Control', 'no-store').json(task ? {
+      status: task.status, from: task.from, to: task.to, processed: task.processed || 0, error: task.error || '',
+    } : null);
+  });
+  router.post(path + '/brevo/clear', ...superOnly, guard('STAFF_WRITE'), async (req, res) => {
+    if (!config.brevoKey || !validBrevoRange(req.body.from, req.body.to)) throw workspaceError(422, 'Choose a valid Brevo date range of up to 90 days.');
+    const actorFilter = { _id: req.user._id, role: 'superadmin', suspendedAt: null, verifiedAt: { $ne: null }, sessionVersion: req.user.sessionVersion };
+    const credentials = await User.findOne(actorFilter, '+passwordHash').lean();
+    if (req.body.confirm !== 'CLEAR BREVO LOGS' || !await verifyPassword(typeof req.body.password === 'string' ? req.body.password : '', credentials?.passwordHash)) {
+      throw workspaceError(403, 'Enter CLEAR BREVO LOGS and your current password.');
+    }
+    try {
+      await auditable(req, 'storage.brevo-logs.cleanup-queued', async session => {
+        if (!await User.exists({ ...actorFilter, passwordHash: credentials.passwordHash }).session(session)) throw workspaceError(403, 'Authorization changed.');
+        if (!await queueBrevoCleanup(req.user._id, req.body.from, req.body.to, session)) throw workspaceError(409, 'Brevo cleanup is already running.');
+        return `${req.body.from} to ${req.body.to}`;
+      });
+    } catch (error) {
+      if (error.code === 11000) throw workspaceError(409, 'Brevo cleanup is already running.');
+      throw error;
+    }
+    return res.redirect(303, path + '/brevo?cleanup=queued');
+  });
+  router.get(path + '/brevo/message', ...superOnly, async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const message = await readBrevoMessage(config, req.query.id, req.query.date);
+    return res.page('storage-brevo-message', { title: 'Brevo email details', message });
+  });
   router.get(path + '/measure/:collection', ...superOnly, async (req, res) => {
     const db = mongoose.connection.db;
     const name = req.params.collection;

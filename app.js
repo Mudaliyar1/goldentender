@@ -19,6 +19,7 @@ import { runMailWorker } from './src/mail-worker.js';
 import { configureMedia } from './src/media.js';
 import { ensurePushIndexes, runPushWorker } from './src/push.js';
 import { runIndexNowWorker } from './src/indexnow.js';
+import { runBrevoCleanupWorker } from './src/brevo-log-cleanup.js';
 
 
 // Hosts can run this file directly from the repository root.
@@ -62,6 +63,7 @@ async function startServer() {
     const maintenance = runIndexMaintenanceWorker(controller.signal);
     const push = runPushWorker(config, controller.signal);
     const indexNow = runIndexNowWorker(config, controller.signal);
+    const brevoCleanup = runBrevoCleanupWorker(config, controller.signal);
     const mail = config.mailWorker === 'inline' ? runMailWorker(config, controller.signal) : undefined;
     // Large multipart uploads may take longer than a fixed total request deadline.
     // Idle connections are still bounded; attachment routes apply their own streaming timeouts.
@@ -90,7 +92,7 @@ async function startServer() {
         clearInterval(cleanupTimer);
         controller.abort();
         server.close(async () => {
-          await Promise.all([mail, scanner, imports, deletions, maintenance, push, indexNow]);
+          await Promise.all([mail, scanner, imports, deletions, maintenance, push, indexNow, brevoCleanup]);
           await mongoose.disconnect();
           process.exit(0);
         });

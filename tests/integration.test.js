@@ -18,6 +18,8 @@ import { findAlertMatches, processMail, queueVerificationCode } from '../src/mai
 import { readImport } from '../src/imports.js';
 import { invalidateSeoCache } from '../src/seo.js';
 import { processIndexNow, validIndexNowKey } from '../src/indexnow.js';
+import { brevoFilters, emailPlanBalances, readBrevoDashboard } from '../src/brevo-dashboard.js';
+import { processBrevoCleanup } from '../src/brevo-log-cleanup.js';
 import { buildXlsx } from '../src/workbook.js';
 import { configurablePermissions, hashPassword, seal } from '../src/security.js';
 import { migrateTenderReferences } from '../src/tender-references.js';
@@ -71,6 +73,73 @@ test('notification settings remain discoverable when push is unconfigured', asyn
   const settings = await request(app).get('/notifications').expect(200);
   assert.match(settings.text, /Mobile notifications are currently unavailable/);
   assert.doesNotMatch(settings.text, /data-push-account-enable/);
+});
+
+test('Brevo storage tab shows credits, daily usage and recipient activity to Super Admin only', async (t) => {
+  const config = { ...runtime.config, brevoKey: 'test-brevo-secret' };
+  assert.deepEqual(emailPlanBalances({ plan: [
+    { type: 'sms', creditsType: 'sendLimit', credits: 100 }, { type: 'free', creditsType: 'sendLimit', credits: 250 },
+  ] }), [{ type: 'free', credits: 250, endDate: null }]);
+  const job = await Job.create({ key: 'brevo-dashboard-test', channel: 'brevo', kind: 'recovery',
+    providerId: '<test@brevo>', mailSubject: 'Reset your Golden Tender password' });
+  t.after(() => Job.deleteOne({ _id: job._id }));
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.equal(options.headers['api-key'], config.brevoKey);
+    const data = url.endsWith('/account') ? { plan: [{ type: 'free', creditsType: 'sendLimit', credits: 250 }] }
+      : url.includes('/smtp/emails?') ? { transactionalEmails: [{ email: 'recipient@example.org', subject: 'Reset your Golden Tender password', date: '2026-12-25T10:00:00Z' }] }
+      : url.includes('aggregatedReport') ? { requests: 12, delivered: 10, hardBounces: 1, softBounces: 1, blocked: 0 }
+      : { events: [{ date: '2026-12-25T10:00:00Z', email: 'recipient@example.org', event: 'delivered', messageId: '<test@brevo>' }] };
+    return { ok: true, json: async () => data };
+  });
+  const app = createApp(config, { store: new MemoryStore() });
+  const rootUser = await testUser('brevo-root@example.org', 'superadmin');
+  const adminUser = await testUser('brevo-admin@example.org', 'admin');
+  const root = request.agent(app), admin = request.agent(app);
+  assert.equal((await login(root, rootUser.email)).status, 303);
+  assert.equal((await login(admin, adminUser.email)).status, 303);
+  await admin.get('/admin/storage/brevo').expect(403);
+  await root.get('/admin/storage/brevo').expect(200).expect(/recipient@example.org/)
+    .expect(/Reset your Golden Tender password/).expect(/Email credits/).expect(response => {
+      assert.doesNotMatch(response.text, /test-brevo-secret/);
+    });
+  await root.get('/admin/storage/brevo/message').query({ id: '<test@brevo>', date: '2026-12-25' })
+    .expect(200).expect(/Reset your Golden Tender password/);
+  const partial = await readBrevoDashboard({ ...config }, {}, async url => {
+    if (url.endsWith('/account')) throw new Error('Unavailable');
+    return { ok: true, json: async () => url.includes('aggregatedReport') ? { requests: 2 } : { events: [] } };
+  });
+  assert.equal(partial.plans, null);
+  assert.equal(partial.today.requests, 2);
+});
+
+test('Brevo filters and password-protected log cleanup use bounded dates and preserve mail jobs', async (t) => {
+  const today = new Date().toISOString().slice(0, 10);
+  assert.ok(brevoFilters({ from: '2026-02-30', to: today }).error);
+  assert.ok(brevoFilters({ email: 'invalid' }).error);
+  const config = { ...runtime.config, brevoKey: 'test-cleanup-key' };
+  let deleted = false;
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (options.method === 'DELETE') { deleted = true; return { ok: true, status: 204 }; }
+    const data = url.endsWith('/account') ? { plan: [] } : url.includes('aggregatedReport') ? { requests: 1 }
+      : { events: deleted ? [] : [{ messageId: '<test@brevo.example>', email: 'recipient@example.org', event: 'delivered' }] };
+    return { ok: true, json: async () => data };
+  });
+  const app = createApp(config, { store: new MemoryStore() });
+  const user = await testUser('brevo-cleanup-root@example.org', 'superadmin');
+  const root = request.agent(app);
+  assert.equal((await login(root, user.email)).status, 303);
+  const job = await Job.create({ key: 'brevo-cleanup-test', channel: 'brevo', status: 'sent', mailSubject: 'Test subject' });
+  const Task = mongoose.model('BrevoLogCleanup');
+  t.after(async () => { await Task.deleteMany({}); await Job.deleteOne({ _id: job._id }); });
+  await root.get('/admin/storage/brevo').query({ email: 'recipient@example.org', event: 'delivered', from: today, to: today })
+    .expect(200).expect(/recipient@example.org/).expect(/Apply filters/);
+  await post(root, '/admin/storage/brevo', '/admin/storage/brevo/clear', { from: today, to: today, confirm: 'CLEAR BREVO LOGS', password: 'wrong' }, 403);
+  await post(root, '/admin/storage/brevo', '/admin/storage/brevo/clear', { from: today, to: today, confirm: 'CLEAR BREVO LOGS', password });
+  assert.equal(await processBrevoCleanup(config), true);
+  await Task.updateOne({ _id: 'transactional' }, { $set: { nextAt: new Date(0) } });
+  assert.equal(await processBrevoCleanup(config), true);
+  assert.equal((await Task.findById('transactional').lean()).status, 'complete');
+  assert.equal((await Job.findById(job._id).lean()).mailSubject, undefined);
 });
 
 test('IndexNow is opt-in and submits only validated public notice paths', async (t) => {

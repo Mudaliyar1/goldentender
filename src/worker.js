@@ -10,6 +10,7 @@ import { runTenderDeletionWorker } from './tender-deletion.js';
 import { runIndexMaintenanceWorker } from './index-maintenance.js';
 import { ensurePushIndexes, runPushWorker } from './push.js';
 import { runIndexNowWorker } from './indexnow.js';
+import { runBrevoCleanupWorker } from './brevo-log-cleanup.js';
 
 const controller = new AbortController();
 for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => controller.abort());
@@ -23,7 +24,7 @@ try {
   console.log('Golden Tender worker started.');
   console.log(`Outbound mail uses ${config.mailTransport} sender ${config.senderName} <${config.senderEmail || 'not configured'}>.`);
   await cleanupAbandonedUploads().catch(error => console.error('Attachment cleanup failed', error.code || error.name));
-  await Promise.all([runMailWorker(config, controller.signal), runAttachmentScanner(config, controller.signal), runTenderDeletionWorker(controller.signal), runIndexMaintenanceWorker(controller.signal), runPushWorker(config, controller.signal), runIndexNowWorker(config, controller.signal)]);
+  await Promise.all([runMailWorker(config, controller.signal), runAttachmentScanner(config, controller.signal), runTenderDeletionWorker(controller.signal), runIndexMaintenanceWorker(controller.signal), runPushWorker(config, controller.signal), runIndexNowWorker(config, controller.signal), runBrevoCleanupWorker(config, controller.signal)]);
 } catch (error) {
   console.error('Worker startup failed', error.name, error.code || '');
   process.exitCode = 1;

@@ -1,10 +1,14 @@
-<div class="shell page-space account-security-page">
-  <div class="account-security-inner">
-    <section class="account-section account-security-card">
-      <header class="account-security-header">
+<div class="shell page-space account-shell-v2">
+  <div class="account-layout-v2">
+    <%- include('../partials/account-workspace-nav', { accountActive: 'mfa' }) %>
+    <main class="account-main-v2">
+      <header class="account-heading-v2">
+        <div><p class="account-eyebrow-v2">ACCOUNT / SECURITY</p>
         <h1><%= title %></h1>
-        <a href="/account?tab=settings" class="button secondary">Back to account settings</a>
+        <p>Manage the extra verification used when you sign in.</p></div>
       </header>
+      <section class="account-section account-surface account-security-card">
+      <div class="account-surface-heading"><h2>Authentication settings</h2><span class="account-status <%= personalEnabled || site.mfaRequired ? 'enabled' : '' %>"><%= personalEnabled || site.mfaRequired ? 'Required' : 'Optional' %></span></div>
       <div class="account-security-content">
     <dl class="facts">
       <div><dt>Personal preference</dt><dd><strong><%= personalEnabled ? 'Enabled' : 'Disabled' %></strong></dd></div>
@@ -35,6 +39,8 @@
       </form>
     <% } %>
       </div>
-    </section>
+      </section>
+      <a href="/account?tab=settings" class="account-back-link">← Back to profile settings</a>
+    </main>
   </div>
 </div>

@@ -1,0 +1,18 @@
+<div class="workspace-page storage-page brevo-page">
+  <header class="workspace-header">
+    <div><h1>Brevo email details</h1><p class="muted">Message information from Brevo.</p></div>
+    <a class="button secondary" href="/admin/storage/brevo">Back to email activity</a>
+  </header>
+  <%- include('../partials/storage-tabs', { active: 'brevo' }) %>
+  <section class="workspace-panel">
+    <% if (!message) { %>
+      <p class="notice" role="status">Brevo could not provide this message. It may be outside the available log retention period.</p>
+    <% } else { %>
+      <dl class="brevo-message-details">
+        <div><dt>Subject</dt><dd><%= message.subject || '—' %></dd></div>
+        <div><dt>Recipient</dt><dd><%= message.email || '—' %></dd></div>
+        <div><dt>Sent</dt><dd><%= message.date && Number.isFinite(Date.parse(message.date)) ? new Date(message.date).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) + ' IST' : '—' %></dd></div>
+      </dl>
+    <% } %>
+  </section>
+</div>

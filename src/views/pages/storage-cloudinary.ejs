@@ -4,10 +4,7 @@
     <div><h1>Cloudinary storage</h1><p class="muted">Real live space used for tender files, spreadsheets, and website logos</p></div>
     <a class="button secondary" href="/admin/storage/cloudinary?refresh=1">Refresh storage</a>
   </header>
-  <nav class="settings-tabs storage-tabs" aria-label="Storage sections">
-    <a href="/admin/storage">Database storage (MongoDB)</a>
-    <a href="/admin/storage/cloudinary" aria-current="page">Media storage (Cloudinary)</a>
-  </nav>
+  <%- include('../partials/storage-tabs', { active: 'cloudinary' }) %>
   <% if (mayManageStorage && capacitySaved) { %><p class="notice" role="status">Cloudinary storage limit saved.</p><% } %>
   <% if (capacityError) { %><p class="form-error" role="alert"><%= capacityError %></p><% } %>
 

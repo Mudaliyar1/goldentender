@@ -33,6 +33,30 @@ if (importUploadForm) {
   });
 }
 
+const brevoCleanup = document.querySelector('[data-brevo-cleanup]');
+if (brevoCleanup && !brevoCleanup.hidden) {
+  const label = brevoCleanup.querySelector('[data-brevo-cleanup-label]');
+  const bar = brevoCleanup.querySelector('[data-brevo-cleanup-bar]');
+  const refresh = async () => {
+    let active = true;
+    try {
+      const response = await fetch(brevoCleanup.dataset.url, { cache: 'no-store', headers: { 'x-attendance-refresh': '1' } });
+      if (!response.ok) throw new Error('Progress unavailable');
+      const task = await response.json();
+      if (!task) { brevoCleanup.hidden = true; return; }
+      active = ['queued', 'running'].includes(task.status);
+      const status = { queued: 'Waiting / retrying', running: 'Clearing history', complete: 'Cleanup completed', failed: 'Cleanup failed' }[task.status] || task.status;
+      label.textContent = status + ' · ' + task.from + ' to ' + task.to + ' · ' +
+        Number(task.processed || 0).toLocaleString('en-IN') + ' messages processed' + (task.error ? ' · ' + task.error : '');
+      bar.hidden = !active;
+    } catch {
+      label.textContent = 'Cleanup progress temporarily unavailable. Retrying…';
+    }
+    if (active) window.setTimeout(refresh, 3000);
+  };
+  void refresh();
+}
+
 const tenderDeletions = document.querySelector('[data-tender-deletions]');
 if (tenderDeletions && tenderDeletions.querySelector('[data-deletion-id]')) {
   const format = value => Number(value || 0).toLocaleString('en-IN');

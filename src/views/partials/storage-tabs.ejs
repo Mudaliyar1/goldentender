@@ -1,0 +1,5 @@
+<nav class="settings-tabs storage-tabs" aria-label="Storage sections">
+  <a href="/admin/storage" <%- active === 'database' ? 'aria-current="page"' : '' %>>Database storage (MongoDB)</a>
+  <a href="/admin/storage/cloudinary" <%- active === 'cloudinary' ? 'aria-current="page"' : '' %>>Media storage (Cloudinary)</a>
+  <% if (user.role === 'superadmin') { %><a href="/admin/storage/brevo" <%- active === 'brevo' ? 'aria-current="page"' : '' %>>Email activity (Brevo)</a><% } %>
+</nav>

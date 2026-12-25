@@ -1,0 +1,105 @@
+<div class="workspace-page storage-page brevo-page">
+  <header class="workspace-header">
+    <div><h1>Brevo email activity</h1><p class="muted">Monitor email usage and delivery activity for this Brevo account.</p></div>
+    <a class="button secondary" href="/admin/storage/brevo?<%= filterQuery %>&amp;page=<%= page %>">Refresh activity</a>
+  </header>
+  <%- include('../partials/storage-tabs', { active: 'brevo' }) %>
+  <% if (!dashboard.configured) { %>
+    <p class="notice" role="status">Brevo is not connected. Set <code>BREVO_API_KEY</code> in the server environment to view account activity.</p>
+  <% } else { %>
+    <section class="workspace-panel" aria-labelledby="brevo-usage-title">
+      <div class="panel-header"><div><h2 id="brevo-usage-title">Email usage</h2><p class="muted">Transactional activity reported by Brevo for today.</p></div></div>
+      <% if (!dashboard.today) { %><p class="notice" role="status">Today's report could not be loaded. Try refreshing later.</p><% } %>
+      <dl class="storage-metrics metric-grid">
+        <% for (const [label, value, note] of [
+          ['Send requests', dashboard.today?.requests, 'Requests received by Brevo'],
+          ['Delivered', dashboard.today?.delivered, 'Delivery confirmations'],
+          ['Bounces', dashboard.today?.bounces, 'Hard and soft bounces'],
+          ['Blocked', dashboard.today?.blocked, 'Blocked recipients']
+        ]) { %>
+          <div class="metric-card"><dt><%= label %></dt><dd><%= value == null ? '—' : value.toLocaleString('en-IN') %></dd><small><%= note %></small></div>
+        <% } %>
+      </dl>
+      <p class="storage-time muted">Checked <%= dashboard.checkedAt.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) %> IST · Report day follows Brevo's reporting timezone.</p>
+    </section>
+    <section class="workspace-panel" aria-labelledby="brevo-credit-title">
+      <h2 id="brevo-credit-title">Email credits</h2>
+      <% if (dashboard.plans === null) { %><p class="notice">Plan information could not be loaded.</p>
+      <% } else if (!dashboard.plans.length) { %><p class="muted">Brevo did not report an email send balance for this account.</p>
+      <% } else { %>
+        <div class="brevo-balances">
+          <% for (const plan of dashboard.plans) { %>
+            <dl class="metric-card"><dt><%= plan.type %></dt><dd><%= plan.credits.toLocaleString('en-IN') %></dd><small>Email send credits reported by Brevo</small></dl>
+          <% } %>
+        </div>
+        <p class="muted">Balances reflect the plan information returned by Brevo. Daily limits and prepaid credits can differ.</p>
+      <% } %>
+    </section>
+    <section class="workspace-panel" aria-labelledby="brevo-history-title">
+      <div class="panel-header"><div><h2 id="brevo-history-title">Email activity history</h2><p class="muted">Recipient and delivery events, newest first.</p></div></div>
+      <p class="muted">History is fetched from Brevo. This page does not copy full logs into MongoDB. The server briefly caches reports and may retain subjects on existing mail jobs.</p>
+      <% if (filters.error) { %><p class="form-error" role="alert"><%= filters.error %></p><% } %>
+      <form class="brevo-filter" method="get" action="/admin/storage/brevo">
+        <label>Period<select name="days">
+          <% for (const n of [1, 7, 30, 90]) { %><option value="<%= n %>" <%= filters.days === n ? 'selected' : '' %>><%= n === 1 ? 'Today' : 'Last ' + n + ' days' %></option><% } %>
+        </select></label>
+        <label>From date<input type="date" name="from" value="<%= filters.from %>"></label>
+        <label>To date<input type="date" name="to" value="<%= filters.to %>"></label>
+        <label>Recipient email<input type="email" name="email" maxlength="254" value="<%= filters.email %>" placeholder="name@example.com"></label>
+        <label>Event<select name="event"><option value="">All events</option>
+          <% for (const event of brevoEvents) { %><option value="<%= event %>" <%= filters.event === event ? 'selected' : '' %>><%= event %></option><% } %>
+        </select></label>
+        <label>Message ID<input name="messageId" maxlength="300" value="<%= filters.messageId %>" placeholder="Optional message ID"></label>
+        <div class="brevo-filter-actions"><button class="button secondary" type="submit">Apply filters</button><a class="button secondary" href="/admin/storage/brevo">Clear filters</a></div>
+      </form>
+      <p class="muted">Custom dates override the period. Date ranges can cover up to 90 days.</p>
+      <% if (!dashboard.eventsAvailable) { %><p class="notice" role="status">Activity could not be loaded from Brevo. Try refreshing later.</p>
+      <% } else if (!dashboard.events.length) { %><p class="empty">No activity found for this period.</p>
+      <% } else { %>
+        <div class="table-wrap brevo-table-wrap" role="region" aria-label="Brevo email events" tabindex="0">
+          <table class="storage-table brevo-table">
+            <thead><tr><th scope="col">Time (IST)</th><th scope="col">Recipient</th><th scope="col">Purpose / subject</th><th scope="col">Event</th></tr></thead>
+            <tbody>
+              <% for (const event of dashboard.events) { const date = new Date(event.date); %>
+                <tr>
+                  <td data-label="Time"><%= Number.isFinite(date.getTime()) ? date.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) : '—' %></td>
+                  <td data-label="Recipient"><%= event.email || '—' %></td>
+                  <td data-label="Purpose"><%= event.purpose %>
+                    <% if (event.messageId) { %><a class="brevo-detail-link" href="/admin/storage/brevo/message?id=<%= encodeURIComponent(event.messageId) %>&amp;date=<%= event.dateKey %>">Details</a><% } %>
+                  </td>
+                  <td data-label="Event"><span class="brevo-event <%= ['delivered', 'opened', 'click'].includes(event.event) ? 'positive' : ['hardBounces', 'blocked', 'spam', 'error'].includes(event.event) ? 'negative' : '' %>"><%= event.event || 'Unknown' %></span></td>
+                </tr>
+              <% } %>
+            </tbody>
+          </table>
+        </div>
+      <% } %>
+      <nav class="pagination" aria-label="Email activity pages">
+        <% if (page > 1) { %><a class="button secondary" href="?<%= filterQuery %>&amp;page=<%= page - 1 %>">Previous</a><% } %>
+        <span class="muted">Page <%= page %></span>
+        <% if (dashboard.hasNext && page < 9999) { %><a class="button secondary" href="?<%= filterQuery %>&amp;page=<%= page + 1 %>">Next</a><% } %>
+      </nav>
+      <p class="muted">One email may have several events. Open Details to look up the subject in Brevo when it is available.</p>
+    </section>
+    <section class="workspace-panel brevo-cleanup" aria-labelledby="brevo-cleanup-title">
+      <h2 id="brevo-cleanup-title">Clear Brevo history</h2>
+      <div class="brevo-cleanup-progress" data-brevo-cleanup data-url="/admin/storage/brevo/cleanup-progress" <%= !cleanup ? 'hidden' : '' %>>
+        <p role="status" data-brevo-cleanup-label><% if (cleanup) { %>Last cleanup · <%= cleanup.status %> · <%= cleanup.from %> to <%= cleanup.to %> · <%= (cleanup.processed || 0).toLocaleString('en-IN') %> messages processed<%= cleanup.error ? ' · ' + cleanup.error : '' %><% } %></p>
+        <progress aria-label="Brevo cleanup in progress" data-brevo-cleanup-bar <%= cleanup && ['queued', 'running'].includes(cleanup.status) ? '' : 'hidden' %>></progress>
+      </div>
+      <% if (cleanupQueued) { %><p class="notice" role="status">Cleanup queued. Progress updates automatically.</p><% } %>
+      <details>
+        <summary>Clear transactional logs by date</summary>
+        <p class="form-error">This permanently deletes matching transactional logs and previews from the connected Brevo account, including messages from other applications using that account. It also removes stored subject metadata for matching local mail jobs. Filters above do not limit deletion.</p>
+        <form class="brevo-cleanup-form" method="post" action="/admin/storage/brevo/clear">
+          <%- include('../partials/csrf') %>
+          <label>From date<input type="date" name="from" value="<%= cleanupFrom %>" required></label>
+          <label>To date<input type="date" name="to" value="<%= cleanupTo %>" required></label>
+          <label>Type CLEAR BREVO LOGS<input name="confirm" required autocomplete="off"></label>
+          <label>Current password<input type="password" name="password" required autocomplete="current-password"></label>
+          <button class="button danger-text secondary" type="submit">Clear Brevo history</button>
+        </form>
+      </details>
+    </section>
+  <% } %>
+</div>
