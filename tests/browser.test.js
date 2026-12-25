@@ -44,7 +44,7 @@ test('public navigation stays on one row or uses the compact menu', async () => 
         await page.locator('.desktop-actions').getByRole('link', { name: 'Notifications' }).waitFor();
       } else {
         await page.locator('.mobile-nav > summary').click();
-        await page.locator('.mobile-nav').getByRole('link', { name: 'Notifications' }).waitFor();
+        await page.locator('.site-menu-dialog').getByRole('link', { name: 'Notifications' }).waitFor();
       }
     }
     await context.close();
@@ -87,17 +87,11 @@ test('push opt-in waits for an activated service worker', async () => {
     await page.goto(origin);
     for (const width of [320, 375, 640]) {
       await page.setViewportSize({ width, height: 800 });
-      const banner = page.locator('[data-push-banner]');
-      await banner.waitFor();
-      const bounds = await banner.locator('.push-banner-inner').boundingBox();
-      const close = await banner.getByRole('button', { name: 'Close notification banner' }).boundingBox();
-      const enable = await banner.getByRole('button', { name: 'Enable', exact: true }).boundingBox();
-      assert.ok(bounds && close && enable && bounds.x >= 0 && bounds.x + bounds.width <= width + 1);
-      assert.ok(close.x + close.width <= bounds.x + bounds.width + 1);
-      assert.ok(enable.x + enable.width <= bounds.x + bounds.width + 1);
+      assert.equal(await page.locator('[data-push-banner]').count(), 0);
     }
-    await page.locator('[data-push-banner]').getByRole('button', { name: 'Enable', exact: true }).click();
-    await page.locator('[data-push-banner]').waitFor({ state: 'hidden' });
+    await page.goto(origin + '/notifications');
+    await page.getByRole('button', { name: 'Enable notifications' }).click();
+    await page.getByRole('button', { name: 'Disable notifications' }).waitFor();
     assert.equal(await PushSubscription.countDocuments(), 1);
     assert.equal(await page.evaluate(async () => (await window.navigator.serviceWorker.getRegistration('/'))?.active?.state), 'activated');
     await page.goto(origin + '/notifications');
@@ -439,7 +433,7 @@ test('desktop and mobile discovery, responsive navigation, saving and dashboard'
       await snapshot('account');
       if (width === 320) {
         await page.locator('.mobile-nav > summary').click();
-        await page.getByRole('navigation', { name: 'Mobile main navigation' }).getByRole('link', { name: 'My account' }).waitFor();
+        await page.locator('.site-menu-dialog').getByRole('link', { name: 'My account' }).waitFor();
         await snapshot('signed-in-menu');
       }
       assert.deepEqual(errors, []);
@@ -469,7 +463,7 @@ test('desktop and mobile discovery, responsive navigation, saving and dashboard'
       await reflow.setViewportSize({ width, height: 800 });
       await reflow.goto(origin);
       assert.equal(await reflow.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false, `Home width ${width}`);
-      assert.equal(await reflow.locator('.mobile-nav > summary').isVisible(), width <= 736, `Menu at breakpoint ${width}`);
+      assert.equal(await reflow.locator('.mobile-nav > summary').isVisible(), width <= 1280, `Menu at breakpoint ${width}`);
     }
 
     await testUser('browser-super@example.org', 'superadmin');

@@ -29,7 +29,6 @@ export const PushSettings = model('PushSettings', {
   closingDigestDay: String,
   lastAutomaticDeliveryAt: Date, lastAutomaticKind: String, lastAutomaticSent: Number,
   lastAutomaticFailed: Number, lastAutomaticExpired: Number, lastAutomaticError: String,
-  bannerEnabled: { type: Boolean, default: true },
   welcomeEnabled: { type: Boolean, default: true },
   welcomeTitle: String, welcomeMessage: String, welcomeUrl: String,
   iconPng: { type: Buffer, select: false },

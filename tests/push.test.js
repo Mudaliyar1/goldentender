@@ -82,7 +82,7 @@ test('guest subscription, super admin queue and worker processing', async () => 
     const app = createApp({ ...config, push, pushPublicOrigin: 'https://goldentender.in' });
     const guest = request.agent(app);
     const home = await guest.get('/').expect(200);
-    assert.match(home.text, /data-push-banner/);
+    assert.doesNotMatch(home.text, /data-push-banner/);
     assert.match(home.text, /href="\/notifications"/);
     const settings = await guest.get('/notifications').expect(200);
     assert.match(settings.text, /data-push-account-enable/);
@@ -174,7 +174,6 @@ test('guest subscription, super admin queue and worker processing', async () => 
     assert.equal(marker.message, undefined);
     assert.equal(await PushCampaign.countDocuments({ sourceKey: 'scheduled' }), 1);
     await admin.post('/admin/push/settings').type('form').send({ _csrf: csrfToken(page.text) }).expect(303);
-    assert.equal((await PushSettings.findById('website').lean()).bannerEnabled, false);
     assert.doesNotMatch((await guest.get('/').expect(200)).text, /data-push-banner/);
     const icon = await sharp({ create: { width: 64, height: 64, channels: 4, background: '#ff9900' } }).png().toBuffer();
     await admin.post('/admin/push/icon').field('_csrf', csrfToken(page.text)).attach('icon', icon, 'icon.png').expect(303);

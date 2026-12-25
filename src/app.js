@@ -52,7 +52,6 @@ export function createApp(config, options = {}) {
     attachmentScannerName: config.scannerKind === 'defender' ? 'Microsoft Defender' : config.scanner ? 'ClamAV' : '',
     attachmentScannerKind: config.scannerKind || 'clamav' };
   app.locals.pushPublicKey = config.push?.publicKey || '';
-  app.locals.pushBannerEnabled = true;
   app.locals.pushIconVersion = 'default';
   app.locals.assets = { css: assetUrl('app.css'), surfaces: assetUrl('site-surfaces.css'), aboutEditor: assetUrl('about-editor.css'), js: assetUrl('app.js'), pushClient: assetUrl('push-client.js') };
   app.locals.staffProfile = staffProfile;
@@ -198,10 +197,9 @@ export function createApp(config, options = {}) {
     const [site, customFooter, pushSettings] = await Promise.all([
       readSite(),
       Content.find({ isCustom: true, showInFooter: true, publishedAt: { $ne: null } }, 'slug title footerGroup').sort({ createdAt: 1, title: 1 }).lean(),
-      config.push ? PushSettings.findById('website', 'bannerEnabled iconVersion updatedAt').lean() : null,
+      config.push ? PushSettings.findById('website', 'iconVersion updatedAt').lean() : null,
     ]);
     res.locals.site = site;
-    res.locals.pushBannerEnabled = pushSettings?.bannerEnabled !== false;
     res.locals.pushIconVersion = pushIconVersion(pushSettings);
     res.locals.footerCustomPages = {
       support: customFooter.filter((page) => page.footerGroup !== 'policies'),

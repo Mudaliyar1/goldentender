@@ -44,14 +44,6 @@
   </section>
   <section class="workspace-panel section-space">
     <div class="panel-header"><h2>Notification appearance</h2></div>
-    <form method="post" action="/admin/push/settings" class="stack-form">
-      <%- include('../partials/csrf') %>
-      <label class="checkbox"><input type="checkbox" name="bannerEnabled" value="yes" <%= settings.bannerEnabled !== false ? 'checked' : '' %>> Show the notification opt-in banner to visitors</label>
-      <input type="hidden" name="newTenders" value="<%= settings.newTenders ? 'yes' : '' %>">
-      <input type="hidden" name="closingSoon" value="<%= settings.closingSoon ? 'yes' : '' %>">
-      <p class="muted">Hiding the banner leaves existing subscriptions and notification settings available.</p>
-      <div><button class="button secondary" type="submit">Save banner setting</button></div>
-    </form>
     <form method="post" action="/admin/push/icon" enctype="multipart/form-data" class="stack-form section-space">
       <img src="/push-icon.png?v=<%= settings.iconVersion || (settings.updatedAt ? +new Date(settings.updatedAt) : 'default') %>" width="64" height="64" alt="Current notification icon">
       <%- include('../partials/csrf') %>
@@ -68,7 +60,6 @@
     <div class="panel-header"><h2>Automatic alerts</h2></div>
     <form method="post" action="/admin/push/settings" class="stack-form">
       <%- include('../partials/csrf') %>
-      <input type="hidden" name="bannerEnabled" value="<%= settings.bannerEnabled !== false ? 'yes' : '' %>">
       <label class="checkbox"><input type="checkbox" name="newTenders" value="yes" <%= settings.newTenders ? 'checked' : '' %>> Notify once per batch of newly published public tenders</label>
       <label class="checkbox"><input type="checkbox" name="closingSoon" value="yes" <%= settings.closingSoon ? 'checked' : '' %>> Send a daily summary of public tenders closing within 24 hours</label>
       <div><button class="button secondary" type="submit">Save automatic alerts</button></div>

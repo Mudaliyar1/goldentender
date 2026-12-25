@@ -230,12 +230,11 @@ export function pushRouter(config) {
   });
   router.post('/admin/push/settings', async (req, res) => {
     const newTenders = req.body.newTenders === 'yes', closingSoon = req.body.closingSoon === 'yes';
-    const bannerEnabled = req.body.bannerEnabled === 'yes';
     await auditable(req, 'push.settings', async session => {
       const now = new Date();
       const previous = await PushSettings.findById(settingsId).session(session).lean();
       const startScan = !previous?.newTenders && newTenders;
-      await PushSettings.updateOne({ _id: settingsId }, { $set: { newTenders, closingSoon, bannerEnabled,
+      await PushSettings.updateOne({ _id: settingsId }, { $set: { newTenders, closingSoon,
         ...(startScan ? { scanSince: now, newCursorAt: now, newScanFloor: now } : {}) },
         ...(startScan || !newTenders ? { $unset: { newScanUntil: '', newScanLeaseId: '', newScanLeaseUntil: '' } } : {})
       }, { upsert: true, session });
