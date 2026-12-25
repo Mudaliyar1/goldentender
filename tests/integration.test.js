@@ -12,17 +12,18 @@ import { MemoryStore } from 'express-session';
 import { Secret, TOTP } from 'otpauth';
 import { createApp } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
-import { Attachment, AttendanceHoliday, AttendancePolicy, AttendanceSession, AttendanceShift, AttendanceShiftAssignment, Audit, BrandingVersion, ClientRequest, Content, Directory, Enquiry, ImportRun, Job, MediaAsset, migrateAccountRoles, migrateMfaPreferences, SavedSearch, SavedTender, SiteSettings, Subscriber, Tender, ThemeVersion, TrafficCounter, User } from '../src/db.js';
+import { Attachment, AttendanceHoliday, AttendancePolicy, AttendanceSession, AttendanceShift, AttendanceShiftAssignment, Audit, BrandingVersion, ClientRequest, Content, Directory, Enquiry, ImportRow, ImportRun, Job, MediaAsset, migrateAccountRoles, migrateMfaPreferences, SavedSearch, SavedTender, SiteSettings, Subscriber, Tender, ThemeVersion, TrafficCounter, User } from '../src/db.js';
 import { observeAttendance } from '../src/attendance-records.js';
 import { findAlertMatches, processMail, queueVerificationCode } from '../src/mail.js';
 import { readImport } from '../src/imports.js';
+import { queueCommit, queueImport, runImportWorker } from '../src/large-imports.js';
 import { invalidateSeoCache } from '../src/seo.js';
 import { processIndexNow, validIndexNowKey } from '../src/indexnow.js';
 import { brevoFilters, emailPlanBalances, readBrevoDashboard } from '../src/brevo-dashboard.js';
 import { processBrevoCleanup } from '../src/brevo-log-cleanup.js';
 import { buildXlsx } from '../src/workbook.js';
 import { configurablePermissions, hashPassword, seal } from '../src/security.js';
-import { migrateTenderReferences } from '../src/tender-references.js';
+import { allocateTenderReferences, migrateTenderReferences } from '../src/tender-references.js';
 import { formatBytes, readStorage } from '../src/storage.js';
 import { cleanupCloudMedia, configureMedia } from '../src/media.js';
 import { migrateLegacyMedia } from '../src/media-migration.js';
@@ -4129,4 +4130,149 @@ test('attendance exports all employees and single employee Excel and PDF reports
   assert.equal(ownPdf.headers['content-type'], 'application/pdf');
 
   await adminAgent.get('/admin/attendance/export.xlsx?from=2026-10-10&to=2026-10-05').expect(400);
+});
+
+test('batched streaming import handles 600 rows across batches with zero data loss and unique sequential references', async (t) => {
+  const actor = await testUser('batch-import-staff@example.com', 'admin');
+  const tag = `BI${Date.now()}`;
+  const bucket = new mongoose.mongo.GridFSBucket(mongoose.connection.db, { bucketName: 'tenderImportFiles' });
+  const createdIds = [];
+  const abortController = new AbortController();
+
+  t.after(async () => {
+    abortController.abort();
+    await ImportRow.deleteMany({ run: { $in: createdIds } });
+    await ImportRun.deleteMany({ _id: { $in: createdIds } });
+    await Tender.deleteMany({ $or: [{ authority: { $regex: `^${tag}-` } }, { title: { $regex: `^${tag} ` } }] });
+    await Audit.deleteMany({ actor: actor._id, action: 'import.complete' });
+    await User.deleteOne({ _id: actor._id });
+  });
+
+  // 1. Verify allocateTenderReferences produces strictly sequential unique public references in one atomic step.
+  const refs = await mongoose.connection.transaction((session) => allocateTenderReferences(5, session));
+  assert.equal(refs.length, 5);
+  assert.equal(new Set(refs.map((r) => r.publicReference)).size, 5);
+  for (let i = 1; i < refs.length; i++) {
+    assert.equal(refs[i].referenceSequence, refs[i - 1].referenceSequence + 1);
+  }
+
+  // 2. Seed 2 existing tenders for exact correction matches and 1 tender for possible-duplicate review.
+  const [corrOne, corrTwo, possibleMatch] = await Tender.create([
+    {
+      title: `${tag} Existing One`,
+      slug: `${tag.toLowerCase()}-existing-1`,
+      authority: `${tag}-Auth-Corr`,
+      reference: `${tag}/CORR/1`,
+      referenceKey: `${tag}/CORR/1`.toLowerCase().replace(/[^a-z0-9]/g, ''),
+      publicReference: `99-${tag}-001`,
+      summary: 'Old summary 1',
+      status: 'open',
+      publication: 'draft',
+    },
+    {
+      title: `${tag} Existing Two`,
+      slug: `${tag.toLowerCase()}-existing-2`,
+      authority: `${tag}-Auth-Corr`,
+      reference: `${tag}/CORR/2`,
+      referenceKey: `${tag}/CORR/2`.toLowerCase().replace(/[^a-z0-9]/g, ''),
+      publicReference: `99-${tag}-002`,
+      summary: 'Old summary 2',
+      status: 'open',
+      publication: 'draft',
+    },
+    {
+      title: `${tag} Possible Dup Existing`,
+      slug: `${tag.toLowerCase()}-possible-dup`,
+      authority: `${tag}-Auth-Other`,
+      reference: `${tag}/DUP/99`,
+      referenceKey: `${tag}/DUP/99`.toLowerCase().replace(/[^a-z0-9]/g, ''),
+      publicReference: `99-${tag}-003`,
+      status: 'open',
+      publication: 'draft',
+    },
+  ]);
+
+  // 3. Build a 600-row CSV crossing previewBatchSize (500) and commitBatchSize (200).
+  const csvLines = ['title,reference,authority,summary,status'];
+  for (let i = 1; i <= 594; i++) {
+    const ref = i % 2 === 0 ? `${tag}/NEW/${i}` : '';
+    csvLines.push(`${tag} New Tender ${i},${ref},${tag}-Auth-${i % 10},Summary for tender ${i},open`);
+  }
+  csvLines.push(`${tag} Existing One,${tag}/CORR/1,${tag}-Auth-Corr,Updated summary 1,open`); // exact correction #1
+  csvLines.push(`${tag} Existing Two,${tag}/CORR/2,${tag}-Auth-Corr,Updated summary 2,open`); // exact correction #2
+  csvLines.push(`${tag} New Tender 2,${tag}/NEW/2,${tag}-Auth-2,Duplicate ref row,open`); // repeated identity in file
+  csvLines.push(`${tag} New Tender 1,,${tag}-Auth-1,Duplicate title row,open`); // repeated identity in file
+  csvLines.push(`${tag} Different Title,${tag}/DUP/99,${tag}-Auth-Different,Same ref diff auth,open`); // possible match (review)
+  csvLines.push(`${tag} Missing Auth,${tag}/BAD/1,,Should reject,open`); // invalid row (rejected)
+  assert.equal(csvLines.length - 1, 600);
+
+  const fileId = new mongoose.Types.ObjectId();
+  const upload = bucket.openUploadStreamWithId(fileId, 'batch-600.csv');
+  await new Promise((resolve, reject) => {
+    upload.once('finish', resolve);
+    upload.once('error', reject);
+    upload.end(Buffer.from(csvLines.join('\n'), 'utf8'));
+  });
+  const file = { id: fileId, originalname: 'batch-600.csv', committed: false };
+  const run = await queueImport(actor._id, file, { importMaxRows: 10000, importMaxMb: 10 }, {
+    ip: '203.0.113.55',
+    get: (header) => (header.toLowerCase() === 'user-agent' ? 'BatchImportTest/1.0' : ''),
+  });
+  createdIds.push(run._id);
+
+  const workerPromise = runImportWorker(abortController.signal);
+  const waitForStatus = async (statuses) => {
+    const deadline = Date.now() + 20_000;
+    while (Date.now() < deadline) {
+      const current = await ImportRun.findById(run._id).lean();
+      if (statuses.includes(current?.status)) return current;
+      if (current?.status === 'failed') throw new Error(`Import failed: ${current.error} (${current.failedPhase})`);
+      await delay(50);
+    }
+    throw new Error(`Timed out waiting for import status: ${statuses.join(', ')}`);
+  };
+
+  const previewRun = await waitForStatus(['preview']);
+  assert.equal(previewRun.totalRows, 600);
+  assert.equal(previewRun.correctionCount, 2);
+
+  await queueCommit(run._id, actor._id, [], { publish: true, applyAllCorrections: true });
+  const completeRun = await waitForStatus(['complete']);
+  abortController.abort();
+  await workerPromise;
+
+  assert.equal(completeRun.totalRows, 600);
+  assert.equal(completeRun.createdRows, 594);
+  assert.equal(completeRun.updatedRows, 2);
+
+  const counts = await ImportRow.aggregate([
+    { $match: { run: run._id } },
+    { $group: { _id: '$outcome', count: { $sum: 1 } } },
+  ]);
+  const byOutcome = Object.fromEntries(counts.map((c) => [c._id, c.count]));
+  assert.equal(byOutcome.created, 594);
+  assert.equal(byOutcome.updated, 2);
+  assert.equal(byOutcome.rejected, 3);
+  assert.equal(byOutcome.review, 1);
+
+  const createdTenders = await Tender.find({ title: { $regex: `^${tag} New Tender ` } }, 'publicReference referenceSequence').sort({ referenceSequence: 1 }).lean();
+  assert.equal(createdTenders.length, 594);
+  assert.equal(new Set(createdTenders.map((tDoc) => tDoc.publicReference)).size, 594);
+  for (let i = 1; i < createdTenders.length; i++) {
+    assert.equal(createdTenders[i].referenceSequence, createdTenders[i - 1].referenceSequence + 1);
+  }
+
+  const [updatedOne, updatedTwo, untouchedDup] = await Promise.all([
+    Tender.findById(corrOne._id).lean(),
+    Tender.findById(corrTwo._id).lean(),
+    Tender.findById(possibleMatch._id).lean(),
+  ]);
+  assert.equal(updatedOne.summary, 'Updated summary 1');
+  assert.equal(updatedTwo.summary, 'Updated summary 2');
+  assert.equal(updatedOne.amendments.length, 1);
+  assert.equal(updatedTwo.amendments.length, 1);
+  assert.equal(untouchedDup.title, `${tag} Possible Dup Existing`);
+
+  const auditEntry = await Audit.findOne({ actor: actor._id, action: 'import.complete', target: String(run._id) }).lean();
+  assert.equal(auditEntry?.ip, '203.0.113.55');
 });

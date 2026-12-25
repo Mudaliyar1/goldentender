@@ -23,11 +23,18 @@ export async function previewTenderReference(date = new Date()) {
   return formatReference(period, (counter?.revision || 0) + 1);
 }
 
-export async function allocateTenderReference(session, date = new Date()) {
+export async function allocateTenderReferences(count, session, date = new Date()) {
+  if (!count) return [];
   const period = referencePeriod(date);
-  const counter = await AccessLock.findOneAndUpdate({ _id: counterId(period) }, { $inc: { revision: 1 } },
+  const counter = await AccessLock.findOneAndUpdate({ _id: counterId(period) }, { $inc: { revision: count } },
     { upsert: true, returnDocument: 'after', session }).lean();
-  return formatReference(period, counter.revision);
+  const start = counter.revision - count + 1;
+  return Array.from({ length: count }, (_, index) => formatReference(period, start + index));
+}
+
+export async function allocateTenderReference(session, date = new Date()) {
+  const [assigned] = await allocateTenderReferences(1, session, date);
+  return assigned;
 }
 
 export async function refreshTenderReference(update, record, reference, session) {

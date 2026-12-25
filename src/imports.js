@@ -11,7 +11,7 @@ import { auditPayload } from './security.js';
 import { taxonomyLock } from './workspace-data.js';
 import { activeWindow, formatDateTimeInput, localDay, parseTender, tenderInputs } from './tenders.js';
 import { buildCsv, buildXlsx } from './workbook.js';
-import { allocateTenderReference, createPublicSlug, refreshTenderReference } from './tender-references.js';
+import { allocateTenderReferences, createPublicSlug, refreshTenderReference } from './tender-references.js';
 
 export const maxUpload = 2 * 1024 * 1024;
 export const maxRows = 1000;
@@ -140,6 +140,57 @@ export function duplicateQuery(data) {
   return { $or: [{ referenceKey: data.referenceKey }, { title: data.title, authority: data.authority }] };
 }
 
+const matchChunkSize = 250;
+const authRefKey = (authority, referenceKey) => JSON.stringify([authority, referenceKey]);
+const titleAuthKey = (title, authority) => JSON.stringify([title, authority]);
+
+export async function prefetchTenderMatches(items, { session = null, forPreview = false } = {}) {
+  const byAuthRef = new Map();
+  const byRef = new Map();
+  const byTitleAuth = new Map();
+  const refKeys = new Set();
+  const titleAuthPairs = new Map();
+  for (const data of items) {
+    if (!data) continue;
+    if (data.referenceKey) refKeys.add(data.referenceKey);
+    if (data.title !== undefined && data.authority !== undefined) {
+      const key = titleAuthKey(data.title, data.authority);
+      if (!titleAuthPairs.has(key)) titleAuthPairs.set(key, { title: data.title, authority: data.authority });
+    }
+  }
+  const uniqueRefs = [...refKeys];
+  const refProjection = forPreview ? '_id authority referenceKey updatedAt department' : '_id authority referenceKey';
+  for (let i = 0; i < uniqueRefs.length; i += matchChunkSize * 2) {
+    const query = Tender.find({ referenceKey: { $in: uniqueRefs.slice(i, i + matchChunkSize * 2) } }, refProjection);
+    if (session) query.session(session);
+    const matches = await query.lean();
+    for (const match of matches) {
+      const arKey = authRefKey(match.authority, match.referenceKey);
+      if (!byAuthRef.has(arKey)) byAuthRef.set(arKey, match);
+      if (!byRef.has(match.referenceKey)) byRef.set(match.referenceKey, match);
+    }
+  }
+  const pairs = [...titleAuthPairs.values()];
+  for (let i = 0; i < pairs.length; i += matchChunkSize) {
+    const query = Tender.find({ $or: pairs.slice(i, i + matchChunkSize) }, '_id title authority');
+    if (session) query.session(session);
+    const matches = await query.lean();
+    for (const match of matches) {
+      const key = titleAuthKey(match.title, match.authority);
+      if (!byTitleAuth.has(key)) byTitleAuth.set(key, match);
+    }
+  }
+  return { byAuthRef, byRef, byTitleAuth };
+}
+
+export const findExactMatch = (matches, data) => data.referenceKey
+  ? matches.byAuthRef.get(authRefKey(data.authority, data.referenceKey)) || null
+  : null;
+
+export const findPossibleMatch = (matches, data) => (data.referenceKey ? matches.byRef.get(data.referenceKey) : null)
+  || matches.byTitleAuth.get(titleAuthKey(data.title, data.authority))
+  || null;
+
 export async function migrateImportIndexes() {
   await ImportRow.collection.updateMany({ errors: { $exists: true } }, { $rename: { errors: 'validationIssues' } });
   await ImportRow.createIndexes();
@@ -176,6 +227,7 @@ export async function previewImport(actor, file) {
   const depts = await deptCatalog();
   const deptsByLower = new Map(depts.map((entry) => [entry.name.toLowerCase(), entry.name]));
   const seen = new Set();
+  const candidates = [];
   for (const row of rows) {
     const { data, errors } = row;
     if (Object.keys(errors).length) { row.outcome = 'rejected'; continue; }
@@ -185,15 +237,19 @@ export async function previewImport(actor, file) {
     const identity = data.referenceKey ? JSON.stringify([data.authority, data.referenceKey]) : JSON.stringify([data.title, data.authority]);
     if (seen.has(identity)) { row.outcome = 'rejected'; row.errors.reference = 'Repeated identity within this file.'; continue; }
     seen.add(identity);
-    const exact = data.referenceKey && await Tender.findOne({ authority: data.authority, referenceKey: data.referenceKey },
-      '_id updatedAt department').lean();
-    const possible = !exact && await Tender.findOne(duplicateQuery(data), '_id').lean();
+    candidates.push(row);
+  }
+  const matches = await prefetchTenderMatches(candidates.map(r => r.data), { forPreview: true });
+  for (const row of candidates) {
+    const { data, errors } = row;
+    const exact = findExactMatch(matches, data);
+    const possible = !exact ? findPossibleMatch(matches, data) : null;
     const proposed = exact ? {
       department: row.correctionFields.includes('department') ? data.department : exact.department,
     } : data;
     Object.assign(errors, deptErrors(proposed));
     row.outcome = Object.keys(errors).length ? 'rejected' : exact ? 'correction' : possible ? 'review' : 'new';
-    row.match = exact || possible || undefined;
+    row.match = exact ? { _id: exact._id, updatedAt: exact.updatedAt } : possible ? { _id: possible._id } : undefined;
   }
   const safeName = file.originalname.slice(0, 200);
   const existingPreview = await ImportRun.findOneAndUpdate(
@@ -248,48 +304,99 @@ export async function commitImport(id, actor, decisions, { publish = false, appl
     const now = new Date();
     const todayIst = localDay(now.toISOString());
     const changedTenders = [];
+    const newCandidates = [];
+    const correctionCandidates = [];
     for (const row of run.rows) {
       row.errors ||= {};
-      const { data } = row;
       if (row.outcome === 'new') {
-        Object.assign(row.errors, deptErrors(data));
-        if (Object.keys(row.errors).length) { row.outcome = 'rejected'; continue; }
-        if (data.department) data.department = deptsByLower.get(data.department.toLowerCase()) || data.department;
-        if (await Tender.exists(duplicateQuery(data)).session(session)) {
-          row.outcome = 'review';
-          row.errors.reference = 'A possible match appeared after the preview. Review it in the tender register.';
-          continue;
-        }
-        const assigned = await allocateTenderReference(session);
-        const noticeDate = data.noticeDate || now.toISOString();
-        const noticeDay = data.noticeDay || todayIst;
-        const publicationFields = publish ? { publication: 'published', publishedAt: now } : {};
-        const [created] = await Tender.create([{
-          ...data, ...assigned, noticeDate, noticeDay, ...publicationFields,
-          slug: createPublicSlug(data.title, data.reference, assigned),
-        }], { session });
-        row.outcome = 'created';
-        row.tender = created._id;
-        changedTenders.push(created._id);
+        Object.assign(row.errors, deptErrors(row.data));
+        if (Object.keys(row.errors).length) row.outcome = 'rejected';
+        else newCandidates.push(row);
       } else if (row.outcome === 'correction' && (applyAllCorrections || decisions.has(row.number))) {
+        correctionCandidates.push(row);
+      } else if (row.outcome === 'correction') row.outcome = 'skipped';
+    }
+    const matches = newCandidates.length
+      ? await prefetchTenderMatches(newCandidates.map(r => r.data), { session })
+      : null;
+    const seenNewRefKeys = new Set();
+    const seenNewTitleAuth = new Set();
+    const toCreate = [];
+    for (const row of newCandidates) {
+      const { data } = row;
+      const taKey = `${data.title}\0${data.authority}`;
+      if (findPossibleMatch(matches, data) || (data.referenceKey && seenNewRefKeys.has(data.referenceKey)) || seenNewTitleAuth.has(taKey)) {
+        row.outcome = 'review';
+        row.errors.reference = 'A possible match appeared after the preview. Review it in the tender register.';
+        continue;
+      }
+      if (data.referenceKey) seenNewRefKeys.add(data.referenceKey);
+      seenNewTitleAuth.add(taKey);
+      toCreate.push(row);
+    }
+    if (toCreate.length) {
+      const assignedList = await allocateTenderReferences(toCreate.length, session, now);
+      const publicationFields = publish ? { publication: 'published', publishedAt: now } : {};
+      const newDocs = toCreate.map((row, idx) => {
+        const { data } = row;
+        if (data.department) data.department = deptsByLower.get(data.department.toLowerCase()) || data.department;
+        const assigned = assignedList[idx];
+        const _id = new mongoose.Types.ObjectId();
+        row.outcome = 'created';
+        row.tender = _id;
+        changedTenders.push(_id);
+        return {
+          _id,
+          ...data,
+          ...assigned,
+          noticeDate: data.noticeDate || now.toISOString(),
+          noticeDay: data.noticeDay || todayIst,
+          ...publicationFields,
+          slug: createPublicSlug(data.title, data.reference, assigned),
+        };
+      });
+      await Tender.insertMany(newDocs, { session, ordered: true });
+    }
+    if (correctionCandidates.length) {
+      const correctionIds = correctionCandidates.map(r => r.match?._id).filter(Boolean);
+      const currentDocs = correctionIds.length
+        ? await Tender.find({ _id: { $in: correctionIds } }, 'department reference publicReference createdAt updatedAt').session(session).lean()
+        : [];
+      const currentById = new Map(currentDocs.map(doc => [String(doc._id), doc]));
+      const tenderUpdateOps = [];
+      for (const row of correctionCandidates) {
+        const { data } = row;
         const corrected = Object.fromEntries(row.correctionFields.map((field) => [field, data[field]]));
         if (corrected.department) corrected.department = deptsByLower.get(corrected.department.toLowerCase()) || corrected.department;
-        const current = await Tender.findOne({ _id: row.match._id, updatedAt: row.match.updatedAt },
-          'department reference publicReference createdAt').session(session).lean();
+        const existing = row.match?._id ? currentById.get(String(row.match._id)) : null;
+        const expectedTime = row.match?.updatedAt ? new Date(row.match.updatedAt).getTime() : NaN;
+        const current = existing && existing.updatedAt?.getTime() === expectedTime ? existing : null;
         if (current) Object.assign(row.errors, deptErrors({ ...current, ...corrected }));
         if (Object.keys(row.errors).length) { row.outcome = 'rejected'; continue; }
+        row.tender = row.match._id;
+        if (!current) {
+          row.outcome = 'review';
+          row.errors.reference = 'This tender changed since preview. Review the correction manually.';
+          continue;
+        }
         const update = {
-          $set: corrected, $push: { amendments: { note: `Source correction from import row ${row.number}.`, at: new Date() } },
+          $set: corrected, $push: { amendments: { note: `Source correction from import row ${row.number}.`, at: now } },
         };
-        if (current && Object.hasOwn(corrected, 'reference')) {
+        if (Object.hasOwn(corrected, 'reference')) {
           await refreshTenderReference(update, current, corrected.reference, session);
         }
-        const result = await Tender.updateOne({ _id: row.match._id, updatedAt: row.match.updatedAt }, update, { session });
-        row.outcome = result.modifiedCount ? 'updated' : 'review';
-        row.tender = row.match._id;
-        if (result.modifiedCount) changedTenders.push(row.tender);
-        if (!result.modifiedCount) row.errors.reference = 'This tender changed since preview. Review the correction manually.';
-      } else if (row.outcome === 'correction') row.outcome = 'skipped';
+        tenderUpdateOps.push({
+          updateOne: { filter: { _id: row.match._id, updatedAt: row.match.updatedAt }, update },
+        });
+        row.outcome = 'updated';
+        changedTenders.push(row.tender);
+      }
+      if (tenderUpdateOps.length) {
+        const bulkResult = await Tender.bulkWrite(tenderUpdateOps, { session, ordered: true });
+        if (bulkResult.matchedCount !== tenderUpdateOps.length) {
+          throw Object.assign(new Error('Concurrent tender modification detected during import.'), { status: 409 });
+        }
+      }
     }
     if (changedTenders.length) await queueIndexNowTenders({ _id: { $in: changedTenders } }, session);
     await ImportRun.updateOne({ _id: id, actor, status: 'preview' }, { $set: { rows: run.rows, status: 'complete' } }, { session });

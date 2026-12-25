@@ -97,14 +97,39 @@ function columnIndex(ref) {
   return n - 1;
 }
 
-// Shared strings live on disk so a workbook with many unique strings cannot exhaust the heap.
+// Keep typical shared-string tables in memory for zero-syscall reads; spill to disk for huge workbooks.
 async function spoolStrings(zip, entry, dir) {
   if (!entry) return null;
-  const data = await open(join(dir, 'strings'), 'w+');
-  const index = await open(join(dir, 'index'), 'w+');
+  const maxMemoryBytes = 16 * 1024 * 1024;
+  const maxMemoryItems = 200_000;
+  const maxCacheItems = 32_768;
+  let memory = [];
+  let memoryBytes = 0;
+  let data, index;
   let inItem = false, inText = false, value = '', pending = [], offset = 0, count = 0;
+  const openDisk = async () => {
+    if (data) return;
+    data = await open(join(dir, 'strings'), 'w+');
+    index = await open(join(dir, 'index'), 'w+');
+    if (memory.length) {
+      pending = memory.concat(pending);
+      memory = null;
+    }
+  };
   const flush = async () => {
     if (!pending.length) return;
+    if (memory) {
+      let addedBytes = 0;
+      for (const str of pending) addedBytes += str.length * 2;
+      if (memory.length + pending.length <= maxMemoryItems && memoryBytes + addedBytes <= maxMemoryBytes) {
+        for (const str of pending) memory.push(str);
+        memoryBytes += addedBytes;
+        count += pending.length;
+        pending = [];
+        return;
+      }
+      await openDisk();
+    }
     const blocks = [], records = [];
     const startOffset = offset, startCount = count;
     for (const str of pending) {
@@ -131,20 +156,38 @@ async function spoolStrings(zip, entry, dir) {
         if (localName(name) === 'si') { pending.push(value); inItem = false; }
       });
     }, flush);
+    if (memory) {
+      const list = memory;
+      return {
+        get(i) {
+          if (!Number.isSafeInteger(i) || i < 0 || i >= list.length) throw bad('Invalid shared string reference.');
+          return list[i];
+        },
+        async close() {},
+      };
+    }
     const cache = new Map();
-    return { async get(i) {
-      if (!Number.isSafeInteger(i) || i < 0 || i >= count) throw bad('Invalid shared string reference.');
-      if (cache.has(i)) return cache.get(i);
-      const record = Buffer.alloc(12);
-      await index.read(record, 0, 12, i * 12);
-      const bytes = Buffer.alloc(record.readUInt32LE(8));
-      await data.read(bytes, 0, bytes.length, Number(record.readBigUInt64LE()));
-      const value = bytes.toString('utf8');
-      if (cache.size >= 2048) cache.delete(cache.keys().next().value);
-      cache.set(i, value);
-      return value;
-    }, async close() { await Promise.all([data.close(), index.close()]); } };
-  } catch (error) { await Promise.all([data.close(), index.close()]); throw error; }
+    return {
+      async get(i) {
+        if (!Number.isSafeInteger(i) || i < 0 || i >= count) throw bad('Invalid shared string reference.');
+        if (cache.has(i)) {
+          const hit = cache.get(i);
+          cache.delete(i);
+          cache.set(i, hit);
+          return hit;
+        }
+        const record = Buffer.alloc(12);
+        await index.read(record, 0, 12, i * 12);
+        const bytes = Buffer.alloc(record.readUInt32LE(8));
+        await data.read(bytes, 0, bytes.length, Number(record.readBigUInt64LE()));
+        const str = bytes.toString('utf8');
+        if (cache.size >= maxCacheItems) cache.delete(cache.keys().next().value);
+        cache.set(i, str);
+        return str;
+      },
+      async close() { await Promise.all([data?.close(), index?.close()]); },
+    };
+  } catch (error) { await Promise.all([data?.close(), index?.close()]); throw error; }
 }
 
 export async function* workbookRows(path, maxMb) {
@@ -180,27 +223,28 @@ export async function* workbookRows(path, maxMb) {
       if (name === 'c' && cell && row) { row[cell.index] = cell; cell = null; }
       if (name === 'row' && row) { ready.push(row); row = null; }
     });
+    const resolveRow = async cells => {
+      const values = [];
+      for (let i = 0; i < cells.length; i++) {
+        const c = cells[i];
+        if (!c) continue;
+        if (c.type === 's') {
+          if (!strings) throw bad('Missing shared strings.');
+          values[i] = await strings.get(Number(c.text));
+        } else values[i] = c.text;
+      }
+      return values;
+    };
     const decoder = new StringDecoder('utf8');
     const write = boundedXmlWriter(parser);
     const stream = await entryStream(zip, entries.get(target) || (() => { throw bad('Missing worksheet.'); })());
     for await (const chunk of stream) {
       write(decoder.write(chunk));
-      for (const cells of ready) {
-        const values = [];
-        for (let i = 0; i < cells.length; i++) {
-          const c = cells[i];
-          if (!c) continue;
-          if (c.type === 's') {
-            if (!strings) throw bad('Missing shared strings.');
-            values[i] = await strings.get(Number(c.text));
-          } else values[i] = c.text;
-        }
-        yield values;
-      }
+      for (const cells of ready) yield await resolveRow(cells);
       ready = [];
     }
     write(decoder.end()); parser.end();
-    for (const cells of ready) yield cells.map(c => c?.text || '');
+    for (const cells of ready) yield await resolveRow(cells);
   } finally {
     if (strings) await strings.close();
     if (zip) zip.close();
