@@ -173,7 +173,7 @@
                 <% if (item.kind === 'video') { %>
                   <video src="/page-media/about/<%= item._id %>" muted preload="metadata"></video>
                 <% } else { %>
-                  <img src="/page-media/about/<%= item._id %>" alt="<%= item.title %>">
+                  <img src="/page-media/about/<%= item._id %>?w=160" alt="<%= item.title %>" loading="lazy" decoding="async">
                 <% } %>
               </div>
               <div class="about-media-meta">
@@ -204,8 +204,6 @@
           const canvasMediaItems = aboutMedia.filter((m) => ['image', 'video'].includes(m.kind));
           const activeCanvasItem = canvasMediaItems.find((m) => String(m._id) === String(values.canvasMediaId || '')) || null;
           const safeCanvasBg = /^#[0-9a-fA-F]{6}$/.test(values.canvasBgColor || '') ? values.canvasBgColor : '#FFFFFF';
-          const safeCanvasFit = values.canvasFit === 'cover' ? 'cover' : 'contain';
-          const safeCanvasWidth = Number(values.canvasWidth) >= 40 && Number(values.canvasWidth) <= 100 ? Number(values.canvasWidth) : 100;
           const safeCanvasHeight = Number(values.canvasHeight) >= 160 && Number(values.canvasHeight) <= 640 ? Number(values.canvasHeight) : 320;
           const safeCanvasPadding = Number(values.canvasPadding) >= 0 && Number(values.canvasPadding) <= 64 ? Number(values.canvasPadding) : 16;
         %>
@@ -228,21 +226,15 @@
             </span>
             <small class="muted">White (#FFFFFF) or cream (#FFF8EB) works best for transparent PNG logos.</small>
           </label>
-          <label><span>Image / video fit</span>
-            <select name="canvasFit" data-canvas-control="fit">
-              <option value="contain" <%= safeCanvasFit !== 'cover' ? 'selected' : '' %>>Contain (show full image / logo)</option>
-              <option value="cover" <%= safeCanvasFit === 'cover' ? 'selected' : '' %>>Cover (fill frame)</option>
-            </select>
-          </label>
+          <div><strong>Image / video fit</strong>
+            <input type="hidden" name="canvasFit" value="contain" data-canvas-control="fit">
+            <p class="muted">Square canvas. The full image stays visible and centered.</p>
+          </div>
+          <input type="hidden" name="canvasWidth" value="100">
           <label>
-            <span class="about-slider-head"><span>Canvas width</span><strong class="about-slider-value" data-slider-readout="width"><%= safeCanvasWidth %>%</strong></span>
-            <input class="about-range" name="canvasWidth" type="range" min="40" max="100" step="2" value="<%= safeCanvasWidth %>" data-canvas-control="width">
-            <small class="muted">Adjust canvas width (40%–100%).</small>
-          </label>
-          <label>
-            <span class="about-slider-head"><span>Canvas max height</span><strong class="about-slider-value" data-slider-readout="height"><%= safeCanvasHeight %>px</strong></span>
+            <span class="about-slider-head"><span>Maximum square size</span><strong class="about-slider-value" data-slider-readout="height"><%= safeCanvasHeight %>px</strong></span>
             <input class="about-range" name="canvasHeight" type="range" min="160" max="640" step="10" value="<%= safeCanvasHeight %>" data-canvas-control="height">
-            <small class="muted">Adjust canvas height (160–640 px).</small>
+            <small class="muted">Set the maximum width and height of the square (160–640 px).</small>
           </label>
           <label>
             <span class="about-slider-head"><span>Inner padding</span><strong class="about-slider-value" data-slider-readout="padding"><%= safeCanvasPadding %>px</strong></span>
@@ -253,7 +245,7 @@
         <div class="about-preview-box">
           <div class="about-preview-header">
             <span>Live canvas preview</span>
-            <small class="muted" data-preview-dimensions><%= safeCanvasWidth %>% × <%= safeCanvasHeight %>px · <%= safeCanvasFit %> · <%= safeCanvasBg %></small>
+            <small class="muted" data-preview-dimensions>Max <%= safeCanvasHeight %>px square · contain · <%= safeCanvasBg %></small>
           </div>
           <div class="about-preview-stage">
             <figure
@@ -261,13 +253,12 @@
               data-about-canvas
               data-about-canvas-preview
               data-canvas-bg="<%= safeCanvasBg %>"
-              data-canvas-fit="<%= safeCanvasFit %>"
-              data-canvas-width="<%= safeCanvasWidth %>"
+              data-canvas-fit="contain"
               data-canvas-height="<%= safeCanvasHeight %>"
               data-canvas-padding="<%= safeCanvasPadding %>"
               <%= activeCanvasItem ? '' : 'hidden' %>
             >
-              <img class="about-canvas-media" data-preview-img src="<%= activeCanvasItem && activeCanvasItem.kind === 'image' ? '/page-media/about/' + activeCanvasItem._id : '' %>" alt="<%= activeCanvasItem ? activeCanvasItem.title : 'Canvas preview' %>" <%= activeCanvasItem && activeCanvasItem.kind === 'image' ? '' : 'hidden' %>>
+              <img class="about-canvas-media" data-preview-img src="<%= activeCanvasItem && activeCanvasItem.kind === 'image' ? '/page-media/about/' + activeCanvasItem._id + '?w=640' : '' %>" alt="<%= activeCanvasItem ? activeCanvasItem.title : 'Canvas preview' %>" <%= activeCanvasItem && activeCanvasItem.kind === 'image' ? '' : 'hidden' %>>
               <video class="about-canvas-media about-canvas-video" data-preview-video controls playsinline preload="metadata" src="<%= activeCanvasItem && activeCanvasItem.kind === 'video' ? '/page-media/about/' + activeCanvasItem._id : '' %>" <%= activeCanvasItem && activeCanvasItem.kind === 'video' ? '' : 'hidden' %>></video>
               <figcaption class="about-canvas-caption" data-preview-caption <%= values.canvasCaption ? '' : 'hidden' %>><%= values.canvasCaption || '' %></figcaption>
             </figure>

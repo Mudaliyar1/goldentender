@@ -9,9 +9,11 @@
 
 .about-canvas {
   margin: 0 auto;
-  width: 100%;
+  justify-self: center;
+  align-self: center;
+  width: min(100%, var(--about-canvas-height, 320px));
   min-width: 0;
-  max-width: var(--about-canvas-width, 100%);
+  max-width: 100%;
   background: #fff;
   border: 1px solid #dde0e4;
   border-radius: 1.15rem;
@@ -24,8 +26,9 @@
   width: 100%;
   max-width: 100%;
   height: auto;
-  max-height: var(--about-canvas-height, 320px);
-  object-fit: var(--about-canvas-fit, contain);
+  aspect-ratio: 1 / 1;
+  object-position: center center;
+  object-fit: contain;
   padding: var(--about-canvas-padding, 16px);
   border-radius: .8rem;
   background: var(--about-canvas-bg, #fff);

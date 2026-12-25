@@ -403,7 +403,7 @@ const adaptFilters = () => {
 adaptFilters();
 wide.addEventListener('change', adaptFilters);
 
-for (const menu of document.querySelectorAll('.mobile-nav, .workspace-menu')) {
+for (const menu of document.querySelectorAll('.workspace-menu')) {
   menu.addEventListener('keydown', (event) => {
     if (event.key === 'Escape' && menu.open) {
       menu.open = false;
@@ -412,6 +412,82 @@ for (const menu of document.querySelectorAll('.mobile-nav, .workspace-menu')) {
   });
   document.addEventListener('pointerdown', (event) => {
     if (menu.open && !menu.contains(event.target)) menu.open = false;
+  });
+}
+
+for (const menu of document.querySelectorAll('.mobile-nav')) {
+  const trigger = menu.querySelector('summary');
+  const nav = menu.querySelector('nav');
+  const dialog = menu.closest('.masthead')?.querySelector('.site-menu-dialog');
+  if (!trigger || !nav || !dialog?.showModal) continue;
+  const content = dialog.querySelector('.site-menu-content');
+  const close = dialog.querySelector('.site-menu-close');
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const desktop = window.matchMedia('(width > 80rem)');
+  const icons = {
+    '/tenders': '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>',
+    '/services': '<rect x="3" y="7" width="18" height="14" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 12h18"/>',
+    '/pricing': '<path d="M20 13 13 20 3 10V4h6z"/><circle cx="7.5" cy="7.5" r="1"/>',
+    '/about': '<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v1"/>',
+    '/help': '<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 4 2c-1.2.8-1.5 1.4-1.5 3m0 3h.01"/>',
+    '/contact': '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m4 7 8 6 8-6"/>',
+    '/notifications': '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/>',
+    '/account': '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+    '/login': '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+  };
+  for (const link of nav.querySelectorAll('a')) {
+    const path = icons[link.getAttribute('href')] || '<rect x="3" y="3" width="8" height="8" rx="1"/><rect x="13" y="3" width="8" height="8" rx="1"/><rect x="3" y="13" width="8" height="8" rx="1"/><rect x="13" y="13" width="8" height="8" rx="1"/>';
+    const icon = document.createElement('span');
+    icon.className = 'site-menu-icon';
+    icon.setAttribute('aria-hidden', 'true');
+    icon.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">' + path + '</svg>';
+    link.prepend(icon);
+  }
+  const sectionLabel = name => {
+    const label = document.createElement('p');
+    label.className = 'site-menu-label';
+    label.textContent = name;
+    return label;
+  };
+  nav.querySelector('.mobile-account')?.prepend(sectionLabel('Account'));
+  nav.prepend(sectionLabel('Explore'));
+  content.append(nav);
+  trigger.setAttribute('aria-haspopup', 'dialog');
+  trigger.setAttribute('aria-controls', dialog.id);
+  trigger.setAttribute('aria-expanded', 'false');
+  let closeTimer;
+  const finishClose = () => {
+    window.clearTimeout(closeTimer);
+    dialog.close();
+    trigger.setAttribute('aria-expanded', 'false');
+    dialog.classList.remove('is-closing');
+    document.body.classList.remove('site-menu-open');
+    if (!desktop.matches) trigger.focus();
+  };
+  const closeMenu = () => {
+    if (!dialog.open || dialog.classList.contains('is-closing')) return;
+    if (reducedMotion.matches) { finishClose(); return; }
+    dialog.classList.add('is-closing');
+    closeTimer = window.setTimeout(finishClose, 200);
+  };
+  trigger.addEventListener('click', event => {
+    event.preventDefault();
+    if (dialog.open) return;
+    dialog.showModal();
+    trigger.setAttribute('aria-expanded', 'true');
+    content.scrollTop = 0;
+    document.body.classList.add('site-menu-open');
+    close.focus();
+  });
+  close.addEventListener('click', closeMenu);
+  dialog.addEventListener('cancel', event => { event.preventDefault(); closeMenu(); });
+  dialog.addEventListener('click', event => {
+    if (event.target !== dialog) return;
+    const rect = dialog.getBoundingClientRect();
+    if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) closeMenu();
+  });
+  desktop.addEventListener('change', () => {
+    if (desktop.matches && dialog.open) finishClose();
   });
 }
 
@@ -1270,13 +1346,9 @@ for (const input of document.querySelectorAll('input[type="password"]')) {
 
 for (const canvas of document.querySelectorAll('[data-about-canvas]')) {
   const bg = canvas.dataset.canvasBg;
-  const fit = canvas.dataset.canvasFit;
-  const width = Number(canvas.dataset.canvasWidth);
   const height = Number(canvas.dataset.canvasHeight);
   const padding = Number(canvas.dataset.canvasPadding);
   if (bg && /^#[0-9a-fA-F]{6}$/.test(bg)) canvas.style.setProperty('--about-canvas-bg', bg);
-  if (fit === 'contain' || fit === 'cover') canvas.style.setProperty('--about-canvas-fit', fit);
-  if (Number.isFinite(width) && width >= 40 && width <= 100) canvas.style.setProperty('--about-canvas-width', `${width}%`);
   if (Number.isFinite(height) && height >= 160 && height <= 640) canvas.style.setProperty('--about-canvas-height', `${height}px`);
   if (Number.isFinite(padding) && padding >= 0 && padding <= 64) canvas.style.setProperty('--about-canvas-padding', `${padding}px`);
 }
@@ -1300,8 +1372,6 @@ if (aboutPreview) {
   const mediaEl = control('media');
   const captionEl = control('caption');
   const bgEl = control('bg');
-  const fitEl = control('fit');
-  const widthEl = control('width');
   const heightEl = control('height');
   const paddingEl = control('padding');
   const previewImg = aboutPreview.querySelector('[data-preview-img]');
@@ -1312,21 +1382,18 @@ if (aboutPreview) {
 
   const syncAboutPreview = () => {
     const bg = bgEl && /^#[0-9a-fA-F]{6}$/.test(bgEl.value.trim()) ? bgEl.value.trim().toUpperCase() : '#FFFFFF';
-    const fit = fitEl?.value === 'cover' ? 'cover' : 'contain';
-    const width = Number(widthEl?.value || 100);
+    const fit = 'contain';
     const height = Number(heightEl?.value || 320);
     const padding = Number(paddingEl?.value ?? 16);
 
     aboutPreview.style.setProperty('--about-canvas-bg', bg);
     aboutPreview.style.setProperty('--about-canvas-fit', fit);
-    aboutPreview.style.setProperty('--about-canvas-width', `${width}%`);
     aboutPreview.style.setProperty('--about-canvas-height', `${height}px`);
     aboutPreview.style.setProperty('--about-canvas-padding', `${padding}px`);
 
-    if (readout('width')) readout('width').textContent = `${width}%`;
     if (readout('height')) readout('height').textContent = `${height}px`;
     if (readout('padding')) readout('padding').textContent = `${padding}px`;
-    if (previewMeta) previewMeta.textContent = `${width}% × ${height}px · ${fit} · ${bg}`;
+    if (previewMeta) previewMeta.textContent = `Max ${height}px square · ${fit} · ${bg}`;
 
     const opt = mediaEl?.selectedOptions?.[0];
     const url = opt?.dataset?.mediaUrl || '';
@@ -1337,7 +1404,7 @@ if (aboutPreview) {
     if (previewEmpty) previewEmpty.hidden = hasMedia;
     if (previewImg) {
       previewImg.hidden = kind !== 'image';
-      if (kind === 'image' && previewImg.getAttribute('src') !== url) previewImg.setAttribute('src', url);
+      if (kind === 'image' && previewImg.getAttribute('src') !== url + '?w=640') previewImg.setAttribute('src', url + '?w=640');
       previewImg.alt = title;
     }
     if (previewVideo) {
@@ -1351,7 +1418,7 @@ if (aboutPreview) {
     }
   };
 
-  for (const el of [mediaEl, captionEl, bgEl, fitEl, widthEl, heightEl, paddingEl]) {
+  for (const el of [mediaEl, captionEl, bgEl, heightEl, paddingEl]) {
     if (!el) continue;
     el.addEventListener('input', syncAboutPreview);
     el.addEventListener('change', syncAboutPreview);

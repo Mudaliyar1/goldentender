@@ -185,7 +185,7 @@ test('renders safe Markdown HTML without XSS and extracts plain text', () => {
   assert.doesNotMatch(html, /<script>/);
   assert.doesNotMatch(html, /javascript:/);
   assert.match(html, /<a href="\/tenders">Search<\/a>/);
-  assert.match(html, /<img src="\/page-media\/msme-guide\/123456789012345678901234" alt="Diagram"/);
+  assert.match(html, /<img src="\/page-media\/msme-guide\/123456789012345678901234\?w=640" alt="Diagram" srcset=/);
   const plain = markdownToPlainText(md);
   assert.match(plain, /Guide Heading/);
   assert.doesNotMatch(plain, /\*\*|##/);

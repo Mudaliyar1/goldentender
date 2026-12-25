@@ -13,7 +13,7 @@ import { emailField, locationField, nameField, phoneField, phonePatternHtml } fr
 import { can, objectId } from './security.js';
 import { guard } from './traffic.js';
 import { activeWindow, closingSoonScope, clean, directoryKinds, escapePattern, findTenders, formatDate, listFields, publicFields, publicNotice, publicScope, publicTender, readFilters, redactReference, searchUrl, slugify, statuses, tenderQuery, textFilters, sortOptions } from './tenders.js';
-import { attachmentFields, formatAttachmentSize, sendAttachment, sendContentMedia } from './attachments.js';
+import { attachmentFields, formatAttachmentSize, sendAttachment, sendContentImageVariant, sendContentMedia } from './attachments.js';
 import { markdownToPlainText, renderMarkdown } from './markdown.js';
 import { createSeo, geoMeta, seoScope } from './seo.js';
 import { defaultTerms } from './consent-copy.js';
@@ -366,6 +366,10 @@ export function publicRouter(config) {
       index: indexed(req),
       section: 'about',
       about,
+      imageMetadata: [
+        ...(about.canvasMedia?.kind === 'image' ? [{ path: about.canvasMedia.url, name: about.canvasMedia.title }] : []),
+        ...about.teamCards.filter(member => member.photoUrl).map(member => ({ path: member.photoUrl, name: member.photoAlt || member.name })),
+      ],
       breadcrumbs: [homeCrumb, { href: '/about', name: 'About' }],
       jsonLd: {
         '@type': 'AboutPage',
@@ -453,6 +457,9 @@ export function publicRouter(config) {
           updatedAt: content?.updatedAt || null,
         } : {}),
         pageImages: media.filter((item) => item.kind === 'image' && !body.includes(`/page-media/${slug}/${item._id}`)),
+        imageMetadata: media.filter(item => item.kind === 'image').map(item => ({
+          path: `/page-media/${slug}/${item._id}`, name: item.title,
+        })),
         pageDocuments: media.filter((item) => item.kind === 'document'),
         formatAttachmentSize,
         guides: sections,
@@ -483,6 +490,10 @@ export function publicRouter(config) {
     if (!content.publishedAt && !(req.user && can(req.user, 'content'))) return missing(res);
     const file = content.media.find((item) => String(item._id) === req.params.id);
     if (!file) return missing(res);
+    const width = Number(req.query.w);
+    if (file.kind === 'image' && [160, 320, 640, 960, 1280].includes(width)) {
+      return sendContentImageVariant(res, file, width, Boolean(content.publishedAt));
+    }
     return sendContentMedia(res, file, { inline: file.kind === 'image' || file.kind === 'video' });
   });
   for (const kind of ['contact', 'callback']) {

@@ -15,8 +15,7 @@
         class="about-canvas"
         data-about-canvas
         data-canvas-bg="<%= about.canvasBgColor || '#FFFFFF' %>"
-        data-canvas-fit="<%= about.canvasFit || 'contain' %>"
-        data-canvas-width="<%= about.canvasWidth ?? 100 %>"
+        data-canvas-fit="contain"
         data-canvas-height="<%= about.canvasHeight ?? 320 %>"
         data-canvas-padding="<%= about.canvasPadding ?? 16 %>"
       >
@@ -25,7 +24,9 @@
             <source src="<%= about.canvasMedia.url %>" type="<%= about.canvasMedia.mediaType %>">
           </video>
         <% } else { %>
-          <img class="about-canvas-media" src="<%= about.canvasMedia.url %>" alt="<%= about.canvasMedia.title %>" loading="eager">
+          <img class="about-canvas-media" src="<%= about.canvasMedia.url %>?w=960"
+            srcset="<%= about.canvasMedia.url %>?w=320 320w, <%= about.canvasMedia.url %>?w=640 640w, <%= about.canvasMedia.url %>?w=960 960w, <%= about.canvasMedia.url %>?w=1280 1280w"
+            sizes="(max-width: 800px) 90vw, 45vw" alt="<%= about.canvasMedia.title %>" loading="eager" fetchpriority="high" decoding="async">
         <% } %>
         <% if (about.canvasCaption) { %>
           <figcaption class="about-canvas-caption"><%= about.canvasCaption %></figcaption>
@@ -95,7 +96,8 @@
                       aria-label="View full photo of <%= member.name %>"
                       title="Click to view full photo"
                     >
-                      <img src="<%= member.photoUrl %>" alt="<%= member.photoAlt %>" loading="lazy">
+                      <img src="<%= member.photoUrl %>?w=320" srcset="<%= member.photoUrl %>?w=160 160w, <%= member.photoUrl %>?w=320 320w, <%= member.photoUrl %>?w=640 640w"
+                        sizes="(max-width: 600px) 80vw, 280px" alt="<%= member.photoAlt %>" loading="lazy" decoding="async">
                     </button>
                   <% } else { %>
                     <div class="about-team-media about-team-initials-wrap">

@@ -150,13 +150,14 @@ export function createApp(config, options = {}) {
       const structuredData = !workspace && data.canonical
         ? buildJsonLd({
           origin, canonical: data.canonical, title: data.title,
-          description, site, breadcrumbs: data.breadcrumbs, jsonLd: data.jsonLd,
+          description, site, breadcrumbs: data.breadcrumbs, jsonLd: data.jsonLd, images: data.imageMetadata,
         })
         : '';
       return res.render(workspace ? 'workspace-layout' : 'layout', {
         user: undefined, can: () => false, section: '', description,
         site, footerCustomPages: { support: [], policies: [] }, showCompanyContact: false, workspaceFilters: null, pager: null,
         canonical: undefined, ogType: 'website', geo: geoMeta(), structuredData,
+        ogImage: data.imageMetadata?.[0] ? { url: origin + data.imageMetadata[0].path + '?w=960', alt: data.imageMetadata[0].name } : null,
         breadcrumbs: [], browseLinks: [], error: undefined, values: {}, formKey: '', setup: '', intro: '', noCsrf: false,
         link: undefined, code: undefined, q: '', attachments: [], team: false, oldView: false, path, profile, formatCountdown, formatDate, formatDateTimeInput, formatMoney, searchUrl, textFilters, rangeFilters,
         sortOptions, statuses, clean, ...res.locals, ...data, config: { ...app.locals.config, origin }, index, view, workspace, statusCode: res.statusCode,

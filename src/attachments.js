@@ -4,7 +4,7 @@ import { createReadStream, createWriteStream } from 'node:fs';
 import { open, stat, unlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Readable, Transform } from 'node:stream';
+import { compose, Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { pipeToResponse, responseClosed } from './http-stream.js';
 import { setInterval, clearInterval } from 'node:timers';
@@ -20,7 +20,7 @@ import { guard } from './traffic.js';
 const clean = (value, limit = 120) => typeof value === 'string' ? value.trim().slice(0, limit) : '';
 import { attachmentBytes, siteDefaults } from './site-settings.js';
 import { workspaceError } from './workspace-data.js';
-import { allowsLegacyMedia, cloudMediaEnabled, cleanupCloudMedia, discardCloudMedia, openCloudMedia, queueCloudMedia, retainCloudMedia, stageCloudMedia } from './media.js';
+import { allowsLegacyMedia, cloudMediaEnabled, cleanupCloudMedia, discardCloudMedia, openCloudMedia, openCloudImageVariant, queueCloudMedia, retainCloudMedia, stageCloudMedia } from './media.js';
 
 const mb = 1024 * 1024;
 const batchLimit = 5;
@@ -432,6 +432,27 @@ async function recordChange(actor, tender, action, mutation, request) {
     return result;
   });
 }
+export async function sendContentImageVariant(res, file, width, isPublic) {
+  const tag = `"image-${file._id}-${width}-v1"`;
+  res.set('ETag', tag).set('Cache-Control', isPublic ? 'public, max-age=86400' : 'private, no-store')
+    .set('X-Content-Type-Options', 'nosniff').type('webp');
+  if (res.req.fresh) return res.status(304).end();
+  if (res.req.method === 'HEAD') return res.end();
+  let stream;
+  try {
+    if (file.mediaAsset) {
+      try { stream = await openCloudImageVariant(file.mediaAsset, width); } catch { /* Resize locally if the CDN cannot transform it. */ }
+    }
+    if (!stream) stream = compose(await attachmentStream(file), sharp({ limitInputPixels: 40000000 })
+      .rotate().resize({ width, withoutEnlargement: true }).webp({ quality: 78 }));
+  } catch {
+    if (responseClosed(res)) return;
+    return feedback(res, 'Image storage is temporarily unavailable. Please try again.', 503);
+  }
+  if (responseClosed(res)) { stream.destroy(); return; }
+  return pipeToResponse(stream, res);
+}
+
 export async function sendContentMedia(res, file, { inline = false } = {}) {
   const streamed = Boolean(file.mediaAsset || file.storageId);
   let stream;

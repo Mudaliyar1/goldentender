@@ -28,6 +28,26 @@ let runtime;
 before(async () => { runtime = await testDatabase(); });
 after(async () => { await runtime?.shutdown(); });
 
+test('About images use responsive WebP variants and descriptive search metadata', async (t) => {
+  const image = await sharp({ create: { width: 1200, height: 600, channels: 3, background: '#eeaa22' } }).png().toBuffer();
+  const bucket = new mongoose.mongo.GridFSBucket(mongoose.connection.db, { bucketName: 'tenderFiles' });
+  const upload = bucket.openUploadStream('about-logo.png');
+  await new Promise((resolve, reject) => { upload.once('finish', resolve); upload.once('error', reject); upload.end(image); });
+  const content = await Content.create({ slug: 'about', publishedAt: new Date(),
+    media: [{ title: 'Golden Tender logo', kind: 'image', filename: 'about-logo.png', mediaType: 'image/png',
+      size: image.length, checksum: 'test-image', storageId: upload.id }] });
+  t.after(async () => { await Content.deleteOne({ _id: content._id }); await bucket.delete(upload.id); });
+  await Content.updateOne({ _id: content._id }, { $set: { servicePublished: { canvasMediaId: String(content.media[0]._id) } } });
+  const page = await request(runtime.app).get('/about').expect(200);
+  const path = '/page-media/about/' + content.media[0]._id;
+  assert.match(page.text, /property="og:image"/);
+  assert.match(page.text, /"@type":"ImageObject"/);
+  assert.ok(page.text.includes(path + '?w=960'));
+  const response = await request(runtime.app).get(path + '?w=320').expect(200).expect('Content-Type', /image\/webp/);
+  assert.equal((await sharp(response.body).metadata()).width, 320);
+  await request(runtime.app).get(path + '?w=320').set('If-None-Match', response.headers.etag).expect(304);
+});
+
 test('legal pages share navigation and DPDP section links', async () => {
   const app = createApp(runtime.config, { store: new MemoryStore() });
   const slugs = ['privacy', 'terms', 'disclaimer', 'refund-policy', 'dpdp-policy'];

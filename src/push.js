@@ -41,6 +41,11 @@ const imagePath = value => {
   return path && /^\/assets\/[a-zA-Z0-9_.-]+\.(?:png|webp|jpg|jpeg)$/i.test(path) ? path : '';
 };
 const settingsId = 'website';
+const welcomeDefaults = {
+  title: 'Welcome to Golden Tender!',
+  message: 'Notifications are enabled. Discover new tender opportunities and get timely updates here.',
+  url: '/tenders',
+};
 export const pushIconVersion = settings => settings?.iconVersion || (settings?.updatedAt ? String(+settings.updatedAt) : 'default');
 const automaticKinds = ['new-tender', 'closing-soon'];
 const finished = ['completed', 'no-recipients', 'failed'];
@@ -56,6 +61,11 @@ async function clearFinishedHistory() {
 }
 async function finishCampaign(lock, campaign) {
   if (automaticKinds.includes(campaign.kind)) {
+    await PushSettings.updateOne({ _id: settingsId }, { $set: {
+      lastAutomaticDeliveryAt: new Date(), lastAutomaticKind: campaign.kind,
+      lastAutomaticSent: campaign.sent || 0, lastAutomaticFailed: campaign.failed || 0,
+      lastAutomaticExpired: campaign.expired || 0, lastAutomaticError: campaign.lastError || '',
+    } }, { upsert: true });
     await PushCampaign.updateOne(lock, { $set: { status: 'archived' }, $unset: archivedFields });
   } else {
     await PushCampaign.deleteOne(lock);
@@ -82,7 +92,27 @@ export function pushRouter(config) {
     const sub = parseSubscription(req.body.subscription);
     if (!sub) return res.status(422).json({ error: 'Invalid push subscription.' });
     const id = digest(sub.endpoint);
-    await PushSubscription.updateOne({ _id: id }, { $set: { ...sub, active: true, lastSeenAt: new Date() } }, { upsert: true });
+    const session = await PushSubscription.startSession();
+    try {
+      await session.withTransaction(async () => {
+        const previous = await PushSubscription.findOneAndUpdate({ _id: id },
+          { $set: { ...sub, active: true, lastSeenAt: new Date() } },
+          { upsert: true, returnDocument: 'before', session }).lean();
+        if (previous?.active) return;
+        const settings = await PushSettings.findById(settingsId).session(session).lean();
+        if (settings?.welcomeEnabled === false) return;
+        await PushCampaign.create([{
+          sourceKey: 'welcome:' + randomUUID(), kind: 'welcome', target: id,
+          title: settings?.welcomeTitle || welcomeDefaults.title,
+          message: settings?.welcomeMessage || welcomeDefaults.message,
+          url: settings?.welcomeUrl || welcomeDefaults.url, sendAt: new Date(),
+        }], { session });
+      });
+    } catch (error) {
+      // Concurrent subscription requests may race on the same endpoint.
+      if (error.code !== 11000) throw error;
+      await PushSubscription.updateOne({ _id: id }, { $set: { ...sub, active: true, lastSeenAt: new Date() } });
+    } finally { await session.endSession(); }
     return res.json({ ok: true });
   });
   router.post('/api/push/unsubscribe', guard('SUBSCRIBE'), async (req, res) => {
@@ -106,7 +136,7 @@ export function pushRouter(config) {
     ]);
     const hasIcon = Boolean(settings?.iconPng);
     if (settings) delete settings.iconPng;
-    return res.status(status).page('push-admin', { title: 'Push notifications', count, campaigns, settings: settings || {}, hasIcon, pushReady: Boolean(config.push),
+    return res.status(status).page('push-admin', { title: 'Push notifications', count, campaigns, settings: settings || {}, welcomeDefaults, hasIcon, pushReady: Boolean(config.push),
       compose: { title: text(form.title, 100), message: text(form.message, 400), url: text(form.url, 500) || '/tenders',
         image: text(form.image, 200), sendAt: text(form.sendAt, 16) }, formError,
       pushPublicOrigin: config.pushPublicOrigin || config.origin,
@@ -114,6 +144,20 @@ export function pushRouter(config) {
         : req.query.cleared === '1' ? 'Finished notification history cleared.' : '' });
   }
   router.get('/admin/push', (req, res) => renderAdmin(req, res));
+  router.post('/admin/push/welcome', async (req, res) => {
+    const welcomeTitle = text(req.body.title, 100), welcomeMessage = text(req.body.message, 400);
+    const welcomeUrl = pushPath(text(req.body.url, 500));
+    if (!welcomeTitle || !welcomeMessage || !welcomeUrl) {
+      return renderAdmin(req, res, {}, 'Enter a welcome title, message and valid website path.', 422);
+    }
+    await auditable(req, 'push.welcome-settings', async session => {
+      await PushSettings.updateOne({ _id: settingsId }, { $set: {
+        welcomeEnabled: req.body.enabled === 'yes', welcomeTitle, welcomeMessage, welcomeUrl,
+      } }, { upsert: true, session });
+      return settingsId;
+    });
+    return res.redirect(303, '/admin/push?settings=1');
+  });
   router.post('/admin/push/history/clear', async (_req, res) => {
     await clearFinishedHistory();
     return res.redirect(303, '/admin/push?cleared=1');
@@ -192,7 +236,7 @@ export function pushRouter(config) {
       const previous = await PushSettings.findById(settingsId).session(session).lean();
       const startScan = !previous?.newTenders && newTenders;
       await PushSettings.updateOne({ _id: settingsId }, { $set: { newTenders, closingSoon, bannerEnabled,
-        ...(startScan ? { scanSince: now, newCursorAt: now } : {}) },
+        ...(startScan ? { scanSince: now, newCursorAt: now, newScanFloor: now } : {}) },
         ...(startScan || !newTenders ? { $unset: { newScanUntil: '', newScanLeaseId: '', newScanLeaseUntil: '' } } : {})
       }, { upsert: true, session });
       return settingsId;
@@ -202,7 +246,8 @@ export function pushRouter(config) {
   return router;
 }
 
-// One durable time window produces one alert, even when multiple workers scan or a worker restarts.
+// A fixed starting point and per-tender marker also catch imports committed
+// after a scan, even if their publishedAt was assigned before that scan.
 async function scanNewTenderBatch(base, now) {
   const leaseId = randomUUID();
   const settings = await PushSettings.findOneAndUpdate({
@@ -212,29 +257,30 @@ async function scanNewTenderBatch(base, now) {
   { returnDocument: 'after' }).lean();
   if (!settings) return;
   const lock = { _id: settingsId, newTenders: true, newScanLeaseId: leaseId };
-  const since = settings.newCursorAt || settings.scanSince || now;
-  const until = settings.newScanUntil || new Date(Math.max(+now, +since));
+  const floor = settings.newScanFloor || settings.newCursorAt || settings.scanSince || now;
+  const session = await PushSettings.startSession();
   try {
-    // Save the boundary before enqueueing so retries reuse the same source key.
-    if (!(await PushSettings.updateOne(lock, { $set: { newScanUntil: until } })).matchedCount) return;
-    const filter = { ...base, publishedAt: { $gt: since, $lte: until } };
-    const [count, latest] = await Promise.all([
-      Tender.countDocuments(filter),
-      Tender.findOne(filter, 'slug').sort({ publishedAt: -1, _id: -1 }).lean(),
-    ]);
-    if (count && latest) {
-      const key = 'new-batch:' + digest(since.toISOString() + ':' + until.toISOString());
-      try {
-        await PushCampaign.updateOne({ sourceKey: key }, { $setOnInsert: {
+    await session.withTransaction(async () => {
+      // Fence the transaction against another worker or a settings change.
+      if (!(await PushSettings.updateOne(lock, { $set: { newScanFloor: floor } }, { session })).matchedCount) return;
+      const filter = { ...base, publishedAt: { $gt: floor, $lte: now }, newPushQueuedAt: null };
+      const latest = await Tender.findOne(filter, 'slug').sort({ publishedAt: -1, _id: -1 }).session(session).lean();
+      let count = 0;
+      if (latest) {
+        count = (await Tender.updateMany(filter, { $set: { newPushQueuedAt: now } }, { session, timestamps: false })).modifiedCount;
+        const key = 'new-batch:' + leaseId;
+        await PushCampaign.create([{
           sourceKey: key, kind: 'new-tender', title: 'New tenders on Golden Tender',
           message: count === 1 ? 'A new tender has been published.' : `${count} new tenders have been published.`,
           url: '/tenders/' + latest.slug, sendAt: now,
-        } }, { upsert: true });
-      } catch (error) { if (error.code !== 11000) throw error; }
-    }
-    await PushSettings.updateOne(lock, { $set: { newCursorAt: until },
-      $unset: { newScanUntil: '', newScanLeaseId: '', newScanLeaseUntil: '' } });
+        }], { session });
+      }
+      await PushSettings.updateOne(lock, { $set: { newCursorAt: now, lastNewScanAt: now,
+        ...(count ? { lastNewQueuedAt: now, lastNewQueuedCount: count } : {}) },
+        $unset: { newScanUntil: '', newScanLeaseId: '', newScanLeaseUntil: '' } }, { session });
+    }, { readConcern: { level: 'snapshot' }, writeConcern: { w: 'majority' } });
   } finally {
+    await session.endSession();
     await PushSettings.updateOne({ _id: settingsId, newScanLeaseId: leaseId },
       { $unset: { newScanLeaseId: '', newScanLeaseUntil: '' } });
   }
@@ -264,26 +310,50 @@ async function coalesceQueuedNewTenderAlerts() {
 
 export async function scanAutomatic() {
   await coalesceQueuedNewTenderAlerts();
+  // Retire unsent per-tender closing alerts from older versions.
+  await PushCampaign.updateMany({ kind: 'closing-soon', status: 'queued', sourceKey: /^closing:/ },
+    { $set: { status: 'archived' }, $unset: archivedFields });
   const settings = await PushSettings.findById(settingsId).lean();
   if (!settings || (!settings.newTenders && !settings.closingSoon)) return;
   const now = new Date();
-  const base = { publication: 'published', visibility: 'public', demo: false, deletedAt: null, status: 'open' };
-  const enqueue = async (notice, kind, key, title, message) => {
-    try {
-      await PushCampaign.updateOne({ sourceKey: key }, { $setOnInsert: {
-        sourceKey: key, kind, title, message, url: '/tenders/' + notice.slug, sendAt: now,
-      } }, { upsert: true });
-    } catch (error) { if (error.code !== 11000) throw error; }
-  };
+  const base = { publication: 'published', visibility: 'public', demo: { $ne: true }, deletedAt: null,
+    status: { $nin: ['closed', 'cancelled', 'awarded'] }, closingAt: { $not: { $lte: now } } };
   if (settings.newTenders) {
     await scanNewTenderBatch(base, now);
   }
   if (settings.closingSoon) {
-    for await (const notice of Tender.find({ ...base, closingAt: { $gt: now, $lte: new Date(+now + 86400000) } }, 'title slug closingAt').lean().cursor()) {
-      await enqueue(notice, 'closing-soon', 'closing:' + notice._id + ':' + notice.closingAt.toISOString(),
-        'Tender closing soon', notice.title.slice(0, 400));
-    }
+    await scanClosingDigest(base, now);
   }
+}
+
+// Send at most one closing alert per IST day, grouping notices whose
+// current deadline has not already been included in a digest.
+async function scanClosingDigest(base, now) {
+  const day = new Date(+now + 19800000).toISOString().slice(0, 10);
+  const session = await PushSettings.startSession();
+  try {
+    await session.withTransaction(async () => {
+      const claimed = await PushSettings.updateOne(
+        { _id: settingsId, closingSoon: true, closingDigestDay: { $ne: day } },
+        { $set: { closingDigestDay: day } }, { session });
+      if (!claimed.matchedCount) return;
+      const filter = { ...base, closingAt: { $gt: now, $lte: new Date(+now + 86400000) },
+        $expr: { $ne: [{ $ifNull: ['$closingPushFor', null] }, '$closingAt'] } };
+      const count = await Tender.countDocuments(filter).session(session);
+      if (!count) {
+        await PushSettings.updateOne({ _id: settingsId, closingDigestDay: day },
+          { $unset: { closingDigestDay: '' } }, { session });
+        return;
+      }
+      // Pipeline updates copy each notice's deadline without changing its edit timestamp.
+      await Tender.updateMany(filter, [{ $set: { closingPushFor: '$closingAt' } }], { session, timestamps: false, updatePipeline: true });
+      await PushCampaign.create([{
+        sourceKey: 'closing-digest:' + day, kind: 'closing-soon', title: 'Tenders closing soon',
+        message: count === 1 ? 'A tender closes within 24 hours.' : `${count} tenders close within 24 hours.`,
+        url: '/tenders?closingSoon=1', sendAt: now,
+      }], { session });
+    }, { readConcern: { level: 'snapshot' }, writeConcern: { w: 'majority' } });
+  } finally { await session.endSession(); }
 }
 
 export async function processPushCampaign(config, sendNotification = webpush.sendNotification) {
@@ -292,7 +362,7 @@ export async function processPushCampaign(config, sendNotification = webpush.sen
   const campaign = await PushCampaign.findOneAndUpdate({
     status: { $in: ['queued', 'running'] }, sendAt: { $lte: now },
     // Queued legacy alerts are consolidated by the scanner first.
-    $and: [{ $or: [{ status: 'running' }, { sourceKey: { $not: /^new:/ } }] }],
+    $and: [{ $or: [{ status: 'running' }, { sourceKey: { $not: /^(new:|closing:)/ } }] }],
     $or: [{ leaseUntil: null }, { leaseUntil: { $lte: now } }],
   }, { $set: { status: 'running', leaseId, leaseUntil: new Date(+now + 60000) } },
   { sort: { sendAt: 1 }, returnDocument: 'after' }).lean();
@@ -346,5 +416,5 @@ export function runPushWorker(config, signal) {
       await sleep(interval, undefined, { signal }).catch(() => {});
     }
   };
-  return Promise.all([loop(() => processPushCampaign(config), 2000), loop(async () => { await scanAutomatic(); return false; }, 300000)]);
+  return Promise.all([loop(() => processPushCampaign(config), 2000), loop(async () => { await scanAutomatic(); return false; }, 15000)]);
 }

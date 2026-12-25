@@ -25,7 +25,13 @@ export const PushSettings = model('PushSettings', {
   _id: String, newTenders: { type: Boolean, default: false },
   closingSoon: { type: Boolean, default: false }, scanSince: Date, newCursorAt: Date,
   newScanUntil: Date, newScanLeaseId: String, newScanLeaseUntil: Date,
+  newScanFloor: Date, lastNewScanAt: Date, lastNewQueuedAt: Date, lastNewQueuedCount: Number,
+  closingDigestDay: String,
+  lastAutomaticDeliveryAt: Date, lastAutomaticKind: String, lastAutomaticSent: Number,
+  lastAutomaticFailed: Number, lastAutomaticExpired: Number, lastAutomaticError: String,
   bannerEnabled: { type: Boolean, default: true },
+  welcomeEnabled: { type: Boolean, default: true },
+  welcomeTitle: String, welcomeMessage: String, welcomeUrl: String,
   iconPng: { type: Buffer, select: false },
   iconVersion: String,
 });

@@ -18,6 +18,16 @@ export function cloudinaryProvider(credentials) {
   const api = cloudinary.v2;
   const options = { ...credentials, secure: true };
   return {
+    async imageVariant(asset, width) {
+      const url = api.url(asset.publicId, { ...options, resource_type: 'image', type: 'authenticated',
+        sign_url: true, format: 'webp', transformation: [{ width, crop: 'limit', quality: 'auto' }] });
+      const response = await fetch(url, { signal: AbortSignal.timeout(15000) });
+      if (!response.ok || !response.body || !response.headers.get('content-type')?.startsWith('image/webp')) {
+        await response.body?.cancel();
+        throw new Error('Image transformation unavailable.');
+      }
+      return Readable.fromWeb(response.body);
+    },
     async upload(source, asset) {
       const uploadOptions = { ...options, public_id: asset.publicId, resource_type: asset.resourceType, type: 'authenticated',
         overwrite: false, timeout: 120_000 };
@@ -230,6 +240,11 @@ export async function openCloudMedia(id, checksum = undefined) {
   const asset = await MediaAsset.findOne({ _id: id, state: 'ready', ...(checksum ? { checksum } : {}) }).lean();
   if (!asset) throw mediaUnavailable();
   return provider.download(asset);
+}
+export async function openCloudImageVariant(id, width) {
+  if (!provider?.imageVariant || ![160, 320, 640, 960, 1280].includes(width)) return null;
+  const asset = await MediaAsset.findOne({ _id: id, state: 'ready', resourceType: 'image' }).lean();
+  return asset ? provider.imageVariant(asset, width) : null;
 }
 export const mediaMatches = (id, checksum) => MediaAsset.exists({ _id: id, checksum, state: 'ready' });
 

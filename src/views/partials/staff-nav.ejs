@@ -14,6 +14,9 @@
             <% if (user.role === 'superadmin') { %>
               <div class="workspace-nav-group">
                 <p>Super Admin</p>
+                <% link('Admin management', '/admin/manage/administrators'); %>
+                <% link('Staff and Salesman management', '/admin/manage/employees'); %>
+                <% link('Client management', '/admin/manage/clients'); %>
                 <% link('Deleted account history', '/admin/deleted-accounts'); %>
                 <% link('Push notifications', '/admin/push'); %>
               </div>

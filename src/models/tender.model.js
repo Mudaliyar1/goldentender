@@ -13,7 +13,7 @@ const tenderSchema = new Schema({
   visibility: { type: String, enum: ['public', 'restricted'], default: 'public' },
   publication: { type: String, enum: ['draft', 'published', 'archived'], default: 'draft' },
   status: { type: String, enum: ['open', 'closed', 'cancelled', 'awarded', 'unknown'], default: 'unknown' },
-  publishedAt: Date, sourceCheckedAt: Date, deletedAt: Date,
+  publishedAt: Date, sourceCheckedAt: Date, deletedAt: Date, newPushQueuedAt: Date, closingPushFor: Date,
   noticeDate: String, preBidDate: String, clarificationDate: String, closingDate: String, openingDate: String,
   noticeDay: String, closingDay: String, closingAt: Date,
   value: money, emd: money, fee: money,

@@ -6,7 +6,7 @@ import { requestOrigin } from './config.js';
 import { AccessLock, accountRoles, AttendanceSession, AttendanceShiftAssignment, Audit, Enquiry, Job, SavedSearch, SavedTender, User } from './db.js';
 import { auditPayload, can, configurablePermissions, delegatedPermissions, digest, effectivePermissions, hashPassword, objectId, permissionGroups, permit, staffRoles, token, verifyPassword } from './security.js';
 import { guard } from './traffic.js';
-import { accountControls, byName, byTime, listPage, workspaceFilter } from './workspace-filters.js';
+import { accountControls, byName, byTime, keyword, listPage, workspaceFilter } from './workspace-filters.js';
 import { archiveDeletedAccount } from './deleted-accounts.js';
 
 const employees = ['staff', 'salesman'];
@@ -134,6 +134,32 @@ export function staffAccessRouter(config) {
   }
   const showCreate = (req, res, values = {}, error = '', status = 200) => res.status(status).page('staff-create', {
     title: 'Create staff account', roles: staffGrants(req.user).filter((role) => role !== 'salesman'), values, error,
+  });
+
+  const managementGroups = {
+    administrators: { title: 'Admin and Super Admin management', roles: ['admin', 'superadmin'] },
+    employees: { title: 'Staff and Salesman management', roles: ['staff', 'salesman'] },
+    clients: { title: 'Client management', roles: ['user'] },
+  };
+  router.get('/manage/:group', async (req, res, next) => {
+    const group = Object.hasOwn(managementGroups, req.params.group) && managementGroups[req.params.group];
+    if (!group) return next();
+    if (req.user.role !== 'superadmin') return issue(res, 403, 'Super Admin access is required.');
+    const path = '/admin/manage/' + req.params.group;
+    const base = { role: { $in: group.roles } };
+    const controls = accountControls(group.roles, req.params.group !== 'clients');
+    controls.splice(1, 0, keyword(['city', 'state'], 'location', 'City or state'));
+    const { panel, filter, values } = workspaceFilter(req.query, path, controls, base);
+    const [results, counts] = await Promise.all([
+      listPage({ model: User, filter, fields: detailFields, sort: values.sort === 'name' ? byName('name') : byTime('createdAt', values.sort), query: req.query, panel }),
+      User.aggregate([{ $match: base }, { $group: { _id: null, total: { $sum: 1 },
+        active: { $sum: { $cond: [{ $and: [{ $eq: [{ $ifNull: ['$suspendedAt', null] }, null] }, { $ne: [{ $ifNull: ['$verifiedAt', null] }, null] }] }, 1, 0] } },
+        suspended: { $sum: { $cond: [{ $ne: [{ $ifNull: ['$suspendedAt', null] }, null] }, 1, 0] } },
+      } }]),
+    ]);
+    const totals = counts[0] || { total: 0, active: 0, suspended: 0 };
+    totals.pending = totals.total - totals.active - totals.suspended;
+    return res.page('account-management', { title: group.title, group: req.params.group, totals, ...results, workspaceFilters: panel });
   });
 
   router.get('/team', teamAccess, async (req, res) => {

@@ -1,0 +1,36 @@
+<div class="workspace-page">
+  <header class="workspace-header">
+    <div><h1><%= title %></h1><p class="muted">Review accounts and manage access.</p></div>
+    <div class="workspace-actions">
+      <a class="button secondary" href="/super-admin">Back to dashboard</a>
+      <% if (group !== 'clients') { %><a class="button" href="/admin/team/new">Create staff or admin</a><% } %>
+      <% if (group === 'employees') { %><a class="button secondary" href="/admin/salesmen/new">Create salesman</a><% } %>
+      <% if (group === 'clients') { %><a class="button" href="/admin/accounts/new">Add client</a><% } %>
+    </div>
+  </header>
+  <dl class="metric-grid">
+    <% for (const [label, value] of [['Total accounts', totals.total], ['Active', totals.active], ['Pending or invited', totals.pending], ['Suspended', totals.suspended]]) { %>
+      <div class="metric-card"><dt><%= label %></dt><dd class="tabular"><%= value.toLocaleString('en-IN') %></dd></div>
+    <% } %>
+  </dl>
+  <%- include('../partials/workspace-filters', { filtersOpen: true }) %>
+  <p class="muted"><%= pager.total.toLocaleString('en-IN') %> matching account(s)</p>
+  <% if (!records.length) { %><p class="empty">No matching accounts.</p><% } else { %>
+    <div class="table-card"><div class="table-wrap" tabindex="0" role="region" aria-label="Account management">
+      <table>
+        <thead><tr><th>Account</th><th>Role</th><th>Status</th><th>Location</th><th>Created</th><th>Actions</th></tr></thead>
+        <tbody><% for (const row of records) { const status = accountStatus(row); %>
+          <tr>
+            <th scope="row"><%= row.name %><small><%= row.email %></small><% if (row.employeeId) { %><small><%= row.employeeId %></small><% } %></th>
+            <td><%= roleLabel(row.role) %></td>
+            <td><span class="badge account-status-<%= status %>"><%= accountStatusLabels[status] %></span></td>
+            <td><%= [row.city, row.state].filter(Boolean).join(', ') || '—' %></td>
+            <td><%= formatDate(row.createdAt) %></td>
+            <td><%- include('../partials/access-actions', { row, team: group !== 'clients' }) %></td>
+          </tr>
+        <% } %></tbody>
+      </table>
+    </div></div>
+  <% } %>
+  <%- include('../partials/workspace-pagination') %>
+</div>

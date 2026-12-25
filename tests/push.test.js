@@ -23,6 +23,8 @@ test('new public tenders produce one alert per scan window', async () => {
   const { shutdown } = await testDatabase();
   try {
     const start = new Date(Date.now() - 60000);
+    await PushSubscription.create({ _id: 'test-device', endpoint: 'https://fcm.googleapis.com/fcm/send/test-device',
+      keys: { p256dh: 'test', auth: 'test' }, active: true });
     await PushSettings.create({ _id: 'website', newTenders: true, scanSince: start, newCursorAt: start });
     await Tender.insertMany(Array.from({ length: 100 }, (_, i) => ({
       title: 'Tender ' + i, slug: 'tender-' + i, publication: 'published', visibility: 'public',
@@ -40,6 +42,27 @@ test('new public tenders produce one alert per scan window', async () => {
     await scanAutomatic();
     assert.equal(await PushCampaign.countDocuments({ kind: 'new-tender' }), 2);
     assert.ok(await PushCampaign.exists({ url: '/tenders/next-tender', message: 'A new tender has been published.' }));
+    // A transaction can commit after a scan with an earlier publication time.
+    await Tender.create({ title: 'Late commit', slug: 'late-commit', publication: 'published',
+      visibility: 'public', status: 'unknown', publishedAt: new Date(+start + 500) });
+    await scanAutomatic();
+    assert.ok(await PushCampaign.exists({ url: '/tenders/late-commit', kind: 'new-tender' }));
+    await PushSettings.updateOne({ _id: 'website' }, { $set: { closingSoon: true } });
+    await Tender.insertMany([0, 1, 2].map(i => ({
+      title: 'Closing ' + i, slug: 'closing-' + i, publication: 'published', status: 'unknown',
+      publishedAt: new Date(), closingDate: new Date(Date.now() + 3600000 + i * 1000).toISOString(),
+    })));
+    await Promise.all([scanAutomatic(), scanAutomatic()]);
+    assert.equal(await PushCampaign.countDocuments({ kind: 'closing-soon', sourceKey: /^closing-digest:/ }), 1);
+    assert.ok(await PushCampaign.exists({ kind: 'closing-soon', message: '3 tenders close within 24 hours.' }));
+    await scanAutomatic();
+    assert.equal(await PushCampaign.countDocuments({ kind: 'closing-soon', sourceKey: /^closing-digest:/ }), 1);
+    const delivered = [];
+    while (await processPushCampaign({ push: {} }, async (_sub, payload) => delivered.push(JSON.parse(payload)))) {
+      // Drain the test queue.
+    }
+    assert.equal(delivered.filter(item => item.title === 'Tenders closing soon').length, 1);
+    assert.ok(delivered.some(item => item.url === '/tenders/late-commit'));
     await PushCampaign.create([0, 1, 2].map(i => ({
       sourceKey: 'new:legacy-' + i, kind: 'new-tender', title: 'Old alert', message: 'Tender',
       url: '/tenders/legacy-' + i, sendAt: new Date(), status: 'queued',
@@ -70,12 +93,37 @@ test('guest subscription, super admin queue and worker processing', async () => 
       keys: { p256dh: ecdh.generateKeys().toString('base64url'), auth: randomBytes(16).toString('base64url') } };
     await guest.post('/api/push/subscribe').type('form').send({ _csrf: csrf, subscription: JSON.stringify(sub) }).expect(200);
     assert.equal(await PushSubscription.countDocuments(), 1);
+    await guest.post('/api/push/subscribe').type('form').send({ _csrf: csrf, subscription: JSON.stringify(sub) }).expect(200);
+    assert.equal(await PushCampaign.countDocuments({ kind: 'welcome' }), 1);
+    const welcome = await PushCampaign.findOne({ kind: 'welcome' }).lean();
+    assert.equal(welcome.title, 'Welcome to Golden Tender!');
+    assert.equal(welcome.url, '/tenders');
+    const welcomeDelivered = [];
+    while (await processPushCampaign({ push }, async (_sub, payload) => welcomeDelivered.push(JSON.parse(payload)))) {
+      // Drain the welcome notification.
+    }
+    assert.equal(welcomeDelivered.length, 1);
+    assert.equal(welcomeDelivered[0].title, welcome.title);
     await guest.get('/admin/push').expect(302);
     const owner = await testUser('push-owner@example.org', 'superadmin');
     const admin = request.agent(app);
     const login = await admin.get('/login');
     await admin.post('/login').type('form').send({ _csrf: csrfToken(login.text), email: owner.email, password }).expect(303);
+    for (const group of ['administrators', 'employees', 'clients']) {
+      const management = await admin.get('/admin/manage/' + group).expect(200);
+      assert.match(management.text, /Total accounts/);
+      assert.match(management.text, /Detailed filters/);
+    }
+    const staff = await testUser('push-staff@example.org', 'staff');
+    const staffAgent = request.agent(app);
+    const staffLogin = await staffAgent.get('/login');
+    await staffAgent.post('/login').type('form').send({ _csrf: csrfToken(staffLogin.text), email: staff.email, password }).expect(303);
+    await staffAgent.get('/admin/manage/clients').expect(403);
     const page = await admin.get('/admin/push').expect(200);
+    await admin.post('/admin/push/welcome').type('form').send({
+      _csrf: csrfToken(page.text), enabled: 'yes', title: 'Hello bidder', message: 'Explore opportunities', url: '/tenders',
+    }).expect(303);
+    assert.equal((await PushSettings.findById('website').lean()).welcomeTitle, 'Hello bidder');
     const invalid = await admin.post('/admin/push/send').type('form').send({
       _csrf: csrfToken(page.text), title: 'Keep this title', message: 'Keep this message', url: 'https://example.org', mode: 'broadcast',
     }).expect(422);
@@ -139,6 +187,10 @@ test('guest subscription, super admin queue and worker processing', async () => 
     const largeIcon = await guest.get(manifestData.icons[1].src).expect(200);
     assert.equal((await sharp(largeIcon.body).metadata()).width, 512);
     await guest.post('/api/push/subscribe').type('form').send({ _csrf: csrf, subscription: JSON.stringify(sub) }).expect(200);
+    assert.equal((await PushCampaign.findOne({ kind: 'welcome' }).lean()).title, 'Hello bidder');
+    while (await processPushCampaign({ push }, async () => {})) {
+      // Drain the new subscription's welcome notification.
+    }
     await PushCampaign.create({ sourceKey: 'icon-check', title: 'Icon test', message: 'Test', status: 'queued', sendAt: new Date() });
     let iconSent = false;
     await processPushCampaign({ push }, async (_sub, payload) => {

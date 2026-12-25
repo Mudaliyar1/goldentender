@@ -284,17 +284,17 @@
     'raksha-bandhan': p => [sin(p*.4)*4, 0, sin(p*.4)*.1],
     janmashtami: p => [0, sin(p*.7)*6, sin(p*.7)*.1],
     eid: p => [0, sin(p*.35)*4, sin(p*.5)*.06],
-    'maha-shivratri': p => [0, 0, 0],
+    'maha-shivratri': () => [0, 0, 0],
     lohri: p => [sin(p*1.2)*2, -Math.abs(sin(p*1.4))*4, 0],
     ugadi: p => [sin(p*.6)*5, 0, sin(p*.6)*.12],
     'gudi-padwa': p => [0, 0, sin(p*.55)*.07],
     vishu: p => [sin(p*.5)*4, 0, sin(p*.5)*.1],
-    'buddha-purnima': p => [0, 0, 0],
+    'buddha-purnima': () => [0, 0, 0],
     'guru-nanak-jayanti': p => [0, -sin(p*.3)*2, 0],
     christmas: p => [sin(p*.5)*7, (p*2)%18, 0],
-    'new-year': p => [0, 0, 0],
+    'new-year': () => [0, 0, 0],
     'independence-day': p => [sin(p*.5)*3, sin(p*.6)*3, 0],
-    'republic-day': p => [0, 0, 0]
+    'republic-day': () => [0, 0, 0]
   };
   const motion = paths[key] || paths.diwali;
   const scene = scenes[key] || scenes.diwali;

@@ -34,7 +34,10 @@ function renderInline(raw) {
     const resolved = safeUrl(href, { image: true });
     if (!resolved) return alt;
     const titleAttr = title ? ` title="${title}"` : '';
-    return stash(`<figure class="md-figure"><img src="${escapeHtml(resolved)}" alt="${alt}" loading="lazy"${titleAttr}>${alt ? `<figcaption>${alt}</figcaption>` : ''}</figure>`);
+    const uploaded = /^\/page-media\/[a-z0-9-]+\/[a-f0-9]{24}$/i.test(resolved);
+    const source = uploaded ? resolved + '?w=640' : resolved;
+    const responsive = uploaded ? ` srcset="${resolved}?w=320 320w, ${resolved}?w=640 640w, ${resolved}?w=960 960w" sizes="(max-width: 600px) 90vw, 640px"` : '';
+    return stash(`<figure class="md-figure"><img src="${escapeHtml(source)}" alt="${alt}"${responsive} loading="lazy" decoding="async"${titleAttr}>${alt ? `<figcaption>${alt}</figcaption>` : ''}</figure>`);
   });
   // Markdown links
   text = text.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_match, label, href) => {

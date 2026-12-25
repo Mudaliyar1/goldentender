@@ -10,6 +10,18 @@
   <% if (typeof queued !== 'undefined' && queued) { %><p class="empty" role="status">Notification queued for processing.</p><% } %>
   <% if (formError) { %><p class="field-error" role="alert"><%= formError %></p><% } %>
   <div class="metric-grid"><dl class="metric-card"><dt>Enabled devices</dt><dd><%= count.toLocaleString('en-IN') %></dd></dl></div>
+  <section class="workspace-panel section-space">
+    <div class="panel-header"><h2>Welcome notification</h2></div>
+    <p class="muted">Sent to the device when a visitor first enables notifications. Refreshing the website will not send it again.</p>
+    <form method="post" action="/admin/push/welcome" class="stack-form">
+      <%- include('../partials/csrf') %>
+      <label class="checkbox"><input type="checkbox" name="enabled" value="yes" <%= settings.welcomeEnabled !== false ? 'checked' : '' %>> Send a welcome notification</label>
+      <label>Title<input name="title" maxlength="100" required value="<%= settings.welcomeTitle || welcomeDefaults.title %>"></label>
+      <label>Message<textarea name="message" maxlength="400" rows="3" required><%= settings.welcomeMessage || welcomeDefaults.message %></textarea></label>
+      <label>Website destination<input name="url" maxlength="500" required value="<%= settings.welcomeUrl || welcomeDefaults.url %>"><small>Use a website path such as /tenders.</small></label>
+      <div><button class="button secondary" type="submit">Save welcome notification</button></div>
+    </form>
+  </section>
   <section class="workspace-panel">
     <div class="panel-header"><h2>Compose notification</h2></div>
     <form method="post" action="/admin/push/send" class="stack-form" data-push-test-form>
@@ -58,9 +70,16 @@
       <%- include('../partials/csrf') %>
       <input type="hidden" name="bannerEnabled" value="<%= settings.bannerEnabled !== false ? 'yes' : '' %>">
       <label class="checkbox"><input type="checkbox" name="newTenders" value="yes" <%= settings.newTenders ? 'checked' : '' %>> Notify once per batch of newly published public tenders</label>
-      <label class="checkbox"><input type="checkbox" name="closingSoon" value="yes" <%= settings.closingSoon ? 'checked' : '' %>> Notify when a public tender closes within 24 hours</label>
+      <label class="checkbox"><input type="checkbox" name="closingSoon" value="yes" <%= settings.closingSoon ? 'checked' : '' %>> Send a daily summary of public tenders closing within 24 hours</label>
       <div><button class="button secondary" type="submit">Save automatic alerts</button></div>
-      <p class="muted">New tenders are grouped into one alert per five-minute scan, linking to the latest tender. Closing alerts are sent once per tender.</p>
+      <p class="muted">New tenders are grouped into one alert per scan, linking to the latest tender. The worker checks every 15 seconds. Closing alerts are grouped into at most one digest per day.</p>
+      <% if (settings.lastNewScanAt) { %><p class="muted">Last new-tender check: <%= formatDate(settings.lastNewScanAt) %></p><% } %>
+      <% if (settings.lastNewQueuedAt) { %><p class="muted">Last new-tender alert queued: <%= formatDate(settings.lastNewQueuedAt) %> · <%= settings.lastNewQueuedCount %> tender(s)</p><% } %>
+      <% if (settings.lastAutomaticDeliveryAt) { %>
+        <p class="muted">Last automatic delivery: <%= formatDate(settings.lastAutomaticDeliveryAt) %> · <%= settings.lastAutomaticKind %> ·
+          <%= settings.lastAutomaticSent || 0 %> accepted, <%= settings.lastAutomaticFailed || 0 %> failed, <%= settings.lastAutomaticExpired || 0 %> expired.</p>
+        <% if (settings.lastAutomaticError) { %><p class="field-error"><%= settings.lastAutomaticError %></p><% } %>
+      <% } %>
     </form>
   </section>
   <section class="workspace-panel section-space">

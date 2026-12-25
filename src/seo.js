@@ -95,12 +95,14 @@ export const safeJsonLd = (payload) => JSON.stringify(payload)
   .replace(/\u2028/g, '\\u2028')
   .replace(/\u2029/g, '\\u2029');
 
-export function buildJsonLd({ origin, canonical, title, description, site, breadcrumbs = [], jsonLd = null }) {
+export function buildJsonLd({ origin, canonical, title, description, site, breadcrumbs = [], jsonLd = null, images = [] }) {
   if (!canonical) return '';
   const url = origin + canonical;
   const orgId = `${origin}/#organization`;
   const websiteId = `${origin}/#website`;
   const graph = [];
+  const imageObjects = images.filter(image => /^\/page-media\/[a-z0-9-]+\/[a-f0-9]{24}$/i.test(image.path))
+    .map(image => ({ '@type': 'ImageObject', contentUrl: origin + image.path + '?w=960', name: image.name }));
 
   const organization = {
     '@type': 'Organization',
@@ -156,6 +158,7 @@ export function buildJsonLd({ origin, canonical, title, description, site, bread
         inLanguage: 'en-IN',
         isPartOf: { '@id': websiteId },
         publisher: { '@id': orgId },
+        ...(imageObjects.length ? { image: imageObjects } : {}),
         ...entry,
       });
     }
