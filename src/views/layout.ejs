@@ -3,6 +3,9 @@
 <%- include('partials/head') %>
 <body class="view-<%= view %>" data-site-season="<%= site.seasonalTheme || 'normal' %>"<% if (user && profile && view !== 'maintenance') { %> data-attendance-csrf="<%= formToken() %>"<% } %>>
   <a class="skip" href="#main">Skip to content</a>
+  <% if (!cookieChoice && view !== 'maintenance' && view !== 'cookie-settings') { %>
+    <%- include('partials/cookie-banner') %>
+  <% } %>
   <% if (view === 'maintenance') { %>
     <header class="masthead"><div class="shell"><div class="maintenance-brand wordmark"><%- include('partials/site-name') %></div></div></header>
   <% } else { %><%- include('partials/header') %><% } %>
@@ -48,6 +51,7 @@
         <a href="/disclaimer">Disclaimer</a>
         <a href="/refund-policy">Refund policy</a>
         <a href="/dpdp-policy">DPDP Act policy</a>
+        <a href="/cookie-settings">Cookie settings</a>
         <% for (const item of footerCustomPages?.policies || []) { %><a href="/<%= item.slug %>"><%= item.title %></a><% } %>
       </nav><% } %>
     </div>

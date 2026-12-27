@@ -1,0 +1,25 @@
+<section class="shell page-space cookie-settings-page">
+  <h1>Cookie settings</h1>
+  <p>Choose whether to load optional external content on this browser. You can change your choice at any time.</p>
+  <form action="/cookie-settings" method="post" class="cookie-settings-form">
+    <%- include('../partials/csrf') %>
+    <input type="hidden" name="returnTo" value="<%= returnTo %>">
+    <fieldset class="cookie-options">
+      <legend>Cookie preferences</legend>
+      <div class="cookie-essential">
+        <strong>Essential cookies</strong><span>Always active</span>
+        <p>Used for account sessions, form submissions and remembering your choice.</p>
+      </div>
+      <label class="checkbox cookie-option">
+        <input type="radio" name="choice" value="necessary" <%= cookieChoice !== 'allow' ? 'checked' : '' %>>
+        <span><strong>Essential only</strong><small>Keep optional external content disabled.</small></span>
+      </label>
+      <label class="checkbox cookie-option">
+        <input type="radio" name="choice" value="allow" <%= cookieChoice === 'allow' ? 'checked' : '' %>>
+        <span><strong>Allow optional content</strong><small>Allow Google Maps and Google Fonts when available.</small></span>
+      </label>
+    </fieldset>
+    <button class="button" type="submit">Save preferences</button>
+    <a class="button secondary" href="<%= returnTo %>">Cancel</a>
+  </form>
+</section>

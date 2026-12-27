@@ -32,7 +32,7 @@
     <link rel="manifest" href="/manifest.webmanifest?v=<%= pushIconVersion %>">
     <link rel="apple-touch-icon" href="/push-icon.png?v=<%= pushIconVersion %>">
   <% } %>
-  <% if (site.themeGoogleFontHref) { %><link rel="stylesheet" href="<%= site.themeGoogleFontHref %>"><% } %>
+  <% if (site.themeGoogleFontHref && cookieChoice === 'allow') { %><link rel="stylesheet" href="<%= site.themeGoogleFontHref %>"><% } %>
   <link rel="stylesheet" href="<%= assets.css %>">
   <link rel="stylesheet" href="<%= assets.surfaces %>">
   <link rel="stylesheet" href="<%= assets.aboutEditor %>">

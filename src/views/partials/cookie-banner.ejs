@@ -1,0 +1,13 @@
+<section class="cookie-banner" aria-label="Cookie choices">
+  <div class="cookie-banner-copy">
+    <strong>Your cookie choices</strong>
+    <p>We use essential cookies for site functions. With your permission, Google Maps and optional Google Fonts can load.</p>
+  </div>
+  <form action="/cookie-settings" method="post" class="cookie-actions">
+    <%- include('csrf') %>
+    <input type="hidden" name="returnTo" value="<%= path || '/' %>">
+    <button class="button secondary" name="choice" value="necessary">Essential only</button>
+    <a class="button secondary" href="/cookie-settings?returnTo=<%= encodeURIComponent(path || '/') %>">Settings</a>
+    <button class="button" name="choice" value="allow">Allow optional</button>
+  </form>
+</section>

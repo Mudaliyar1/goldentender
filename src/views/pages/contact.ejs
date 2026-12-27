@@ -36,6 +36,10 @@
       <% if (contactKind === 'contact' && site.mapEmbedUrl) { %>
         <section class="contact-map-card" aria-labelledby="contact-map-title">
           <h2 id="contact-map-title" class="contact-map-title">Location map</h2>
+          <% if (cookieChoice !== 'allow') { %>
+            <p>Loading the map connects to Google Maps.</p>
+            <a class="button secondary" href="/cookie-settings?returnTo=%2Fcontact">Allow external content</a>
+          <% } else { %>
           <div class="contact-map-frame">
             <iframe
               src="<%= site.mapEmbedUrl %>"
@@ -45,6 +49,7 @@
               allowfullscreen
             ></iframe>
           </div>
+          <% } %>
         </section>
       <% } %>
     </aside>

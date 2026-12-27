@@ -33,6 +33,7 @@ import { configureMedia } from './media.js';
 import { pushIconVersion, pushRouter } from './push.js';
 import { isClosedStreamError, responseClosed } from './http-stream.js';
 import { clientConsentGate, consentRouter } from './account-consent.js';
+import { cookiePreferences, cookieConsentRouter } from './cookie-consent.js';
 
 const assetDirectory = new URL('../public/assets/', import.meta.url);
 function assetUrl(filename) {
@@ -43,6 +44,7 @@ function assetUrl(filename) {
 export function createApp(config, options = {}) {
   configureMedia(config, options.mediaProvider);
   const app = express();
+  app.use(cookiePreferences);
   app.disable('x-powered-by');
   app.set('trust proxy', config.trustProxy || (config.production ? 'loopback' : 0));
   app.set('view engine', 'ejs');
@@ -225,6 +227,7 @@ export function createApp(config, options = {}) {
     csrf(req, res, next);
   });
   app.use(pushRouter(config));
+  app.use(cookieConsentRouter(config));
   app.use(clientConsentGate);
   app.use(consentRouter());
   app.use(async (req, res, next) => {

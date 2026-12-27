@@ -75,12 +75,10 @@
                                     </p>
                                     <% } %>
                             </div>
-                            <% if (plan.gstLabel || plan.features?.length) { %>
+                            <% const visibleFeatures = (plan.features || []).filter(feature => !plan.gstLabel || feature.toLowerCase() !== plan.gstLabel.toLowerCase()); %>
+                            <% if (visibleFeatures.length) { %>
                               <ul class="pricing-features">
-                                <% if (plan.gstLabel) { %>
-                                  <li class="pricing-gst-feature"><span aria-hidden="true">&#10003;</span><span><%= plan.gstLabel %></span></li>
-                                <% } %>
-                                <% for (const feat of plan.features) { %>
+                                <% for (const feat of visibleFeatures) { %>
                                   <li><span aria-hidden="true">&#10003;</span> <span>
                                       <%= feat %>
                                     </span></li>

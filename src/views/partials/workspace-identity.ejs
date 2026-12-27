@@ -1,5 +1,6 @@
 <a href="/account"><%= user.name %></a>
 <span><%= profile.role %></span>
+<a href="/cookie-settings">Cookie settings</a>
 <form action="/logout" method="post">
   <%- include('csrf') %>
   <button class="text-button" type="submit">Sign out</button>
