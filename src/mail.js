@@ -18,6 +18,23 @@ const clientWelcome = 'client-welcome';
 const subscriberWelcome = 'subscriber-welcome';
 const subscriberDigest = 'subscriber-digest';
 const subscriberBroadcast = 'subscriber-broadcast';
+const unsubscribeRequest = 'unsubscribe-request';
+
+export async function queueUnsubscribeRequest(email, config, linkOrigin = config.origin) {
+  const [subscriber, user] = await Promise.all([
+    Subscriber.findOne({ email, status: 'active' }, '_id').lean(),
+    User.findOne({ email, alerts: true, suspendedAt: null }, '_id').lean(),
+  ]);
+  if (!subscriber && !user) return;
+  const bucket = Math.floor(Date.now() / (15 * min));
+  const key = `${unsubscribeRequest}:${digest(email)}:${bucket}`;
+  try {
+    await Job.updateOne({ key }, { $setOnInsert: {
+      key, kind: unsubscribeRequest, ...(subscriber ? { subscriber: subscriber._id } : {}), ...(user ? { user: user._id } : {}),
+      payload: seal(email, config.sessionSecret, 'mail-token'), linkOrigin, nextAt: new Date(), expiresAt: new Date(Date.now() + 24 * 60 * min), priority: accountPriority, channel: config.mailTransport,
+    } }, { upsert: true });
+  } catch (error) { if (error.code !== 11000) throw error; }
+}
 const codeHash = (config, challenge, code) => createHmac('sha256', config.sessionSecret)
   .update(`verify-email:${challenge}:${code}`).digest('hex');
 const emailChangeCodeHash = (config, challenge, code) => createHmac('sha256', config.sessionSecret)
@@ -270,6 +287,20 @@ export const dayInIndia = (date) => new Intl.DateTimeFormat('en-CA', { timeZone:
   year: 'numeric', month: '2-digit', day: '2-digit' }).format(date);
 
 async function messageFor(job, config) {
+  if (job.kind === unsubscribeRequest) {
+    const email = unseal(job.payload, config.sessionSecret, 'mail-token');
+    const subscriber = job.subscriber && await Subscriber.findOne({ _id: job.subscriber, email, status: 'active' }, 'email').lean();
+    const user = job.user && await User.findOne({ _id: job.user, email, alerts: true, suspendedAt: null }, 'email').lean();
+    const recipient = subscriber || user;
+    if (!recipient) return null;
+    const base = job.linkOrigin || config.origin;
+    const links = [];
+    if (subscriber) links.push(`Website updates: ${base}/unsubscribe/subscriber/${subscriber._id}/${unsubscribeSignature(`subscriber:${subscriber._id}`, config.sessionSecret)}`);
+    if (user) links.push(`Account alerts: ${base}/unsubscribe/${user._id}/${unsubscribeSignature(user._id, config.sessionSecret)}`);
+    const { siteName } = await readSite();
+    return { to: recipient.email, subject: `Unsubscribe from ${siteName} tender emails`,
+      text: `To stop receiving ${siteName} tender emails, open the relevant link and confirm:\n${links.join('\n\n')}\n\nIf you did not request this, you can ignore this message.` };
+  }
   if ([subscriberWelcome, subscriberDigest, subscriberBroadcast].includes(job.kind)) {
     const sub = await Subscriber.findOne({ _id: job.subscriber, status: 'active' }, 'email').lean();
     if (!sub) return null;

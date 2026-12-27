@@ -1,0 +1,25 @@
+<div class="contact-page">
+  <section class="shell contact-hero"><h1><%= title %></h1><p>Manage tender digests and email alerts.</p></section>
+  <div class="shell contact-body">
+    <section class="contact-form-card" aria-labelledby="unsubscribe-form-title">
+      <% if (sent) { %>
+        <header class="contact-card-heading" role="status">
+          <h2 id="unsubscribe-form-title">Check your inbox</h2>
+          <p>If this address is subscribed, we’ll email a link to confirm unsubscribing. Delivery may take a few minutes.</p>
+        </header>
+      <% } else { %>
+        <header class="contact-card-heading">
+          <h2 id="unsubscribe-form-title">Request an unsubscribe link</h2>
+          <p>Enter the email address receiving updates. We’ll send a link to confirm your choice.</p>
+        </header>
+        <% if (error) { %><p class="form-error" role="alert"><%= error %></p><% } %>
+        <form class="contact-form" action="/unsubscribe" method="post">
+          <%- include('../partials/csrf') %>
+          <label class="contact-field contact-field-wide"><span>Email address</span><input name="email" type="email" autocomplete="email" required maxlength="254" placeholder="Enter your email address" value="<%= email %>"></label>
+          <div class="contact-form-actions"><button class="button" type="submit">Send unsubscribe link <span aria-hidden="true">&#8594;</span></button></div>
+        </form>
+      <% } %>
+    </section>
+    <aside class="contact-aside"><section class="contact-info-card"><h2>Account alerts</h2><p>You can also turn off saved search alerts in your account settings.</p><a class="button secondary" href="/account?tab=settings">Account settings</a></section></aside>
+  </div>
+</div>

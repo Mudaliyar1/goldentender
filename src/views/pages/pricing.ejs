@@ -103,6 +103,13 @@
                       <% } %>
                 </section>
 
+                <% if (!workspaceMode) { %>
+                  <aside class="shell pricing-callback-note" aria-label="Help choosing a plan">
+                    <p><strong>Not sure which plan fits?</strong> Request a free callback and we will help you choose.</p>
+                    <a class="button secondary" href="/callback">Request free callback <span aria-hidden="true">&#8594;</span></a>
+                  </aside>
+                <% } %>
+
                 <% if (workspaceMode && activePlans.length) { %>
                   <section class="workspace-panel pricing-form-panel" id="pricing-request-form"
                     aria-labelledby="pricing-form-title">

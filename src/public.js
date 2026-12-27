@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { Attachment, Content, Directory, Enquiry, Subscriber, Tender } from './db.js';
 import { requestOrigin } from './config.js';
-import { flushSubscriberMail, queueSubscriberWelcome } from './mail.js';
+import { flushSubscriberMail, queueSubscriberWelcome, queueUnsubscribeRequest } from './mail.js';
 import { contentTitles, parseTestimonials, reservedContentSlugs } from './admin.js';
 import { readServices } from './services.js';
 import { readAbout } from './about.js';
@@ -189,6 +189,19 @@ async function searchOptions(scope, active = {}) {
 
 export function publicRouter(config) {
   const router = Router();
+  router.get('/unsubscribe', (_req, res) => res.page('unsubscribe-request', {
+    title: 'Unsubscribe from email updates', index: false, sent: false, error: '', email: '',
+  }));
+  router.post('/unsubscribe', guard('UNSUBSCRIBE'), async (req, res) => {
+    const parsed = emailField.safeParse(req.body.email);
+    if (!parsed.success) return res.status(422).page('unsubscribe-request', {
+      title: 'Unsubscribe from email updates', index: false, sent: false, error: 'Enter a valid email address.', email: '',
+    });
+    await queueUnsubscribeRequest(parsed.data, config, requestOrigin(req, config));
+    return res.page('unsubscribe-request', {
+      title: 'Unsubscribe from email updates', index: false, sent: true, error: '', email: '',
+    });
+  });
   router.get('/notifications', (_req, res) => res.page('notifications', {
     title: 'Mobile notifications',
     section: 'notifications',

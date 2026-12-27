@@ -14467,6 +14467,15 @@ a.acct-list-title:hover {
   }
 }
 /* Cookie preferences */
+.pricing-callback-note {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .75rem;
+  padding-block: 1rem 2rem;
+}
+.pricing-callback-note p { margin: 0; }
 body:has(.cookie-banner) { padding-bottom: 12rem; }
 .cookie-banner {
   position: fixed;
