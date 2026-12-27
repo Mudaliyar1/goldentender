@@ -25,6 +25,10 @@ const istDateTimeFormatter = new Intl.DateTimeFormat('en-IN', {
 const ACTION_LABELS = {
   'auth.login': 'Signed in (Password)',
   'auth.login.google': 'Signed in (Google)',
+  'auth.login.failed': 'Failed sign-in attempt',
+  'security.ip-locked': 'Temporary IP lock applied',
+  'security.ip-unblocked': 'Temporary IP lock cleared',
+  'security.history-cleared': 'Security history cleared',
   'auth.logout': 'Signed out',
   'tender.created': 'Tender added',
   'tender.updated': 'Tender edited',

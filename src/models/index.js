@@ -23,6 +23,8 @@ import { GradientVersion } from './gradient-version.model.js';
 import { Audit } from './audit.model.js';
 import { AccessLock } from './access-lock.model.js';
 import { TrafficCounter } from './traffic-counter.model.js';
+import { LoginLock } from './login-lock.model.js';
+import { TrafficEvent } from './traffic-event.model.js';
 import { Job } from './job.model.js';
 import { DeletedAccount } from './deleted-account.model.js';
 import { PushSubscription, PushCampaign, PushSettings } from './push.model.js';
@@ -58,6 +60,8 @@ export {
   Audit,
   AccessLock,
   TrafficCounter,
+  LoginLock,
+  TrafficEvent,
   Job,
   DeletedAccount,
   PushSubscription, PushCampaign, PushSettings,
@@ -90,6 +94,8 @@ export const models = [
   ImportRow,
   Job,
   TrafficCounter,
+  LoginLock,
+  TrafficEvent,
   DeletedAccount,
   PushSubscription, PushCampaign, PushSettings,
 ];

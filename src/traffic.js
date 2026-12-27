@@ -2,15 +2,18 @@ import { createHmac, randomUUID } from 'node:crypto';
 import { clearInterval, setInterval } from 'node:timers';
 import { setTimeout as delay } from 'node:timers/promises';
 import { MemoryStore, ipKeyGenerator, rateLimit } from 'express-rate-limit';
-import { TrafficCounter } from './db.js';
+import { Audit, LoginLock, TrafficCounter } from './db.js';
 
 const defaults = {
-  PAGE: [180, 60_000], SEARCH: [60, 60_000], LOGIN_IP: [10, 60_000], LOGIN_ACCOUNT: [5, 900_000],
-  MAIL_IP: [15, 900_000], MAIL_DESTINATION: [3, 900_000], OTP_IP: [25, 900_000], CONTACT: [5, 600_000], SUBSCRIBE: [8, 600_000],
+  PAGE: [180, 60_000], SEARCH: [60, 60_000], LOGIN_IP: [5, 180_000], LOGIN_ACCOUNT: [5, 900_000],
+  MAIL_IP: [5, 180_000], MAIL_DESTINATION: [5, 180_000], OTP_IP: [5, 180_000], CONTACT: [5, 600_000], SUBSCRIBE: [8, 600_000],
   IMPORT: [12, 900_000], AUTH_LINK: [20, 900_000], STAFF_MFA: [12, 900_000], GOOGLE: [20, 900_000],
   GOOGLE_CALLBACK: [30, 900_000], STAFF_INVITE: [15, 900_000], STAFF_WRITE: [35, 900_000],
   UPLOAD: [15, 900_000], ACCOUNT_WRITE: [40, 900_000], UNSUBSCRIBE: [20, 900_000],
 };
+const LOGIN_FAILURE_WINDOW_MS = 3 * 60_000;
+const LOGIN_LOCK_MS = 5 * 60_000;
+const LOGIN_FAILURE_THRESHOLD = 5;
 
 export function trafficSettings(env = {}) {
   return Object.fromEntries(Object.entries(defaults).map(([name, [defaultLimit, defaultWindow]]) => {
@@ -71,10 +74,13 @@ function unavailable(res) {
 }
 
 export const guard = (name) => (req, res, next) => req.app.locals.traffic[name](req, res, next);
+export const loginLockGuard = (req, res, next) => req.app.locals.traffic.loginLock(req, res, next);
 
 export function createTraffic(config) {
   const policies = config.traffic || trafficSettings();
   const store = (name) => config.production ? new MongoRateStore(name) : new MemoryStore();
+  // Login lock state is also required in localhost/demo mode so operators can verify it safely.
+  const loginLockEnabled = true;
   const destination = (email) => createHmac('sha256', config.sessionSecret).update(email).digest('hex');
   const account = store('LOGIN_ACCOUNT');
   account.init(policies.LOGIN_ACCOUNT);
@@ -107,13 +113,57 @@ export function createTraffic(config) {
     })];
   }));
 
-  return { ...limits,
+  const loginLock = async (req, res, next) => {
+    if (!loginLockEnabled) return next();
+    try {
+      const row = await LoginLock.findById(ip(req)).lean();
+      if (row?.lockedUntil && row.lockedUntil > new Date()) {
+        return res.status(401).page('message', {
+          title: 'Sign-in failed', message: 'Sign-in failed. Check your credentials or try again shortly.',
+        });
+      }
+      return next();
+    } catch (error) {
+      outage('LOGIN_LOCK', error, res);
+      return next();
+    }
+  };
+
+  const recordLoginFailure = async (req, email) => {
+    if (!loginLockEnabled) return account.increment(destination(email));
+    const address = ip(req);
+    const now = new Date();
+    const current = await LoginLock.findById(address).lean();
+    const activeWindow = current?.windowStartedAt && now.getTime() - new Date(current.windowStartedAt).getTime() < LOGIN_FAILURE_WINDOW_MS;
+    const failures = activeWindow ? (current.failures || 0) + 1 : 1;
+    const lockedUntil = failures >= LOGIN_FAILURE_THRESHOLD ? new Date(now.getTime() + LOGIN_LOCK_MS) : current?.lockedUntil;
+    await LoginLock.updateOne({ _id: address }, {
+      $set: { failures, windowStartedAt: activeWindow ? current.windowStartedAt : now, lastFailedAt: now, ...(lockedUntil ? { lockedUntil } : {}), unlockedAt: null, unlockedBy: null },
+    }, { upsert: true });
+    await Audit.create({
+      actor: null, actorName: '', actorEmail: '', actorRole: '', actorEmployeeId: '', ip: address,
+      userAgent: String(req.get('user-agent') || '').slice(0, 240), action: 'auth.login.failed', target: address,
+      detail: `Invalid credentials${email ? ` for ${String(email).slice(0, 254)}` : ''}`,
+    }).catch(() => {});
+    if (failures >= LOGIN_FAILURE_THRESHOLD && (!current?.lockedUntil || current.lockedUntil <= now)) {
+      await Audit.create({
+        actor: null, actorName: '', actorEmail: '', actorRole: '', actorEmployeeId: '', ip: address,
+        userAgent: String(req.get('user-agent') || '').slice(0, 240), action: 'security.ip-locked', target: address,
+        detail: 'Five failed sign-in attempts; temporary five-minute IP lock applied.',
+      }).catch(() => {});
+    }
+  };
+
+  return { ...limits, loginLock,
     importConcurrency: config.importConcurrency ?? 2,
     importLeaseMs: config.importLeaseMs ?? 120_000,
     async loginDelay(email) {
       if ((await account.get(destination(email)))?.totalHits >= policies.LOGIN_ACCOUNT.limit) await delay(750);
     },
-    loginFailure: (email) => account.increment(destination(email)),
+    loginFailure: async (req, email) => {
+      await account.increment(destination(email));
+      if (loginLockEnabled) await recordLoginFailure(req, email);
+    },
     loginSuccess: (email) => account.resetKey(destination(email)),
   };
 }

@@ -246,16 +246,18 @@ Configure limits with `RATE_<POLICY>_LIMIT` and `RATE_<POLICY>_WINDOW_MS`. All p
 | --- | --- | --- |
 | `PAGE` | 180 per minute | IP, dynamic public pages |
 | `SEARCH` | 60 per minute | Signed-in account or IP, search and scoped listing filters |
-| `LOGIN_IP` | 10 failures per minute | IP, successful responses are removed from the counter |
+| `LOGIN_IP` | 5 failures per 3 minutes | IP, successful responses are removed from the counter; five failed credentials also silently lock that IP for 5 minutes |
 | `LOGIN_ACCOUNT` | 5 failures per 15 minutes | HMAC of the normalized address, adds a 750 ms delay to subsequent attempts and permits a valid sign-in |
-| `MAIL_IP` / `MAIL_DESTINATION` | 15 / 3 per 15 minutes | IP and HMAC of the normalized destination, shared by resend and recovery, including unknown addresses |
-| `OTP_IP` | 25 per 15 minutes | IP, with five incorrect attempts per active email code, 15-minute challenge expiry and single-use consumption |
+| `MAIL_IP` / `MAIL_DESTINATION` | 5 / 5 per 3 minutes | IP and HMAC of the normalized destination, shared by resend and recovery, including unknown addresses |
+| `OTP_IP` | 5 per 3 minutes | IP, shared by recovery/resend and email-code verification, with five incorrect attempts per active email code, 15-minute challenge expiry and single-use consumption |
 | `CONTACT` | 5 per 10 minutes | IP across contact and callback forms |
 | `IMPORT` | 12 per 15 minutes | Staff account across preview and commit. `IMPORT_CONCURRENCY` separately caps active jobs across instances at two by default |
 
 Supporting policies run in 15-minute windows by default. `AUTH_LINK` allows 20, `STAFF_MFA` 12, `GOOGLE` 20, `GOOGLE_CALLBACK` 30, `STAFF_INVITE` 15, `STAFF_WRITE` 35, `UPLOAD` 15, `ACCOUNT_WRITE` 40 and `UNSUBSCRIBE` 20. OAuth callbacks have their own bucket. Import slots renew during work and are released before the preview or commit response. An interrupted import reservation expires after the last renewal within the configured `IMPORT_LEASE_SECONDS` (default 120 seconds, range 60–900).
 
 On a counter-store error, page and search limits allow traffic through while sensitive and write policies stop the action. Monitor the structured `Traffic limit reached` and `Traffic policy unavailable` events by policy and request ID. Sign-in and mail responses omit quota headers. Before enabling production traffic, test multiple application instances through the actual ingress and review 429 rates for office networks. [Express Rate Limit stores](https://express-rate-limit.mintlify.app/reference/stores)
+
+Super Admins can open **Security & traffic** at `/super-admin/security`. The application records failed sign-ins, five-minute temporary IP locks, unlock actions and application request telemetry for 30 days. The page shows active locks, high-volume IPs, HTTP 429 activity and security events, and supports Super Admin-only IP unblocking plus Excel and PDF exports. A locked visitor receives only the generic sign-in failure message and is not told that an IP lock exists.
 
 Before launch, confirm approved tender sources, collection permissions, expected record and email volume, fields for public and premium use, retention and support procedures, and final legal wording. Confirm commercial terms separately, including prices, gateway, recurring billing, GST invoices and refunds. This build starts with staff entry and import. Checkout and automated source ingestion require those approvals and specifications.
 

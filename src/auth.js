@@ -7,7 +7,7 @@ import { recordAttendance } from './attendance-records.js';
 import { queueAccountEmail, queueVerificationCode, verificationMinutes, verifyEmailCode } from './mail.js';
 import { auditPayload, authenticatorFilter, digest, finishSession, hashPassword, mfaUserFields, objectId, requiresMfa, rotateSession, saveSession, seal,
   staffProfile, unseal, verifiedAuthenticatorStep, verifyPassword } from './security.js';
-import { guard } from './traffic.js';
+import { guard, loginLockGuard } from './traffic.js';
 
 const accountFields = {
   name: { name: 'name', label: 'Name', autocomplete: 'name', max: 100 },
@@ -81,7 +81,7 @@ function mailDestination(req, _res, next) {
 export function authRouter(config) {
   const router = Router();
   const linkLimit = guard('AUTH_LINK');
-  const mailLimits = [guard('MAIL_IP'), mailDestination, guard('MAIL_DESTINATION')];
+  const mailLimits = [guard('MAIL_IP'), guard('OTP_IP'), mailDestination, guard('MAIL_DESTINATION')];
   function redirectSignedIn(req, res, next) {
     if (req.user && (!requiresMfa(req.user, res.locals.site) || req.session.mfa)) {
       return res.redirect(303, signedInHome(req.user));
@@ -92,7 +92,7 @@ export function authRouter(config) {
   for (const key of ['recover', 'resend', 'verifyCode']) {
     router.get(forms[key].action, (_req, res) => show(res, key));
   }
-  router.post('/login', redirectSignedIn, guard('LOGIN_IP'), async (req, res) => {
+  router.post('/login', redirectSignedIn, loginLockGuard, guard('LOGIN_IP'), async (req, res) => {
     const email = emailField.safeParse(req.body?.email);
     const password = typeof req.body?.password === 'string' ? req.body.password : '';
     if (!email.success || password.length > 128 || !password) return show(res, 'login', { error: 'Enter a valid email address and password.' }, 422);
@@ -100,7 +100,7 @@ export function authRouter(config) {
     await traffic.loginDelay(email.data);
     const user = await User.findOne({ email: email.data }, 'name email role employeeId verifiedAt suspendedAt sessionVersion mfaPersonalEnabled +passwordHash').lean();
     if (!await verifyPassword(password, user?.passwordHash) || user.suspendedAt || !user.verifiedAt) {
-      await traffic.loginFailure(email.data);
+      await traffic.loginFailure(req, email.data);
       return show(res, 'login', { error: 'Sign-in failed. Check your credentials or verify your email.' }, 401);
     }
     await traffic.loginSuccess(email.data);

@@ -1,0 +1,58 @@
+<div class="workspace-page security-dashboard-page">
+  <header class="workspace-header security-dashboard-header">
+    <div><h1><%= title %></h1><p class="muted">Review failed sign-ins, temporary IP locks, suspicious request bursts, and website traffic.</p></div>
+    <div class="workspace-actions security-dashboard-actions">
+      <a href="/super-admin" class="button secondary">Back to Super Admin dashboard</a>
+      <a href="<%= xlsxUrl %>" class="button secondary">Export Excel</a>
+      <a href="<%= pdfUrl %>" class="button secondary">Export PDF</a>
+    </div>
+  </header>
+  <% if (notice) { %><p class="settings-feedback" role="status"><%= notice %></p><% } %>
+
+  <section class="workspace-panel security-filter-panel">
+    <div class="security-filter-heading"><div><h2>Traffic filters</h2><p class="muted">Choose a time range or focus the report on one IP address.</p></div></div>
+    <div class="security-filter-row">
+      <form method="get" action="/super-admin/security" class="security-filter-form">
+      <label><span>Report window</span><select name="days"><option value="1" <%= report.days === 1 ? 'selected' : '' %>>Last 24 hours</option><option value="7" <%= report.days === 7 ? 'selected' : '' %>>Last 7 days</option><option value="30" <%= report.days === 30 ? 'selected' : '' %>>Last 30 days</option></select></label>
+      <label><span>Search IP</span><input name="ip" value="<%= report.searchIp %>" maxlength="64" placeholder="e.g. 192.0.2.10 or ::/56"></label>
+      <button class="button secondary" type="submit">Refresh report</button>
+      </form>
+      <form method="post" action="/super-admin/security/clear-history" class="security-clear-form" onsubmit="return confirm('Clear security and traffic history for this report window? Active IP locks will remain unchanged.');">
+      <%- include('../partials/csrf') %><input type="hidden" name="days" value="<%= report.days %>"><input type="hidden" name="ip" value="<%= report.searchIp %>">
+      <button class="button secondary danger-text" type="submit">Clear displayed history</button>
+      </form>
+    </div>
+  </section>
+
+  <dl class="metric-grid security-metrics">
+    <div class="metric-card"><dt>Website requests</dt><dd class="tabular"><%= Number(report.totals.requests).toLocaleString('en-IN') %></dd><small>Tracked application requests</small></div>
+    <div class="metric-card"><dt>Failed logins</dt><dd class="tabular"><%= report.failedEvents.length.toLocaleString('en-IN') %></dd><small>Invalid credential events</small></div>
+    <div class="metric-card"><dt>IP locks recorded</dt><dd class="tabular"><%= report.lockedEvents.length.toLocaleString('en-IN') %></dd><small>Five failed attempts</small></div>
+    <div class="metric-card"><dt>Active IP locks</dt><dd class="tabular"><%= report.locks.length.toLocaleString('en-IN') %></dd><small>Five-minute temporary locks</small></div>
+    <div class="metric-card"><dt>Rate-limited requests</dt><dd class="tabular"><%= Number(report.totals.limited).toLocaleString('en-IN') %></dd><small>HTTP 429 responses</small></div>
+  </dl>
+
+  <div class="workspace-panels security-panel-grid">
+    <section class="workspace-panel security-locks-panel" aria-labelledby="locks-heading">
+      <div class="panel-header"><h2 id="locks-heading">Active temporary IP locks</h2><span class="muted">Silent to the affected visitor</span></div>
+      <% if (!report.locks.length) { %><p class="empty">No IPs are currently locked.</p><% } else { %>
+        <div class="table-scroll"><table><thead><tr><th>IP address</th><th>Failures</th><th>Last failed</th><th>Locked until</th><th>Action</th></tr></thead><tbody>
+          <% for (const lock of report.locks) { %><tr><td><code class="mono-inline"><%= lock._id %></code></td><td><%= lock.failures %></td><td><%= formatIst(lock.lastFailedAt) %></td><td><%= formatIst(lock.lockedUntil) %></td><td><form method="post" action="/super-admin/security/unblock" class="inline-form"><%- include('../partials/csrf') %><input type="hidden" name="ip" value="<%= lock._id %>"><button type="submit" class="button secondary button-sm">Unblock IP</button></form></td></tr><% } %>
+        </tbody></table></div>
+      <% } %>
+    </section>
+
+    <section class="workspace-panel security-traffic-panel" aria-labelledby="ips-heading">
+      <div class="panel-header"><h2 id="ips-heading">Highest traffic IPs</h2><span class="muted">Selected report window</span></div>
+      <% if (!report.topIps.length) { %><p class="empty">No traffic telemetry recorded yet.</p><% } else { %><div class="table-scroll"><table><thead><tr><th>IP address</th><th>Requests</th><th>Errors</th></tr></thead><tbody><% for (const row of report.topIps) { %><tr><td><code class="mono-inline"><%= row._id %></code></td><td><%= row.requests.toLocaleString('en-IN') %></td><td><%= row.errors.toLocaleString('en-IN') %></td></tr><% } %></tbody></table></div><% } %>
+    </section>
+
+    <section class="workspace-panel security-events-panel" aria-labelledby="events-heading">
+      <div class="panel-header"><h2 id="events-heading">Security events</h2><span class="muted">Failed sign-ins and IP lock activity</span></div>
+      <% if (!events.length) { %><p class="empty">No security events in this window.</p><% } else { %>
+        <div class="table-scroll"><table><thead><tr><th>Time</th><th>Event</th><th>IP address</th><th>Details</th></tr></thead><tbody><% for (const event of events) { %><tr><td><%= formatIst(event.createdAt) %></td><td><%= formatAction(event.action) %></td><td><code class="mono-inline"><%= event.ip || 'Not recorded' %></code></td><td><%= event.detail || '—' %></td></tr><% } %></tbody></table></div>
+        <% if (pages > 1) { %><nav class="pagination" aria-label="Security event pages"><% if (page > 1) { %><a class="button secondary" href="/super-admin/security?days=<%= report.days %>&page=<%= page - 1 %>">Previous</a><% } %><span class="muted">Page <%= page %> of <%= pages %></span><% if (page < pages) { %><a class="button secondary" href="/super-admin/security?days=<%= report.days %>&page=<%= page + 1 %>">Next</a><% } %></nav><% } %>
+      <% } %>
+    </section>
+  </div>
+</div>

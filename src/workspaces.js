@@ -3,6 +3,7 @@ import { Audit, Content, Enquiry, ImportRun, Tender, User } from './db.js';
 import { activeWindow, cleanupExpiredTenders, oldWindow, retainedWindow } from './tenders.js';
 import { can, effectivePermissions, permit, requireUser, staffProfile, staffRoles } from './security.js';
 import { activityFilter } from './workspace-filters.js';
+import { securityDashboardRouter } from './security-dashboard.js';
 
 const staffOnly = [requireUser, permit('staff')];
 const deny = (res) => res.status(403).page('message', {
@@ -132,6 +133,7 @@ async function staffDashboard(req, res) {
 
 export function workspaceRouter() {
   const router = Router();
+  router.use(securityDashboardRouter());
   router.get('/api/workspace-access', (req, res) => {
     res.set('X-Robots-Tag', 'noindex, nofollow');
     if (!req.user) return res.status(401).json({ error: 'Sign in required' });

@@ -1,7 +1,8 @@
 import { model, ref } from './helpers.js';
 
 export const Audit = model('Audit', {
-  actor: ref('User'),
+  // System/security events such as failed sign-ins have no authenticated actor.
+  actor: ref('User', false),
   actorName: String,
   actorEmail: String,
   actorRole: String,

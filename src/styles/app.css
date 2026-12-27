@@ -14545,3 +14545,61 @@ body:has(.cookie-banner) { padding-bottom: 12rem; }
   .cookie-actions { grid-template-columns: 1fr 1fr; }
   .cookie-actions a { grid-column: 1 / -1; grid-row: 2; }
 }
+
+/* Security dashboard layout */
+.security-dashboard-page { --security-border: #dfe3e8; }
+.security-dashboard-header { align-items: flex-end; padding-bottom: 1.25rem; border-bottom: 1px solid var(--security-border); }
+.security-dashboard-header > div:first-child { min-width: 0; }
+.security-dashboard-header h1 { letter-spacing: -.035em; }
+.security-dashboard-actions { justify-content: flex-end; flex-wrap: wrap; gap: .55rem; }
+.security-dashboard-actions .button { white-space: nowrap; }
+.security-filter-panel { padding: 1.05rem 1.15rem; background: #f7f8fa; border-color: var(--security-border); }
+.security-filter-heading h2 { margin: 0; font-size: 1.05rem; }
+.security-filter-heading p { margin: .2rem 0 0; }
+.security-filter-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1rem; align-items: end; margin-top: .9rem; }
+.security-filter-form { display: grid; grid-template-columns: minmax(180px, .55fr) minmax(220px, 1fr) auto; gap: .8rem; align-items: end; }
+.security-filter-form label { min-width: 0; }
+.security-filter-form input, .security-filter-form select { width: 100%; }
+.security-clear-form { display: flex; align-items: end; height: 100%; }
+.security-clear-form .button { color: #a32820; border-color: #e1b8b4; background: #fffafa; white-space: nowrap; }
+.security-metrics { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .65rem; margin-block: .8rem 1.15rem; }
+.security-metrics .metric-card { min-width: 0; padding: 1rem 1.05rem; border-color: var(--security-border); box-shadow: none; }
+.security-metrics .metric-card dt { color: #536273; font-size: .82rem; }
+.security-metrics .metric-card dd { margin: .35rem 0 .25rem; font-size: clamp(1.8rem, 3vw, 2.35rem); letter-spacing: -.045em; }
+.security-metrics .metric-card small { display: block; color: #687687; line-height: 1.35; }
+.security-panel-grid { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(340px, .9fr); gap: 1rem; align-items: start; }
+.security-panel-grid .workspace-panel { min-width: 0; border-color: var(--security-border); box-shadow: none; }
+.security-locks-panel, .security-events-panel { grid-column: 1 / -1; }
+.security-panel-grid .panel-header { gap: 1rem; padding-bottom: .75rem; border-bottom: 1px solid var(--security-border); }
+.security-panel-grid .panel-header h2 { letter-spacing: -.02em; }
+.security-panel-grid .table-scroll { margin-top: .55rem; }
+.security-panel-grid table { width: 100%; table-layout: fixed; }
+.security-locks-panel th:nth-child(1) { width: 18%; }
+.security-locks-panel th:nth-child(2) { width: 12%; }
+.security-locks-panel th:nth-child(3), .security-locks-panel th:nth-child(4) { width: 25%; }
+.security-locks-panel th:nth-child(5) { width: 20%; }
+.security-traffic-panel th:nth-child(1) { width: 48%; }
+.security-traffic-panel th:nth-child(2), .security-traffic-panel th:nth-child(3) { width: 26%; }
+.security-events-panel th:nth-child(1) { width: 20%; }
+.security-events-panel th:nth-child(2) { width: 23%; }
+.security-events-panel th:nth-child(3) { width: 18%; }
+.security-events-panel th:nth-child(4) { width: 39%; }
+.security-panel-grid td, .security-panel-grid th { overflow-wrap: anywhere; }
+
+@media (max-width: 1100px) {
+  .security-metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .security-panel-grid { grid-template-columns: 1fr; }
+  .security-locks-panel, .security-events-panel { grid-column: auto; }
+}
+@media (max-width: 760px) {
+  .security-dashboard-header { align-items: flex-start; }
+  .security-dashboard-actions { justify-content: flex-start; }
+  .security-filter-row, .security-filter-form { grid-template-columns: 1fr; }
+  .security-clear-form { margin-top: .65rem; }
+  .security-clear-form .button { width: 100%; }
+  .security-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 480px) {
+  .security-metrics { grid-template-columns: 1fr; }
+  .security-dashboard-actions .button { flex: 1 1 100%; text-align: center; }
+}

@@ -8,7 +8,8 @@ import express from 'express';
 import session from 'express-session';
 import helmet from 'helmet';
 import mongoose from 'mongoose';
-import { Content, PushSettings } from './db.js';
+import { ipKeyGenerator } from 'express-rate-limit';
+import { Content, PushSettings, TrafficEvent } from './db.js';
 import { accountRouter, unsubscribeRouter } from './accounts.js';
 import { formatAttachmentSize } from './attachments.js';
 import { adminRouter } from './admin.js';
@@ -19,7 +20,7 @@ import { authRouter } from './auth.js';
 import { googleRouter } from './google-auth.js';
 import { publicRouter } from './public.js';
 import { buildJsonLd, geoMeta } from './seo.js';
-import { csrf, effectivePermissions, equalText, loadUser, requiresMfa, roleLabel, rotateSession, staffProfile, staffRoles, token, workspaceNavigation } from './security.js';
+import { csrf, effectivePermissions, equalText, loadUser, requestClientIp, requiresMfa, roleLabel, rotateSession, staffProfile, staffRoles, token, workspaceNavigation } from './security.js';
 import { clean, formatCountdown, formatDate, formatDateTimeInput, formatMoney, rangeFilters, searchUrl, sortOptions, statuses, textFilters } from './tenders.js';
 import { workspaceRouter } from './workspaces.js';
 import { onboardingRouter } from './onboarding.js';
@@ -73,6 +74,14 @@ export function createApp(config, options = {}) {
   app.use((req, res, next) => {
     res.locals.requestId = randomUUID();
     res.set('X-Request-Id', res.locals.requestId);
+    const started = Date.now();
+    res.once('finish', () => {
+      if (req.path === '/healthz' || req.path.startsWith('/assets/') || req.path === '/push-sw.js') return;
+      void TrafficEvent.create({
+        ip: ipKeyGenerator(requestClientIp(req)), method: req.method, path: String(req.path || '/').slice(0, 180),
+        status: res.statusCode, userAgent: String(req.get('user-agent') || '').slice(0, 240), durationMs: Date.now() - started,
+      }).catch(() => {});
+    });
     next();
   });
   app.use(helmet({
