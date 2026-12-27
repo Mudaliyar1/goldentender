@@ -44,7 +44,7 @@ export function createApp(config, options = {}) {
   configureMedia(config, options.mediaProvider);
   const app = express();
   app.disable('x-powered-by');
-  app.set('trust proxy', config.trustProxy);
+  app.set('trust proxy', config.trustProxy || (config.production ? 'loopback' : 0));
   app.set('view engine', 'ejs');
   app.set('views', fileURLToPath(new URL('./views', import.meta.url)));
   app.locals.config = { production: config.production, origin: config.origin, googleEnabled: Boolean(config.googleClientId),
@@ -188,8 +188,10 @@ export function createApp(config, options = {}) {
   const store = options.store || MongoStore.create({ client: mongoose.connection.getClient(), dbName: config.database,
     collectionName: 'sessions', ttl: 60 * 60 * 12, autoRemove: config.production ? 'disabled' : 'native' });
   store.on('error', () => console.error('Session store error'));
+  const useSessionProxy = config.production && !config.trustProxy;
   app.use(session({
     name: 'gt.sid', secret: config.sessionSecret, store, resave: false, saveUninitialized: false,
+    ...(useSessionProxy ? { proxy: true } : {}),
     cookie: { httpOnly: true, secure: config.production, sameSite: 'lax', maxAge: 12 * 60 * 60 * 1000 },
   }));
   app.use(loadUser);

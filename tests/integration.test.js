@@ -4276,3 +4276,58 @@ test('batched streaming import handles 600 rows across batches with zero data lo
   const auditEntry = await Audit.findOne({ actor: actor._id, action: 'import.complete', target: String(run._id) }).lean();
   assert.equal(auditEntry?.ip, '203.0.113.55');
 });
+
+test('production login and Google sign-in work behind an HTTPS proxy without explicit TRUST_PROXY_HOPS', async (t) => {
+  const member = await testUser('proxy-login-test@example.org', 'user');
+  t.after(async () => {
+    await User.deleteOne({ _id: member._id });
+    await Audit.deleteMany({ actor: member._id });
+  });
+  const config = loadConfig({
+    NODE_ENV: 'production',
+    APP_ORIGIN: 'https://tenders.example.org',
+    SESSION_SECRET: runtime.config.sessionSecret,
+    MONGODB_URI: runtime.config.mongoUri,
+    MONGODB_DB_NAME: runtime.config.database,
+    BREVO_API_KEY: 'test-key',
+    BREVO_SENDER_EMAIL: 'sender@example.org',
+    GOOGLE_CLIENT_ID: 'test-google-client-id.apps.googleusercontent.com',
+    GOOGLE_CLIENT_SECRET: 'test-google-secret',
+  });
+  assert.equal(config.trustProxy, 0);
+  const app = createApp(config, { store: new MemoryStore() });
+  const client = request(app);
+
+  // Plain HTTP behind proxy must still refuse to issue a Secure production session cookie.
+  const insecurePage = await client.get('/login').set('X-Forwarded-Proto', 'http').expect(200);
+  assert.equal((insecurePage.headers['set-cookie'] || []).length, 0);
+
+  // HTTPS behind proxy must issue a Secure session cookie and accept both email login and Google POST without 403.
+  const loginPage = await client.get('/login').set('X-Forwarded-Proto', 'https').set('X-Forwarded-For', '203.0.113.77').expect(200);
+  const setCookies = loginPage.headers['set-cookie'] || [];
+  assert.ok(setCookies.length > 0, 'Expected session cookie on HTTPS login page');
+  assert.match(setCookies[0], /; Secure/);
+  const cookie = setCookies[0].split(';')[0];
+  const csrf = csrfToken(loginPage.text);
+
+  const googleStart = await client.post('/auth/google')
+    .set('X-Forwarded-Proto', 'https')
+    .set('X-Forwarded-For', '203.0.113.77')
+    .set('Cookie', cookie)
+    .type('form')
+    .send({ _csrf: csrf })
+    .expect(303);
+  assert.match(googleStart.headers.location || '', /^https:\/\/accounts\.google\.com\//);
+
+  const passwordLogin = await client.post('/login')
+    .set('X-Forwarded-Proto', 'https')
+    .set('X-Forwarded-For', '203.0.113.77')
+    .set('Cookie', cookie)
+    .type('form')
+    .send({ _csrf: csrf, email: member.email, password })
+    .expect(303);
+  assert.equal(passwordLogin.headers.location, '/account');
+
+  const loginAudit = await Audit.findOne({ actor: member._id, action: 'auth.login' }).lean();
+  assert.equal(loginAudit?.ip, '203.0.113.77');
+});
