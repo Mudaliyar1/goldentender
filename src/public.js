@@ -571,7 +571,7 @@ export function publicRouter(config) {
       ]
     });
     router.get(`/${kind}`, (req, res) => res.page('contact', {
-      ...form(res), index: !callback && indexed(req),
+      ...form(res), index: !callback,
       jsonLd: callback ? null : { '@type': 'ContactPage', name: 'Contact us' },
     }));
     router.post(`/${kind}`, guard('CONTACT'), async (req, res) => {
