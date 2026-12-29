@@ -57,6 +57,16 @@ test('new public tenders produce one alert per scan window', async () => {
     assert.ok(await PushCampaign.exists({ kind: 'closing-soon', message: '3 tenders close within 24 hours.' }));
     await scanAutomatic();
     assert.equal(await PushCampaign.countDocuments({ kind: 'closing-soon', sourceKey: /^closing-digest:/ }), 1);
+    // Simulate closingDigestDay being cleared/reset after today's digest was already archived: must not throw E11000.
+    await PushSettings.updateOne({ _id: 'website' }, { $unset: { closingDigestDay: '' } });
+    await Tender.create({
+      title: 'Closing late same day', slug: 'closing-late-same-day', publication: 'published', status: 'open',
+      publishedAt: new Date(), closingDate: new Date(Date.now() + 3600000).toISOString(),
+    });
+    await scanAutomatic();
+    assert.equal(await PushCampaign.countDocuments({ kind: 'closing-soon', sourceKey: /^closing-digest:/ }), 1);
+    const syncedSettings = await PushSettings.findById('website').lean();
+    assert.equal(syncedSettings.closingDigestDay, new Date(Date.now() + 19800000).toISOString().slice(0, 10));
     const delivered = [];
     while (await processPushCampaign({ push: {} }, async (_sub, payload) => delivered.push(JSON.parse(payload)))) {
       // Drain the test queue.

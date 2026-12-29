@@ -61,11 +61,17 @@ async function clearFinishedHistory() {
 }
 async function finishCampaign(lock, campaign) {
   if (automaticKinds.includes(campaign.kind)) {
-    await PushSettings.updateOne({ _id: settingsId }, { $set: {
+    const settingsUpdate = { $set: {
       lastAutomaticDeliveryAt: new Date(), lastAutomaticKind: campaign.kind,
       lastAutomaticSent: campaign.sent || 0, lastAutomaticFailed: campaign.failed || 0,
       lastAutomaticExpired: campaign.expired || 0, lastAutomaticError: campaign.lastError || '',
-    } }, { upsert: true });
+    } };
+    try {
+      await PushSettings.updateOne({ _id: settingsId }, settingsUpdate, { upsert: true });
+    } catch (error) {
+      if (error.code !== 11000) throw error;
+      await PushSettings.updateOne({ _id: settingsId }, settingsUpdate);
+    }
     await PushCampaign.updateOne(lock, { $set: { status: 'archived' }, $unset: archivedFields });
   } else {
     await PushCampaign.deleteOne(lock);
@@ -268,11 +274,11 @@ async function scanNewTenderBatch(base, now) {
       if (latest) {
         count = (await Tender.updateMany(filter, { $set: { newPushQueuedAt: now } }, { session, timestamps: false })).modifiedCount;
         const key = 'new-batch:' + leaseId;
-        await PushCampaign.create([{
+        await PushCampaign.updateOne({ sourceKey: key }, { $setOnInsert: {
           sourceKey: key, kind: 'new-tender', title: 'New tenders on Golden Tender',
           message: count === 1 ? 'A new tender has been published.' : `${count} new tenders have been published.`,
           url: '/tenders/' + latest.slug, sendAt: now,
-        }], { session });
+        } }, { upsert: true, session });
       }
       await PushSettings.updateOne(lock, { $set: { newCursorAt: now, lastNewScanAt: now,
         ...(count ? { lastNewQueuedAt: now, lastNewQueuedCount: count } : {}) },
@@ -329,6 +335,7 @@ export async function scanAutomatic() {
 // current deadline has not already been included in a digest.
 async function scanClosingDigest(base, now) {
   const day = new Date(+now + 19800000).toISOString().slice(0, 10);
+  const sourceKey = 'closing-digest:' + day;
   const session = await PushSettings.startSession();
   try {
     await session.withTransaction(async () => {
@@ -336,6 +343,8 @@ async function scanClosingDigest(base, now) {
         { _id: settingsId, closingSoon: true, closingDigestDay: { $ne: day } },
         { $set: { closingDigestDay: day } }, { session });
       if (!claimed.matchedCount) return;
+      // If today's digest campaign already exists (e.g. archived after a settings reset), sync closingDigestDay without throwing E11000.
+      if (await PushCampaign.exists({ sourceKey }).session(session)) return;
       const filter = { ...base, closingAt: { $gt: now, $lte: new Date(+now + 86400000) },
         $expr: { $ne: [{ $ifNull: ['$closingPushFor', null] }, '$closingAt'] } };
       const count = await Tender.countDocuments(filter).session(session);
@@ -346,11 +355,11 @@ async function scanClosingDigest(base, now) {
       }
       // Pipeline updates copy each notice's deadline without changing its edit timestamp.
       await Tender.updateMany(filter, [{ $set: { closingPushFor: '$closingAt' } }], { session, timestamps: false, updatePipeline: true });
-      await PushCampaign.create([{
-        sourceKey: 'closing-digest:' + day, kind: 'closing-soon', title: 'Tenders closing soon',
+      await PushCampaign.updateOne({ sourceKey }, { $setOnInsert: {
+        sourceKey, kind: 'closing-soon', title: 'Tenders closing soon',
         message: count === 1 ? 'A tender closes within 24 hours.' : `${count} tenders close within 24 hours.`,
         url: '/tenders?closingSoon=1', sendAt: now,
-      }], { session });
+      } }, { upsert: true, session });
     }, { readConcern: { level: 'snapshot' }, writeConcern: { w: 'majority' } });
   } finally { await session.endSession(); }
 }
@@ -411,7 +420,12 @@ export function runPushWorker(config, signal) {
     while (!signal.aborted) {
       try {
         if (await task()) continue;
-      } catch (error) { if (!signal.aborted) console.error('Push worker failed', error.code || error.name); }
+      } catch (error) {
+        if (!signal.aborted) {
+          const fields = error.keyPattern ? Object.keys(error.keyPattern).join(',') : '';
+          console.error('Push worker failed', error.code || error.name, fields ? `index=${fields}` : '');
+        }
+      }
       await sleep(interval, undefined, { signal }).catch(() => {});
     }
   };
