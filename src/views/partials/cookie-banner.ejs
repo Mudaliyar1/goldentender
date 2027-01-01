@@ -7,7 +7,7 @@
     <%- include('csrf') %>
     <input type="hidden" name="returnTo" value="<%= path || '/' %>">
     <button class="button secondary" name="choice" value="necessary">Essential only</button>
-    <a class="button secondary" href="/cookie-settings?returnTo=<%= encodeURIComponent(path || '/') %>">Settings</a>
+    <a class="button secondary" rel="nofollow" href="/cookie-settings?returnTo=<%= encodeURIComponent(path || '/') %>">Settings</a>
     <button class="button" name="choice" value="allow">Allow optional</button>
   </form>
 </section>

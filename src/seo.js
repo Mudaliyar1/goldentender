@@ -82,7 +82,7 @@ function renderRobotsTxt(indexing, origin) {
   }
   const disallowed = [
     '/admin', '/super-admin', '/salesman', '/staff', '/staff-auth', '/staff-invite',
-    '/account', '/api', '/auth/', '/login', '/register', '/recover',
+    '/account', '/api', '/auth/', '/cookie-settings', '/login', '/register', '/recover',
     '/resend', '/reset', '/verify', '/verify-code', '/unsubscribe',
   ];
   const sharedRules = ['Allow: /', ...disallowed.map((path) => `Disallow: ${path}`)].join('\n');
